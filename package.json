@@ -1,0 +1,16 @@
+{
+  "name": "stet",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "packageManager": "pnpm@11.19.1",
+  "scripts": {
+    "edition": "pnpm --dir pipeline run edition",
+    "dev": "pnpm --dir web run dev",
+    "build": "pnpm --dir web run build",
+    "start": "pnpm --dir web run start",
+    "test": "pnpm --dir pipeline test && pnpm --dir web test",
+    "check": "pnpm --dir web run check",
+    "walk": "pnpm --dir web run walk"
+  }
+}

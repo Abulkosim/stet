@@ -1,5 +1,7 @@
 # Direction: the marked proof
 
+Chosen by the owner on 2026-12-05. The comp that was approved is in `design/directions/marked-proof`. The amendments at the end come from the review of that comp and are binding for the build.
+
 ## Thesis
 
 The edition is a proof that an editor has already marked up. A proofreader's marks are the print ancestor of the diff: a strike deletes, a caret inserts, a row of dots under a word means "stet", let it stand. Stet uses that notation for the one thing it exists to say: what changed. It refuses the category default of a card per story with a thumbnail and a tag.
@@ -53,4 +55,14 @@ It is the literal reading of the name, and proof or newspaper looks are a common
 - From the provenance ribbon: what is known and what is partial are set differently. A story with `evidence: partial` says so in the source line.
 - From the zine explainer: one line per story is the line that matters, and it is the delta.
 
+## Amendments after review
+
+1. The delta sentence names its subject first. A reader who sees only that sentence must know which product or organisation changed and what is true now. "Gemini API keeps earlier turns cached when instructions change mid-session", not "Changing instructions or tools mid-session".
+2. One gesture per change. The struck phrase gets the strike and its closing loop. The inserted phrase gets one caret at the point of insertion and otherwise reads as clean type. No duplicate signs in the margin.
+3. The margin belongs to the reader's mark. Saved state lives in the control: a circled "stet" in the margin beside the headline. No dots under the headline. The dots stay under the wordmark only.
+4. The opener stays an edit (the items seen are struck, the stories kept are inserted). It is the only place the marks describe the editing and not the news, and the only authored motion.
+5. The end sign and its caption are centred on the screen, not on the text column. The space above the end sign is one deliberate pause, not a gap.
+6. In what was cut, the reason is as easy to read as the title.
+
 FORM: grounded candidate 1 of 7 (the owner's pick card). seed:b711ea1fc9d3efa5
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
