@@ -1,0 +1,280 @@
+{
+  "note": "Per story: every URL fetched on 2026-12-05 with design/edition/fetch.ts (UA stet-spike/0.1), the characters of text extracted, and for each claim a verbatim snippet from that text. 'text' is the file key fetch.ts wrote. Run `STET_TEXTS=<dir> node build.ts` to check every snippet against the fetched text again. HN numbers were looked up on the HN Algolia API at about 22:15 UTC on 2026-12-05 (results.json had 663 points and 524 comments for the crypto story at 22:04 UTC).",
+  "stories": {
+    "openai-anthropic-cryptography": {
+      "sources": [
+        { "role": "primary", "text": "crypto-anthropic", "url": "https://www.anthropic.com/news/joint-statement-cryptography", "method": "readability", "chars": 2049 },
+        { "role": "alsoIn", "text": "crypto-openai", "url": "https://openai.com/index/joint-statement-recent-advances-cryptography", "method": "readability", "chars": 2144 },
+        { "role": "alsoIn", "text": "crypto-simon", "url": "https://simonwillison.net/2026/Dec/5/joint-statement-from-openai-and-anthropic/", "method": "readability", "chars": 734 },
+        { "role": "alsoIn", "text": "pq-anthropic-dec2", "url": "https://www.anthropic.com/news/joint-statement-post-quantum-cryptography", "method": "readability", "chars": 475 },
+        { "role": "alsoIn", "text": "ainews-nsa", "url": "https://latent.space/p/ainews-nsa-frontier-labs-and-hyperscalers-raise-highest-alert-to-move-to-post-quantum-cryptography-n", "method": "readability", "chars": 48871, "read": "opening section only (about 7,000 chars); used for one alsoIn note" }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "migration moved from several years out to the first half of 2027", "text": "crypto-anthropic", "snippet": "bringing forward the migration of our own systems from several years out to the first half of 2027" },
+          { "claim": "the migration is to post-quantum cryptography", "text": "crypto-anthropic", "snippet": "speed up the move to post-quantum cryptography" }
+        ],
+        "whatChanged": [
+          { "claim": "joint statement dated December 5", "text": "crypto-simon", "snippet": "5th December 2026" },
+          { "claim": "researchers at both labs, testing unreleased models, separately found weaknesses", "text": "crypto-anthropic", "snippet": "while testing unreleased models, researchers at Anthropic and OpenAI separately found weaknesses in some of the cryptography that protects the internet" },
+          { "claim": "weaknesses are in the underlying mathematics", "text": "crypto-anthropic", "snippet": "The weaknesses are in the underlying mathematics and have always existed." },
+          { "claim": "NIST PQ standards not affected; no immediate threat", "text": "crypto-anthropic", "snippet": "These findings do not affect NIST’s post-quantum standards and they aren’t an immediate threat to the public." },
+          { "claim": "migration of own systems in first half of 2027", "text": "crypto-anthropic", "snippet": "from several years out to the first half of 2027" }
+        ],
+        "whyItMatters": [
+          { "claim": "labs back the government's call to speed up the PQ move", "text": "crypto-anthropic", "snippet": "We strongly support the government’s call to speed up the move to post-quantum cryptography" },
+          { "claim": "everyone can act by taking the NSA's steps", "text": "crypto-anthropic", "snippet": "We and everyone else can address these challenges by taking the steps the NSA has laid out." },
+          { "claim": "methods and timelines not published", "text": "crypto-anthropic", "snippet": "are not publishing our methods or exact discovery timelines" },
+          { "claim": "(reasoning) check how far your stack is from NIST's PQ algorithms; do not wait for a list", "text": null, "snippet": null }
+        ],
+        "details": [
+          { "claim": "reported to US government", "text": "crypto-anthropic", "snippet": "We promptly reported these weaknesses to the US government" },
+          { "claim": "referred to on December 2", "text": "crypto-anthropic", "snippet": "The government referred to these discoveries in its December 2 announcement." },
+          { "claim": "unrelated to lattice papers", "text": "crypto-anthropic", "snippet": "These weaknesses are also unrelated to Anthropic’s recent papers on lattice cryptography." },
+          { "claim": "critical systems migrate earlier", "text": "crypto-anthropic", "snippet": "with critical systems finishing migration earlier" },
+          { "claim": "restricted access, tightened security", "text": "crypto-anthropic", "snippet": "We have restricted access to these findings, tightened security around our most capable models" },
+          { "claim": "safeguards against helping new attacks", "text": "crypto-anthropic", "snippet": "increasing safeguards around our commercial and internal models to prevent them from helping to develop new attacks on widely used cryptography" },
+          { "claim": "nine-company statement of December 2", "text": "pq-anthropic-dec2", "snippet": "A joint statement from Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, and Oracle" }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "crypto-anthropic", "snippet": "The weaknesses are in the underlying mathematics and have always existed." }
+        ],
+        "alsoIn": [
+          { "claim": "OpenAI copy links NSA and CISA notices", "text": null, "snippet": null, "evidence": "results.json runs[-1].fullText for openai-news:819f28e69b8a lists links to nsa.gov and cisa.gov" },
+          { "claim": "Simon Willison quotes the statement", "text": "crypto-simon", "snippet": "— Joint statement from OpenAI and Anthropic, on recent advances in cryptography" },
+          { "claim": "AINews background on NSA advisory", "text": "ainews-nsa", "snippet": "The NSA just told owners and vendors of US national security systems to accelerate their move to post-quantum (PQ) cryptography" }
+        ]
+      }
+    },
+    "claude-code-2-1-337": {
+      "sources": [
+        { "role": "primary", "text": "cc-2.1.337", "url": "https://code.claude.com/docs/en/changelog.md", "method": "raw markdown, section **2.1.337**", "chars": 16934 },
+        { "role": "alsoIn", "text": "cc-2.1.336", "url": "https://code.claude.com/docs/en/changelog.md", "method": "raw markdown, section **2.1.336**", "chars": 25880, "read": "Added and Changed sections" },
+        { "role": "alsoIn", "text": "cc-2.1.335", "url": "https://code.claude.com/docs/en/changelog.md", "method": "raw markdown, section **2.1.335**", "chars": 17238, "read": "Added and Changed sections" },
+        { "role": "alsoIn", "text": "cc-release-2.1.337", "url": "https://api.github.com/repos/anthropics/claude-code/releases/tags/v2.1.337", "method": "GitHub REST release body", "chars": 16811 },
+        { "role": "alsoIn", "text": "agentsdk-ts-0.3.337", "url": "https://api.github.com/repos/anthropics/claude-agent-sdk-typescript/releases/tags/v0.3.337", "method": "GitHub REST release body", "chars": 1256 }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "claude -p and SDK runs end with is_error: true and exit 1", "text": "cc-2.1.337", "snippet": "Changed `claude -p` and SDK runs to end with `is_error: true` and exit 1 when auto mode could not check an action" }
+        ],
+        "whatChanged": [
+          { "claim": "2.1.337 dated December 4", "text": "cc-2.1.337", "snippet": "December 4, 2026" },
+          { "claim": "2.1.336 dated December 3", "text": "cc-2.1.336", "snippet": "December 3, 2026" },
+          { "claim": "2.1.335 dated December 3", "text": "cc-2.1.335", "snippet": "December 3, 2026" },
+          { "claim": "exit change", "text": "cc-2.1.337", "snippet": "Changed `claude -p` and SDK runs to end with `is_error: true` and exit 1 when auto mode could not check an action" },
+          { "claim": "claude mcp add --web", "text": "cc-2.1.335", "snippet": "Added `claude mcp add --web` to add a remote MCP server as a claude.ai connector from your terminal, on paid plans" },
+          { "claim": "Interrupt hook event", "text": "cc-2.1.335", "snippet": "Added an `Interrupt` hook event that fires when a turn is interrupted" },
+          { "claim": "/plugin install <git address>", "text": "cc-2.1.337", "snippet": "Added `/plugin install <git address>` in the terminal" }
+        ],
+        "whyItMatters": [
+          { "claim": "opt-out env var", "text": "cc-2.1.337", "snippet": "set `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` to opt out" },
+          { "claim": "TS Agent SDK 0.3.337 same change, throws", "text": "agentsdk-ts-0.3.337", "snippet": "Changed a run with an action that auto mode could not check to end with `is_error: true` and throw" },
+          { "claim": "(reasoning) check how CI jobs treat the exit code", "text": null, "snippet": null }
+        ],
+        "details": [
+          { "claim": "harness-audit", "text": "cc-2.1.335", "snippet": "Added `/claude-api harness-audit` to find agent harness code written for older models" },
+          { "claim": "computer use approvals expire", "text": "cc-2.1.335", "snippet": "Changed computer use approvals to end after 2 hours without computer use (30 minutes for the clipboard and system shortcuts), and always 24 hours after you approve" },
+          { "claim": "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "text": "cc-2.1.336", "snippet": "Added `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` to lengthen the default time limit of background shell commands in Agent SDK and cloud sessions" },
+          { "claim": "auto mode reviews more commands", "text": "cc-2.1.336", "snippet": "Changed auto mode to review more Bash and PowerShell commands" },
+          { "claim": "/model hides retired models", "text": "cc-2.1.336", "snippet": "Changed `/model` to leave out retired models, except the one in use" },
+          { "claim": "12 improvements, 85 bug fixes", "text": "cc-2.1.337", "snippet": "**12 improvements**" },
+          { "claim": "85 bug fixes", "text": "cc-2.1.337", "snippet": "**85 bug fixes**" }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "cc-2.1.337", "snippet": "Changed `claude -p` and SDK runs to end with `is_error: true` and exit 1 when auto mode could not check an action" }
+        ],
+        "alsoIn": [
+          { "claim": "GitHub release has the same notes, tagged 19:25 UTC", "text": "cc-release-2.1.337", "snippet": "Changed `claude -p` and SDK runs to end with `is_error: true` and exit 1", "evidence": "release published_at 2026-12-04T19:25:32Z (fetched/index.json)" }
+        ]
+      }
+    },
+    "gemini-mid-conversation-instructions": {
+      "sources": [
+        { "role": "primary", "text": "gemini-midconv-blog", "url": "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/", "method": "readability", "chars": 8426 },
+        { "role": "alsoIn", "text": "gemini-changelog-md", "url": "https://aistudio.google.com/docs/changelog.md", "method": "raw markdown; read the December 2 to 4 entries", "chars": 79767 }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "before: invalidating the cache", "text": "gemini-midconv-blog", "snippet": "Until now, you couldn't give the model a new system instruction or update tools without invalidating the cache." },
+          { "claim": "after: earlier turns stay cached", "text": "gemini-midconv-blog", "snippet": "while earlier turns stay cached" }
+        ],
+        "whatChanged": [
+          { "claim": "December 3", "text": "gemini-midconv-blog", "snippet": "Dec 03, 2026" },
+          { "claim": "system_input steps, Interactions API, public preview, v1beta", "text": "gemini-changelog-md", "snippet": "The Interactions\n    API now supports `system_input` steps (`v1beta`)" },
+          { "claim": "instructions, added_tools/removed_tools, or both", "text": "gemini-midconv-blog", "snippet": "containing text content, tool updates, or both" },
+          { "claim": "same authority as top-level instruction", "text": "gemini-midconv-blog", "snippet": "It carries the same authority as your top-level system instruction and takes precedence over user messages" },
+          { "claim": "all Gemini 4 models in the Interactions API", "text": "gemini-midconv-blog", "snippet": "available in public preview across all Gemini 4 models in the Interactions API (through v1beta endpoint)" }
+        ],
+        "whyItMatters": [
+          { "claim": "user-message workaround carries less weight, users can imitate", "text": "gemini-midconv-blog", "snippet": "These don’t carry the same weight as your top-level system instructions and allow users to try and imitate them." },
+          { "claim": "rewrite reprocesses whole history", "text": "gemini-midconv-blog", "snippet": "The model reprocesses the entire conversation history, adding cost and latency." },
+          { "claim": "keep top-level instruction the same", "text": "gemini-midconv-blog", "snippet": "Keep your top-level system_instruction unchanged across turns so the prompt prefix stays valid in the cache" },
+          { "claim": "keep top-level tools list the same", "text": "gemini-midconv-blog", "snippet": "we recommend you leave the same top-level tools list on every turn and use added_tools and removed_tools" },
+          { "claim": "authorize every function call", "text": "gemini-midconv-blog", "snippet": "Your application should still authorize every function call on the backend before executing it" }
+        ],
+        "details": [
+          { "claim": "one system_input per turn before user_input; previous_interaction_id", "text": "gemini-midconv-blog", "snippet": "You can send one system_input step per turn directly before user_input" },
+          { "claim": "previous_interaction_id", "text": "gemini-midconv-blog", "snippet": "pass the previous turn's ID in previous_interaction_id" },
+          { "claim": "most recent instruction wins", "text": "gemini-midconv-blog", "snippet": "When a newer system_input conflicts with an earlier instruction, the model favors the most recent instruction." },
+          { "claim": "removed_tools before added_tools", "text": "gemini-midconv-blog", "snippet": "the API processes removed_tools before added_tools, letting you replace a tool definition in place" },
+          { "claim": "function tools only, not MCP", "text": "gemini-midconv-blog", "snippet": "Only updating function tools via added_tools and removed_tools is currently supported and not MCP server tools." },
+          { "claim": "no separate fee", "text": "gemini-midconv-blog", "snippet": "Mid-conversation system instructions carry no separate fee. Tokens in system_input steps are billed at the standard input token rates" },
+          { "claim": "durable implicit caching December 4", "text": "gemini-changelog-md", "snippet": "now store evicted implicit cache prefixes in encrypted durable storage (SSD)\n    for up to 12 hours to increase cache hit rates, at no extra storage fee" }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "gemini-midconv-blog", "snippet": "Until now, you couldn't give the model a new system instruction or update tools without invalidating the cache." }
+        ],
+        "alsoIn": [
+          { "claim": "changelog names three model IDs", "text": "gemini-changelog-md", "snippet": "(`gemini-4-carbon`, `gemini-4-neon`, and `gemini-4-hydrogen`)" }
+        ]
+      }
+    },
+    "codex-cli-0-174-0": {
+      "sources": [
+        { "role": "primary", "text": "codex-0.174.0", "url": "https://api.github.com/repos/openai/codex/releases/tags/rust-v0.174.0", "method": "GitHub REST release body", "chars": 39932, "read": "New Features, Bug Fixes, Documentation and Chores sections in full; the PR list skimmed" }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "codex --cloud / codex resume --cloud", "text": "codex-0.174.0", "snippet": "Start a Cloud chat with `codex --cloud`, or reopen one with `codex resume --cloud`." }
+        ],
+        "whatChanged": [
+          { "claim": "released December 4", "text": null, "snippet": null, "evidence": "release published_at 2026-12-04T02:05:06Z (fetched/index.json)" },
+          { "claim": "--env picks environment", "text": "codex-0.174.0", "snippet": "Use `--env <ENV_ID>` to choose an environment for a new chat." },
+          { "claim": "codex exec honors approvals, declines interactive", "text": "codex-0.174.0", "snippet": "`codex exec` honors configured approvals for new chats" },
+          { "claim": "declines requests needing interactive approval", "text": "codex-0.174.0", "snippet": "declines requests that need interactive approval" },
+          { "claim": "signed plugin archives verified", "text": "codex-0.174.0", "snippet": "Remote plugin installs and updates verify the digest and signature of signed archives before extracting files." }
+        ],
+        "whyItMatters": [
+          { "claim": "inherits saved policy and reviewer; warns for human reviewer", "text": "codex-0.174.0", "snippet": "inherits the saved policy and reviewer when resuming or forking. It warns when a human reviewer is required" },
+          { "claim": "only stable release in window; rest were 0.175/0.176 alphas", "text": null, "snippet": null, "evidence": "results.json runs[-1] gh-openai-codex: in the window, 0.174.0 is the only item with noise=null; the others are 0.175.0-alpha.* and 0.176.0-alpha.* with prerelease=true (computed by build.ts as noise)" }
+        ],
+        "details": [
+          { "claim": "Agent Command Center", "text": "codex-0.174.0", "snippet": "Browse local and connected Cloud tasks together in the Agent Command Center. With `features.tui_workspace` enabled, you can dock and resize the task list beside a full-screen conversation" },
+          { "claim": "reasoning summaries", "text": "codex-0.174.0", "snippet": "Choose Auto, Concise, Detailed, or None for reasoning summaries in new chats under **Sessions** in `/config`. OpenAI models default to Auto in the terminal." },
+          { "claim": "Vertex AI and gateways", "text": "codex-0.174.0", "snippet": "Terminal sign-in now offers guided setup for Google Cloud Vertex AI and custom gateways by default. Compatible HTTPS gateways can populate the model picker from their `/models` endpoint." },
+          { "claim": "/status report", "text": "codex-0.174.0", "snippet": "`/status` opens a tabbed report with live usage, rate limits, and the active chat’s confirmed permissions." },
+          { "claim": "sandbox symlink/junction", "text": "codex-0.174.0", "snippet": "Linux and Windows sandboxes also enforce filesystem restrictions when the same directory is reachable through a symlink or junction." },
+          { "claim": "ripgrep 16.0.0", "text": "codex-0.174.0", "snippet": "The CLI now ships with ripgrep 16.0.0 for file searches." }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "codex-0.174.0", "snippet": "`codex exec` honors configured approvals for new chats and inherits the saved policy and reviewer when resuming or forking." }
+        ],
+        "alsoIn": [
+          { "claim": "Codex changelog carries the same notes", "text": null, "snippet": null, "evidence": "not refetched (5 MB feed). results.json runs[-1] codex-changelog item 'Codex CLI Release: 0.174.0' starts with the same text ('New Features Start a Cloud chat with codex --cloud ...') and analysis.json clusters it with the GitHub release (product+version, shared-outbound-link)" }
+        ]
+      }
+    },
+    "qwen4-35b-a3b": {
+      "sources": [
+        { "role": "primary", "text": "hf-qwen4", "url": "https://huggingface.co/blog/qwen4", "method": "readability", "chars": 22851, "read": "about 16,500 of 22,851 chars: intro, architecture, transformers, llama.cpp, MLX, vLLM, SGLang, Google Cloud, Inference Endpoints, Dell, wrap-up" },
+        { "role": "alsoIn", "text": "vercel-qwen4", "url": "https://vercel.com/changelog/qwen4-35b-a3b-now-available-on-ai-gateway", "method": "readability", "chars": 1630 },
+        { "role": "alsoIn", "text": "ollama-0.40.21", "url": "https://api.github.com/repos/ollama/ollama/releases/tags/v0.40.21", "method": "GitHub REST release body", "chars": 827 },
+        { "role": "alsoIn", "text": "llamacpp-1.1.1", "url": "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/v1.1.1", "method": "GitHub REST release body", "chars": 25689, "read": "overview, API changes and new models" },
+        { "role": "alsoIn", "text": "ainews-pretraining", "url": "https://latent.space/p/ainews-anthropic-joins-openai-and-mai-to-shows-its-pretraining-curve/", "method": "readability", "chars": 38000, "read": "opening and the Qwen4-35B-A3B section (about 5,000 chars)" }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "first open-weight Qwen4 model, Apache 2.0", "text": "vercel-qwen4", "snippet": "It is the first open-weight model in the Qwen4 series, released under Apache 2.0" }
+        ],
+        "whatChanged": [
+          { "claim": "Apache-2.0", "text": "hf-qwen4", "snippet": "is licensed under Apache-2.0" },
+          { "claim": "parameter counts", "text": "hf-qwen4", "snippet": "~35B main parameters and ~3.8B active parameters per token and ~20.5B Per-Layer N-gram Embedding (PLE) parameters (~56B total)" },
+          { "claim": "text, image, video; 1M context", "text": "hf-qwen4", "snippet": "It supports native text, image, and video inputs, a 1M token context window" },
+          { "claim": "day-0 support", "text": "hf-qwen4", "snippet": "Qwen4-35B-A3B ships with day-0 support in transformers, llama.cpp, vLLM, SGLang, Inference Providers, and Inference Endpoints." }
+        ],
+        "whyItMatters": [
+          { "claim": "mid-sized model for local setups", "text": "hf-qwen4", "snippet": "a high-quality mid-sized model for local setups" },
+          { "claim": "GGUF quants", "text": "hf-qwen4", "snippet": "Q4_K_M 4-bit, Q6_K 6-bit and Q8_0 8-bit" },
+          { "claim": "Ollama 0.40.21", "text": "ollama-0.40.21", "snippet": "Alibaba's new Qwen4-35B-A3B is now available." },
+          { "claim": "llama.cpp v1.1.1", "text": "llamacpp-1.1.1", "snippet": "llama.cpp v1.1.1 adds Qwen4-35B-A3B" },
+          { "claim": "reasoning effort levels", "text": "hf-qwen4", "snippet": "adjustable reasoning_effort levels (\"xhigh\", \"high\", \"low\", \"off\")" },
+          { "claim": "sources disagree on active parameters (3.8B vs 3B)", "text": "vercel-qwen4", "snippet": "about 3B active per token" }
+        ],
+        "details": [
+          { "claim": "AI Gateway model name", "text": "vercel-qwen4", "snippet": "Use alibaba/qwen4-35b-a3b as the model name" },
+          { "claim": "Gated DeltaNet / QSA layout", "text": "hf-qwen4", "snippet": "The first three layers use Gated DeltaNet" },
+          { "claim": "QSA reads up to 2,048 tokens", "text": "hf-qwen4", "snippet": "That gives it up to 2,048 selected tokens" },
+          { "claim": "MTP +22% on M5", "text": "hf-qwen4", "snippet": "generation speed increased 22% on an Apple Silicon M5 with the Q4 quant" },
+          { "claim": "vLLM throughput", "text": "hf-qwen4", "snippet": "a single request generates ~330 tokens per second (~90 ms to first token), and the server sustains ~2,660 output tokens per second across 64 concurrent requests" },
+          { "claim": "AINews pricing", "text": "ainews-pretraining", "snippet": "Alibaba Cloud charges $0.06 per 1M input tokens" },
+          { "claim": "AINews DGX Spark speed", "text": "ainews-pretraining", "snippet": "On a DGX Spark with llama.cpp at Q4_K_M, it generated about 55 tok/s vs 11.5 for Qwen3.8-27B" }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "hf-qwen4", "snippet": "a high-quality mid-sized model for local setups" }
+        ],
+        "alsoIn": [
+          { "claim": "llama.cpp: chat template, vocabulary and parser", "text": "llamacpp-1.1.1", "snippet": "Qwen4-35B-A3B: chat template, vocabulary and parser" }
+        ]
+      }
+    },
+    "ai-sdk-7-1": {
+      "sources": [
+        { "role": "primary", "text": "aisdk-7.1", "url": "https://vercel.com/blog/ai-sdk-7-1", "method": "readability", "chars": 23220 },
+        { "role": "alsoIn", "text": "aisdk-7.1.1", "url": "https://api.github.com/repos/vercel/ai/releases/tags/ai%407.1.1", "method": "GitHub REST release body", "chars": 184 }
+      ],
+      "facts": {
+        "delta": [
+          { "claim": "before: wait until the end of the turn", "text": "aisdk-7.1", "snippet": "had to wait until the end of the turn or abort the job and start over" },
+          { "claim": "after: correct mid-run with steer()", "text": "aisdk-7.1", "snippet": "Experimental steering lets you correct generateText, streamText, and ToolLoopAgent while they run." }
+        ],
+        "whatChanged": [
+          { "claim": "December 3", "text": null, "snippet": null, "evidence": "page date 2026-12-03T00:00+00:00 (fetched/index.json) and results.json vercel-blog item published 2026-12-03" },
+          { "claim": "experimental_createSteering, steer at next step boundary", "text": "aisdk-7.1", "snippet": "Create a steering object with experimental_createSteering() and pass it as experimental_steering. steer() adds a user message at the next step boundary without interrupting running tools." },
+          { "claim": "queue holds follow-up", "text": "aisdk-7.1", "snippet": "queue() holds a follow-up until the agent has finished its current task." },
+          { "claim": "five harness adapters", "text": "aisdk-7.1", "snippet": "Five more runtimes plug into HarnessAgent: Cline, Cursor, fx, GitHub Copilot, and Grok Build." },
+          { "claim": "bash and web fetch tools, any model", "text": "aisdk-7.1", "snippet": "They work with any model that supports tool calling.@ai-sdk/tool-bash runs commands" }
+        ],
+        "whyItMatters": [
+          { "claim": "monthly minors, one major a year in June", "text": "aisdk-7.1", "snippet": "Monthly minors with new features, on the Monday closest to the 1st of each month, except January.One major per year, published in June" },
+          { "claim": "support end dates", "text": "aisdk-7.1", "snippet": "AI SDK 5 support ends at the end of 2026. AI SDK 6 support ends on June 1, 2027." },
+          { "claim": "streamRetries vs maxRetries", "text": "aisdk-7.1", "snippet": "maxRetries only catches failures before a response starts streaming. To recover from provider errors that arrive mid-stream, streamText now adds an opt-in streamRetries option." }
+        ],
+        "details": [
+          { "claim": "toolCallConcurrency 1", "text": "aisdk-7.1", "snippet": "Setting it to 1 runs calls sequentially in the order the model generated them." },
+          { "claim": "toolSearch / deferLoading", "text": "aisdk-7.1", "snippet": "toolSearch() lets the model find the tools it needs without loading every definition up front. Mark tools with deferLoading: true" },
+          { "claim": "batch providers", "text": "aisdk-7.1", "snippet": "Batch processing is available for AI Gateway, Anthropic, Google, OpenAI, and xAI." },
+          { "claim": "Codex adapter app-server steering", "text": "aisdk-7.1", "snippet": "The Codex adapter now connects to the Codex app-server, which lets you steer a turn" },
+          { "claim": "WorkflowAgent.generate and durable trace", "text": "aisdk-7.1", "snippet": "The new durable OpenTelemetry bridge stitches those steps into one agent operation" },
+          { "claim": "ai@7.1.1 settings getter", "text": "aisdk-7.1.1", "snippet": "add read-only `settings` getter to `ToolLoopAgent`" }
+        ],
+        "quote": [
+          { "claim": "quote", "text": "aisdk-7.1", "snippet": "Previously, users who noticed a problem in the middle of a run had to wait until the end of the turn or abort the job and start over." }
+        ],
+        "alsoIn": [
+          { "claim": "CHANGELOG.md 7.1.0 entry lists the same areas", "text": null, "snippet": null, "evidence": "not refetched; results.json runs[-1] vercel-ai-changelog item 'vercel-ai 7.1.0' text: '### Minor Changes - 0a479ef: - Harnesses and tools - Typed decisions - Batch processing - Steering ...'; analysis.json clusters it with the blog post" }
+        ]
+      }
+    }
+  },
+  "trims": {
+    "note": "Each trim's title, URL and date are checked by build.ts against results.json. The reason was written after reading the fetched text under the key shown.",
+    "texts": {
+      "https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/": { "text": "gh-expiring-tokens", "snippet": "Tokens issued before then aren't affected." },
+      "https://latent.space/p/ainews-anthropic-joins-openai-and-mai-to-shows-its-pretraining-curve/": { "text": "anthropic-pacing", "snippet": "responding in kind by sharing Anthropic’s pretraining loss curve below", "note": "read the Anthropic post it covers (20,307 chars) and the AINews opening (ainews-pretraining)" },
+      "https://platform.claude.com/docs/en/release-notes/overview#december-3-2026": { "text": "claude-platform-notes-md", "snippet": "so you can manage Claude Platform resources as code" },
+      "https://platform.claude.com/docs/en/release-notes/overview#december-4-2026": { "text": "claude-platform-notes-md", "snippet": "for Claude Enterprise organizations. Your AI security server can allow or deny some files" },
+      "https://github.com/anthropics/anthropic-sdk-python/blob/HEAD/CHANGELOG.md#2170-2026-12-03": { "text": "anthropic-sdk-py-2.17.0", "snippet": "Middleware that logs `request.headers` should redact credentials" },
+      "https://github.com/anthropics/claude-agent-sdk-python/releases/tag/v0.2.190": { "text": "agentsdk-py-0.2.190", "snippet": "pip install claude-agent-sdk==0.2.190" },
+      "https://developers.openai.com/api/docs/changelog#dec-3": { "text": "openai-api-changelog-md", "snippet": "Released [Health alerts]" },
+      "https://github.com/astral-sh/uv/releases/tag/0.13.13": { "text": "uv-0.13.13", "snippet": "Accept `wasm32-pyemscripten_2025_0` as an alias for the Pyodide 2025 target triple" },
+      "https://github.com/anomalyco/opencode/releases/tag/v2.4.5": { "text": "opencode-2.4.5", "snippet": "**MCP Servers Survive Dropped Connections**" },
+      "https://github.com/aaif-goose/goose/releases/tag/v1.62.0": { "text": "goose-1.62.0", "snippet": "", "note": "body is empty (0 chars)" },
+      "https://github.com/vercel/ai/releases/tag/ai%406.0.343": { "text": null, "snippet": null, "note": "results.json item text is the whole body: '### Patch Changes - Updated dependencies [7f6afa5] - Updated dependencies [4c777ee] - @ai-sdk/gateway@3.0.248' (112 chars, contentLen 112)" },
+      "https://github.com/vercel/ai/releases/tag/ai%405.0.296": { "text": null, "snippet": null, "note": "results.json item text is the whole body (145 chars, contentLen 145): dependency updates only" },
+      "https://vercel.com/changelog/vercel-cli-supports-oidc-token-exchange": { "text": "vercel-oidc", "snippet": "exchange OIDC tokens from trusted workloads" },
+      "https://vercel.com/changelog/minimax-m4-now-available-on-ai-gateway": { "text": "vercel-minimax", "snippet": "an open-weight multimodal reasoning model", "note": "AINews (ainews-pretraining) says 'Weights: Closed at launch.'" },
+      "https://vercel.com/changelog/tinsel-alpha-is-now-available-in-stealth-for-free-on-ai-gateway": { "text": "vercel-tinsel", "snippet": "Tinsel Alpha does not support Zero Data Retention." },
+      "https://vercel.com/changelog/amazon-ergo-1-0-is-now-available-in-token-pass": { "text": "vercel-ergo", "snippet": "For $30 per team per month, you get $150 in monthly credit", "note": "ainews-nsa (December 2) already covers Ergo's release" },
+      "https://vercel.com/changelog/vercel-sandbox-now-supports-arm": { "text": "vercel-sandbox-arm", "snippet": "public beta in the iad1 region" },
+      "https://blog.github.com/changelog/2026-12-03-copilot-code-review-dependency-scans/": { "text": "gh-copilot-cr-deps", "snippet": "Both scans are off by default." },
+      "https://blog.github.com/changelog/2026-12-03-github-copilot-server-to-server-authentication-is-now-generally-available/": { "text": "gh-copilot-s2s", "snippet": "If you’re already using the public preview, no changes to your existing setup are required." },
+      "https://blog.github.com/changelog/2026-12-04-github-copilot-in-visual-studio-code-november-2026-releases/": { "text": "gh-vscode-nov", "snippet": "v1.145, v1.146, v1.147, and v1.148, shipped throughout November 2026" },
+      "https://blog.github.com/changelog/2026-12-04-codeql-2-27-5-6-improves-precision-and-updates-bundled-jdk/": { "text": "gh-codeql", "snippet": "If you enable the ai threat model, CodeQL now tracks model-generated arguments" },
+      "https://openai.com/business/customer-stories/sierra-internal-ai-codex": { "text": "openai-sierra", "snippet": "Three months after Pinecone’s internal launch" },
+      "https://openai.com/index/expanding-ai-access-california-government": { "text": "openai-california", "snippet": "OpenAI for Government is announcing a new partnership with the State of California" },
+      "https://www.langchain.com/blog/goal-oriented-agent-improvement-langsmith-engine": { "text": "langsmith-goals", "snippet": "Today we're launching Engine Goals" },
+      "https://latent.space/p/inside_artificial_analysis_v5_how_the_ai_leaderboard_got_rebuilt/": { "text": "ls-aa-v5", "snippet": "124 min" }
+    }
+  }
+}

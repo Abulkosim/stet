@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#EDB021">
+  <meta name="color-scheme" content="light">
+  <title>Stet, edition 1: Saturday 5 December 2026</title>
+  <link rel="preload" href="fonts/alegreya-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/alegreya-sans-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/alegreya-sc-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#edition">Skip to the stories</a>
+
+  <header class="cover">
+    <div class="cover-row">
+      <p class="issue">Edition 1 &middot; <time datetime="2026-12-05">Saturday 5 December 2026</time></p>
+      <a class="settings" href="#settings">Settings</a>
+    </div>
+    <h1 class="title"><span class="wordmark">Stet</span> <span class="tagline">a field guide to what changed</span></h1>
+    <p class="tally"><span class="num">143</span> items seen from <span class="num">55</span> sources, <span class="num">6</span> kept</p>
+  </header>
+
+  <nav class="thumbs" aria-label="Topics">
+      <a class="thumb" href="#openai-anthropic-cryptography" data-topic="sec" aria-label="Security, 1 story"><span>Security</span></a>
+      <a class="thumb" href="#claude-code-2-1-337" data-topic="agt" aria-label="Agents &amp; coding tools, 2 stories"><span>Agents &amp; coding tools</span></a>
+      <a class="thumb" href="#gemini-mid-conversation-instructions" data-topic="api" aria-label="APIs &amp; SDKs, 2 stories"><span>APIs &amp; SDKs</span></a>
+      <a class="thumb" href="#qwen4-35b-a3b" data-topic="mod" aria-label="Models, 1 story"><span>Models</span></a>
+  </nav>
+
+  <main id="edition" class="edition">
+    <h2 class="sr-only">Today's six stories, ranked</h2>
+
+    <article class="entry entry--lead" id="openai-anthropic-cryptography" data-topic="sec" aria-labelledby="openai-anthropic-cryptography-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="openai-anthropic-cryptography-save" aria-label="Save: OpenAI and Anthropic report weaknesses in some internet cryptography"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="openai-anthropic-cryptography-name">OpenAI and Anthropic report weaknesses in some internet cryptography</h2>
+        <p class="family">Security</p>
+      </header>
+      <figure class="specimen" data-kind="changed">
+        <p class="spec-line">Both labs moved their own post-quantum migration from <span class="fm" data-mark="was">several years out</span> to <span class="fm" data-mark="now">the first half of 2027</span>.</p><span class="fm-label" data-mark="was" aria-hidden="true">was</span><span class="fm-label" data-mark="now" aria-hidden="true">now</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">Was: several years out. Now: the first half of 2027.</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> The labs back the US government's call to speed up the move to post-quantum cryptography, and say everyone can act by taking the steps the NSA has laid out.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://www.anthropic.com/news/joint-statement-cryptography">Anthropic news</a>, and four more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="openai-anthropic-cryptography-full">
+        <p><b class="runin">what changed</b> In a joint statement on December 5, OpenAI and Anthropic said researchers at both labs, testing unreleased models, separately found weaknesses in some of the cryptography that protects the internet. The weaknesses are in the underlying mathematics. NIST's post-quantum standards are not affected, and the labs say there is no immediate threat to the public. Both are moving their own systems to post-quantum cryptography in the first half of 2027.</p>
+        <p><b class="runin">why it matters</b> The labs back the US government's call to speed up the move to post-quantum cryptography, and say everyone can act by taking the steps the NSA has laid out. If you own key exchange, signing or TLS settings, find out how far your stack is from NIST's post-quantum algorithms. The labs are not publishing their methods or discovery timelines, so do not wait for a list of broken algorithms.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li>The labs reported the weaknesses to the US government, which referred to them in its December 2 announcement.</li>
+            <li>The weaknesses are unrelated to Anthropic's recent papers on lattice cryptography.</li>
+            <li>Critical systems at both labs finish migrating before the rest.</li>
+            <li>Both labs restricted access to the findings and tightened security around their most capable models.</li>
+            <li>Both are adding safeguards so their models do not help develop new attacks on widely used cryptography.</li>
+            <li>On December 2, Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI and Oracle backed US guidance to move to NIST's post-quantum standards.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p>The weaknesses are in the underlying mathematics and have always existed.</p><footer>Joint statement, Anthropic news</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Five sources, primary first. Read in full, 54,273 characters.</p>
+          <ul class="sources">
+            <li><a href="https://www.anthropic.com/news/joint-statement-cryptography">Anthropic news</a> <span class="src-note">blog, the primary source</span></li>
+            <li><a href="https://openai.com/index/joint-statement-recent-advances-cryptography">OpenAI news</a> <span class="src-note">same statement; links the NSA and CISA notices</span></li>
+            <li><a href="https://simonwillison.net/2026/Dec/5/joint-statement-from-openai-and-anthropic/">Simon Willison</a> <span class="src-note">quotes the statement</span></li>
+            <li><a href="https://www.anthropic.com/news/joint-statement-post-quantum-cryptography">Anthropic news</a> <span class="src-note">the December 2 nine-company statement</span></li>
+            <li><a href="https://latent.space/p/ainews-nsa-frontier-labs-and-hyperscalers-raise-highest-alert-to-move-to-post-quantum-cryptography-n">Latent Space AINews</a> <span class="src-note">background on the NSA advisory of December 2</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="false" aria-controls="openai-anthropic-cryptography-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Read the full account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <article class="entry is-open" id="claude-code-2-1-337" data-topic="agt" aria-labelledby="claude-code-2-1-337-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="claude-code-2-1-337-save" aria-label="Save: Claude Code 2.1.337: headless runs now fail on unchecked actions"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="claude-code-2-1-337-name">Claude Code 2.1.337: headless runs now fail on unchecked actions</h2>
+        <p class="family">Agents &amp; coding tools</p>
+      </header>
+      <figure class="specimen" data-kind="added">
+        <p class="spec-line"><code>claude -p</code> and SDK runs now end with <span class="fm" data-mark="new"><code>is_error: true</code> and exit 1</span> when auto mode could not check an action.</p><span class="fm-label" data-mark="new" aria-hidden="true">new</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">New: is_error: true and exit 1.</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> If you run Claude Code headless with auto mode, in CI or in scripts, check how your jobs treat the new exit code. Setting <code class="long">CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1</code> opts out.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://code.claude.com/docs/en/changelog#21337">Claude Code changelog</a>, and four more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="claude-code-2-1-337-full">
+        <p><b class="runin">what changed</b> Anthropic shipped three Claude Code releases on December 3 and 4: 2.1.335, 2.1.336 and 2.1.337. In 2.1.337, <code>claude -p</code> and Agent SDK runs end with <code>is_error: true</code> and exit 1 when auto mode could not check an action. 2.1.335 added <code>claude mcp add --web</code>, which adds a remote MCP server as a claude.ai connector from the terminal on paid plans, and an <code>Interrupt</code> hook event. 2.1.337 added <code class="long">/plugin install &lt;git address&gt;</code>.</p>
+        <p><b class="runin">why it matters</b> If you run Claude Code headless with auto mode, in CI or in scripts, check how your jobs treat the new exit code. Setting <code class="long">CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1</code> opts out. The TypeScript Agent SDK 0.3.337 makes the same change: such a run ends with <code>is_error: true</code> and throws.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li>2.1.335: <code class="long">/claude-api harness-audit</code> finds agent harness code written for older models and proposes fixes as a diff.</li>
+            <li>2.1.335: computer use approvals end after 2 hours without computer use, and always 24 hours after you approve.</li>
+            <li>2.1.336: <code class="long">BASH_DEFAULT_BACKGROUND_TIMEOUT_MS</code> lengthens the default limit for background shell commands in Agent SDK and cloud sessions.</li>
+            <li>2.1.336: auto mode reviews more Bash and PowerShell commands.</li>
+            <li>2.1.336: <code>/model</code> leaves out retired models, except the one in use.</li>
+            <li>2.1.337 lists 12 improvements and 85 bug fixes.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p>Changed <code>claude -p</code> and SDK runs to end with <code>is_error: true</code> and exit 1 when auto mode could not check an action</p><footer>Claude Code changelog, 2.1.337</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Five sources, primary first. Read in full, 78,119 characters.</p>
+          <ul class="sources">
+            <li><a href="https://code.claude.com/docs/en/changelog#21337">Claude Code changelog</a> <span class="src-note">changelog, the primary source</span></li>
+            <li><a href="https://github.com/anthropics/claude-code/releases/tag/v2.1.337">anthropics/claude-code releases</a> <span class="src-note">same notes; tagged 19:25 UTC</span></li>
+            <li><a href="https://code.claude.com/docs/en/changelog#21336">Claude Code changelog</a> <span class="src-note">2.1.336, December 3</span></li>
+            <li><a href="https://code.claude.com/docs/en/changelog#21335">Claude Code changelog</a> <span class="src-note">2.1.335, December 3</span></li>
+            <li><a href="https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.337">anthropics/claude-agent-sdk-typescript releases</a> <span class="src-note">the same exit change for SDK runs</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="true" aria-controls="claude-code-2-1-337-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Close the account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <article class="entry" id="gemini-mid-conversation-instructions" data-topic="api" aria-labelledby="gemini-mid-conversation-instructions-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="gemini-mid-conversation-instructions-save" checked aria-label="Save: Gemini API lets agents change instructions and tools mid-session"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="gemini-mid-conversation-instructions-name">Gemini API lets agents change instructions and tools mid-session</h2>
+        <p class="family">APIs &amp; SDKs</p>
+      </header>
+      <figure class="specimen" data-kind="changed">
+        <p class="spec-line">Changing instructions or tools mid-session meant <span class="fm" data-mark="was">invalidating the cache</span>. Now <span class="fm" data-mark="now">earlier turns stay cached</span>.</p><span class="fm-label" data-mark="was" aria-hidden="true">was</span><span class="fm-label" data-mark="now" aria-hidden="true">now</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">Was: invalidating the cache. Now: earlier turns stay cached.</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> Until now the choice was a user message, which carries less weight and which users can imitate, or a rewrite that makes the model reprocess the whole history. Keep the top-level system instruction and tools list the same on every turn and send changes as <code>system_input</code>.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/">Google blog</a>, and two more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="gemini-mid-conversation-instructions-full">
+        <p><b class="runin">what changed</b> On December 3, Google added <code>system_input</code> steps to the Interactions API in the Gemini API, in public preview on <code>v1beta</code>. A <code>system_input</code> step can carry new system instructions, tool changes through <code>added_tools</code> and <code>removed_tools</code>, or both. It has the same authority as the top-level system instruction, and earlier turns stay cached. It works with all Gemini 4 models in the Interactions API.</p>
+        <p><b class="runin">why it matters</b> Until now the choice was a user message, which carries less weight and which users can imitate, or a rewrite that makes the model reprocess the whole history. Keep the top-level system instruction and tools list the same on every turn and send changes as <code>system_input</code>. Google says your backend should still authorize every function call before running it.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li>Send one <code>system_input</code> step per turn, directly before <code>user_input</code>, with the previous turn's ID in <code>previous_interaction_id</code>.</li>
+            <li>When a newer <code>system_input</code> conflicts with an earlier instruction, the model favors the most recent one.</li>
+            <li><code>removed_tools</code> is processed before <code>added_tools</code>, so one step can replace a tool definition.</li>
+            <li>Only function tools can be updated this way, not MCP server tools.</li>
+            <li>There is no separate fee: <code>system_input</code> tokens bill at standard input rates.</li>
+            <li>On December 4, Gemini 4 models began keeping evicted implicit cache prefixes on encrypted SSD for up to 12 hours, at no extra storage fee.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p>Until now, you couldn't give the model a new system instruction or update tools without invalidating the cache.</p><footer>Google blog</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Three sources, primary first. Read in full, 88,193 characters.</p>
+          <ul class="sources">
+            <li><a href="https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/">Google blog</a> <span class="src-note">blog, the primary source</span></li>
+            <li><a href="https://aistudio.google.com/docs/changelog#12-03-2026">Gemini API changelog</a> <span class="src-note">names gemini-4-carbon, -neon and -hydrogen</span></li>
+            <li><a href="https://aistudio.google.com/docs/changelog#12-04-2026">Gemini API changelog</a> <span class="src-note">durable implicit caching on SSD</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="false" aria-controls="gemini-mid-conversation-instructions-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Read the full account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <article class="entry" id="codex-cli-0-174-0" data-topic="agt" aria-labelledby="codex-cli-0-174-0-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="codex-cli-0-174-0-save" aria-label="Save: Codex CLI 0.174.0 starts Cloud chats from the terminal"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="codex-cli-0-174-0-name">Codex CLI 0.174.0 starts Cloud chats from the terminal</h2>
+        <p class="family">Agents &amp; coding tools</p>
+      </header>
+      <figure class="specimen" data-kind="added">
+        <p class="spec-line">Codex CLI can now start a Cloud chat with <span class="fm" data-mark="new"><code>codex --cloud</code></span> and reopen one with <code>codex resume --cloud</code>.</p><span class="fm-label" data-mark="new" aria-hidden="true">new</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">New: codex --cloud.</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> If you script Codex with <code>codex exec</code>, check your approval settings: it now inherits the saved policy and reviewer when resuming or forking, and warns when a human reviewer is required. This was the one stable Codex release in the window; the rest were 0.175 and 0.176 alpha builds.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://github.com/openai/codex/releases/tag/rust-v0.174.0">openai/codex releases</a>, and one more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="codex-cli-0-174-0-full">
+        <p><b class="runin">what changed</b> OpenAI released Codex CLI 0.174.0 on December 4. <code>codex --cloud</code> starts a Cloud chat, <code>codex resume --cloud</code> reopens one, and <code>--env &lt;ENV_ID&gt;</code> picks the environment. <code>codex exec</code> now honors configured approvals for new chats and declines requests that need interactive approval. Remote plugin installs and updates verify the digest and signature of signed archives before extracting files.</p>
+        <p><b class="runin">why it matters</b> If you script Codex with <code>codex exec</code>, check your approval settings: it now inherits the saved policy and reviewer when resuming or forking, and warns when a human reviewer is required. This was the one stable Codex release in the window; the rest were 0.175 and 0.176 alpha builds.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li>The Agent Command Center lists local and connected Cloud tasks together; with <code>features.tui_workspace</code> on, the list docks beside the conversation.</li>
+            <li>Reasoning summaries can be set to Auto, Concise, Detailed or None in <code>/config</code>; OpenAI models default to Auto in the terminal.</li>
+            <li>Terminal sign-in offers guided setup for Google Cloud Vertex AI and custom gateways; HTTPS gateways can fill the model picker from <code>/models</code>.</li>
+            <li><code>/status</code> opens a tabbed report with usage, rate limits and the chat's confirmed permissions.</li>
+            <li>Linux and Windows sandboxes enforce filesystem restrictions when a directory is reachable through a symlink or junction.</li>
+            <li>The CLI ships with ripgrep 16.0.0.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p><code>codex exec</code> honors configured approvals for new chats and inherits the saved policy and reviewer when resuming or forking.</p><footer>Codex 0.174.0 release notes</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Two sources, primary first. Read in full, 39,932 characters.</p>
+          <ul class="sources">
+            <li><a href="https://github.com/openai/codex/releases/tag/rust-v0.174.0">openai/codex releases</a> <span class="src-note">release notes, the primary source</span></li>
+            <li><a href="https://developers.openai.com/codex/changelog/#github-release-468588976">Codex changelog</a> <span class="src-note">same release notes</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="false" aria-controls="codex-cli-0-174-0-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Read the full account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <article class="entry" id="qwen4-35b-a3b" data-topic="mod" aria-labelledby="qwen4-35b-a3b-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="qwen4-35b-a3b-save" aria-label="Save: Qwen4-35B-A3B: open weights, 1M context, local support on day one"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="qwen4-35b-a3b-name">Qwen4-35B-A3B: open weights, 1M context, local support on day one</h2>
+        <p class="family">Models</p>
+      </header>
+      <figure class="specimen" data-kind="added">
+        <p class="spec-line">Alibaba released Qwen4-35B-A3B, <span class="fm" data-mark="new">the first open-weight Qwen4 model</span>, under Apache 2.0.</p><span class="fm-label" data-mark="new" aria-hidden="true">new</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">New: the first open-weight Qwen4 model.</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> Hugging Face calls it a mid-sized model for local setups, and published Q4_K_M, Q6_K and Q8_0 GGUF files; Ollama 0.40.21 and llama.cpp v1.1.1 support it. Reasoning effort is set per request (xhigh, high, low or off), so you can trade tokens for speed.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://huggingface.co/blog/qwen4">Hugging Face blog</a>, and four more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="qwen4-35b-a3b-full">
+        <p><b class="runin">what changed</b> Alibaba's Qwen team released Qwen4-35B-A3B under Apache 2.0. It is a mixture-of-experts model with about 35B parameters, about 3.8B active per token, and 20.5B more in a per-layer n-gram embedding, about 56B in all. It takes text, image and video input with a 1M-token context window. Hugging Face shipped day-0 support in transformers, llama.cpp, vLLM and SGLang.</p>
+        <p><b class="runin">why it matters</b> Hugging Face calls it a mid-sized model for local setups, and published Q4_K_M, Q6_K and Q8_0 GGUF files; Ollama 0.40.21 and llama.cpp v1.1.1 support it. Reasoning effort is set per request (xhigh, high, low or off), so you can trade tokens for speed. Sources disagree on the active parameter count, so check the model card before you size hardware.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li>Vercel AI Gateway serves it as <code>alibaba/qwen4-35b-a3b</code> and puts active parameters at about 3B.</li>
+            <li>Three of every four decoder layers use Gated DeltaNet; the fourth uses Qwen Sparse Attention, which reads up to 2,048 selected tokens.</li>
+            <li>MTP speculative decoding with 3 draft tokens raised generation speed 22% on an Apple M5 with the Q4 quant, per Hugging Face.</li>
+            <li>On one H200 with vLLM, Hugging Face measured about 330 tokens per second for one request and about 2,660 across 64 concurrent requests.</li>
+            <li>AINews reports Alibaba Cloud charges $0.06 per 1M input tokens.</li>
+            <li>AINews reports about 55 tokens per second on a DGX Spark with llama.cpp at Q4_K_M, against 11.5 for Qwen3.8-27B.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p>a high-quality mid-sized model for local setups</p><footer>Hugging Face blog</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Five sources, primary first. Read in full, 88,997 characters.</p>
+          <ul class="sources">
+            <li><a href="https://huggingface.co/blog/qwen4">Hugging Face blog</a> <span class="src-note">blog, the primary source</span></li>
+            <li><a href="https://vercel.com/changelog/qwen4-35b-a3b-now-available-on-ai-gateway">Vercel changelog</a> <span class="src-note">AI Gateway model name; says about 3B active</span></li>
+            <li><a href="https://github.com/ollama/ollama/releases/tag/v0.40.21">ollama/ollama releases</a> <span class="src-note">Ollama 0.40.21 adds the model</span></li>
+            <li><a href="https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1">ggml-org/llama.cpp releases</a> <span class="src-note">chat template, vocabulary and parser</span></li>
+            <li><a href="https://latent.space/p/ainews-anthropic-joins-openai-and-mai-to-shows-its-pretraining-curve/">Latent Space AINews</a> <span class="src-note">pricing, third-party evals, local speed</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="false" aria-controls="qwen4-35b-a3b-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Read the full account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <article class="entry" id="ai-sdk-7-1" data-topic="api" aria-labelledby="ai-sdk-7-1-name">
+      <header class="entry-head">
+        <span class="tick"><input type="checkbox" id="ai-sdk-7-1-save" aria-label="Save: AI SDK 7.1 adds mid-run steering and five harness adapters"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+        <h2 class="name" id="ai-sdk-7-1-name">AI SDK 7.1 adds mid-run steering and five harness adapters</h2>
+        <p class="family">APIs &amp; SDKs</p>
+      </header>
+      <figure class="specimen" data-kind="changed">
+        <p class="spec-line">Users had to <span class="fm" data-mark="was">wait until the end of the turn</span>. Now they can <span class="fm" data-mark="now">correct an agent mid-run with <code>steer()</code></span>.</p><span class="fm-label" data-mark="was" aria-hidden="true">was</span><span class="fm-label" data-mark="now" aria-hidden="true">now</span>
+        <svg class="fm-ink" aria-hidden="true" focusable="false"></svg>
+        <figcaption class="sr-only">Was: wait until the end of the turn. Now: correct an agent mid-run with steer().</figcaption>
+      </figure>
+      <div class="account account--short">
+        <p><b class="runin">why it matters</b> AI SDK now ships a minor release every month and one major a year, in June. Support for AI SDK 5 ends at the end of 2026 and for AI SDK 6 on June 1, 2027, so plan upgrades now.</p>
+        <p class="seen"><b class="runin">seen at</b> <a href="https://vercel.com/blog/ai-sdk-7-1">Vercel blog</a>, and two more merged in. Read in full.</p>
+      </div>
+      <div class="account account--full" id="ai-sdk-7-1-full">
+        <p><b class="runin">what changed</b> Vercel released AI SDK 7.1 on December 3. With <code class="long">experimental_createSteering()</code>, <code>steer()</code> adds a user message to a running <code>generateText</code>, <code>streamText</code> or <code>ToolLoopAgent</code> at the next step boundary, and <code>queue()</code> holds a follow-up until the current task ends. HarnessAgent gains adapters for Cline, Cursor, fx, GitHub Copilot and Grok Build. New <code>@ai-sdk/tool-bash</code> and <code>@ai-sdk/tool-web-fetch</code> tools work with any model that supports tool calling.</p>
+        <p><b class="runin">why it matters</b> AI SDK now ships a minor release every month and one major a year, in June. Support for AI SDK 5 ends at the end of 2026 and for AI SDK 6 on June 1, 2027, so plan upgrades now. The new <code>streamRetries</code> option recovers from provider errors mid-stream, which <code>maxRetries</code> does not catch.</p>
+        <div class="detail"><b class="runin runin--block">in detail</b>
+          <ul>
+            <li><code>toolCallConcurrency: 1</code> runs a step's tool calls one at a time, in the order the model generated them.</li>
+            <li><code>toolSearch()</code> with <code>deferLoading: true</code> lets the model find tools without loading every definition up front.</li>
+            <li>Batch processing (<code>experimental_startBatch</code>) works with AI Gateway, Anthropic, Google, OpenAI and xAI.</li>
+            <li>The Codex adapter connects to the Codex app-server, so you can send a message while a turn is running.</li>
+            <li><code>WorkflowAgent.generate()</code> runs durable agents without streaming; one OpenTelemetry trace covers a run that resumes across processes.</li>
+            <li>ai@7.1.1 followed on December 4 with a read-only <code>settings</code> getter on <code>ToolLoopAgent</code>.</li>
+          </ul>
+        </div>
+        <blockquote class="quote"><p>Previously, users who noticed a problem in the middle of a run had to wait until the end of the turn or abort the job and start over.</p><footer>Vercel blog</footer></blockquote>
+        <div class="seen-full"><p><b class="runin">seen at</b> Three sources, primary first. Read in full, 23,404 characters.</p>
+          <ul class="sources">
+            <li><a href="https://vercel.com/blog/ai-sdk-7-1">Vercel blog</a> <span class="src-note">blog, the primary source</span></li>
+            <li><a href="https://github.com/vercel/ai/blob/HEAD/packages/ai/CHANGELOG.md#710">vercel/ai CHANGELOG.md</a> <span class="src-note">7.1.0 entry, same feature areas</span></li>
+            <li><a href="https://github.com/vercel/ai/releases/tag/ai%407.1.1">vercel/ai releases</a> <span class="src-note">7.1.1 patch, December 4</span></li>
+          </ul>
+        </div>
+      </div>
+      <button class="open" type="button" aria-expanded="false" aria-controls="ai-sdk-7-1-full"><span class="open-label" data-open="Close the account" data-closed="Read the full account">Read the full account</span><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 L6 8 L9.5 4.5"/></svg></button>
+    </article>
+
+    <section class="end" aria-labelledby="end-title">
+      <h2 class="end-title" id="end-title">End of the edition</h2>
+      <p class="end-line">That is all six. Edition 2 comes tomorrow, Sunday 6 December.</p>
+      <p class="end-tally"><span class="num">6</span> kept of <span class="num">143</span> seen. Below the line: the <span class="num">25</span> left out, and why.</p>
+    </section>
+
+    <section class="also" aria-labelledby="also-title">
+      <h2 class="also-title" id="also-title">Also seen</h2>
+      <p class="also-intro">Read and left out. Tick any to keep it.</p>
+      <ol class="checklist">
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-0" checked aria-label="Save: New GitHub Apps and OAuth apps require expiring user tokens"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/">New GitHub Apps and OAuth apps require expiring user tokens</a></p>
+          <p class="check-note"><span class="check-src">GitHub changelog.</span> Only apps registered from January 5, 2027; issued tokens unaffected.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-1" aria-label="Save: [AINews] Anthropic joins OpenAI and MAI to shows its Pretraining Curve."><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://latent.space/p/ainews-anthropic-joins-openai-and-mai-to-shows-its-pretraining-curve/">[AINews] Anthropic joins OpenAI and MAI to shows its Pretraining Curve.</a></p>
+          <p class="check-note"><span class="check-src">Latent Space.</span> Debate on pacing metrics; no change to models or APIs.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-2" aria-label="Save: We’ve launched the Terraform provider in beta, so you can manage Claude Platform resources as code."><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://platform.claude.com/docs/en/release-notes/overview#december-3-2026">We’ve launched the Terraform provider in beta, so you can manage Claude Platform resources as code.</a></p>
+          <p class="check-note"><span class="check-src">Claude Platform release notes.</span> Beta for platform admins; no change to coding work.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-3" aria-label="Save: File checks for Inference hooks are in beta for Claude Enterprise organizations."><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://platform.claude.com/docs/en/release-notes/overview#december-4-2026">File checks for Inference hooks are in beta for Claude Enterprise organizations.</a></p>
+          <p class="check-note"><span class="check-src">Claude Platform release notes.</span> Enterprise admin feature for claude.ai uploads.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-4" aria-label="Save: anthropic-sdk-python 2.17.0"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/anthropics/anthropic-sdk-python/blob/HEAD/CHANGELOG.md#2170-2026-12-03">anthropic-sdk-python 2.17.0</a></p>
+          <p class="check-note"><span class="check-src">anthropic-sdk-python changelog.</span> Minor release; check middleware that logs request headers.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-5" aria-label="Save: v0.2.190"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/anthropics/claude-agent-sdk-python/releases/tag/v0.2.190">v0.2.190</a></p>
+          <p class="check-note"><span class="check-src">anthropics/claude-agent-sdk-python releases.</span> Notes are only an install line.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-6" aria-label="Save: Released Health alerts which allows platform users to get notified when certain metrics violate thresholds or when certain events are triggered, through the ..."><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://developers.openai.com/api/docs/changelog#dec-3">Released Health alerts which allows platform users to get notified when certain metrics violate thresholds or when certain events are triggered, through the ...</a></p>
+          <p class="check-note"><span class="check-src">OpenAI API changelog.</span> Dashboard alerting; one line, no details.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-7" aria-label="Save: 0.13.13"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/astral-sh/uv/releases/tag/0.13.13">0.13.13</a></p>
+          <p class="check-note"><span class="check-src">astral-sh/uv releases.</span> Pyodide target triples and preview proxy-index options.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-8" aria-label="Save: v2.4.5"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/anomalyco/opencode/releases/tag/v2.4.5">v2.4.5</a></p>
+          <p class="check-note"><span class="check-src">anomalyco/opencode releases.</span> Patch release; MCP reconnects are the main change.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-9" aria-label="Save: v1.62.0"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/aaif-goose/goose/releases/tag/v1.62.0">v1.62.0</a></p>
+          <p class="check-note"><span class="check-src">aaif-goose/goose releases.</span> Release body is empty; nothing to summarise.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-10" aria-label="Save: ai@6.0.343"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/vercel/ai/releases/tag/ai%406.0.343">ai@6.0.343</a></p>
+          <p class="check-note"><span class="check-src">vercel/ai releases.</span> Dependency updates only.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-11" aria-label="Save: ai@5.0.296"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://github.com/vercel/ai/releases/tag/ai%405.0.296">ai@5.0.296</a></p>
+          <p class="check-note"><span class="check-src">vercel/ai releases.</span> Dependency updates only.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-12" aria-label="Save: Vercel CLI supports OIDC token exchange"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://vercel.com/changelog/vercel-cli-supports-oidc-token-exchange">Vercel CLI supports OIDC token exchange</a></p>
+          <p class="check-note"><span class="check-src">Vercel changelog.</span> Vercel-only CI auth change.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-13" aria-label="Save: MiniMax M4 now available on AI Gateway"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://vercel.com/changelog/minimax-m4-now-available-on-ai-gateway">MiniMax M4 now available on AI Gateway</a></p>
+          <p class="check-note"><span class="check-src">Vercel changelog.</span> Gateway listing; sources disagree on whether weights are out.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-14" aria-label="Save: Tinsel Alpha is now available in stealth for free on AI Gateway"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://vercel.com/changelog/tinsel-alpha-is-now-available-in-stealth-for-free-on-ai-gateway">Tinsel Alpha is now available in stealth for free on AI Gateway</a></p>
+          <p class="check-note"><span class="check-src">Vercel changelog.</span> Unnamed stealth model; no Zero Data Retention.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-15" aria-label="Save: Amazon Ergo 1.0 is now available in Token Pass"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://vercel.com/changelog/amazon-ergo-1-0-is-now-available-in-token-pass">Amazon Ergo 1.0 is now available in Token Pass</a></p>
+          <p class="check-note"><span class="check-src">Vercel changelog.</span> Pricing bundle for a model already out.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-16" aria-label="Save: Vercel Sandbox now supports Arm®"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://vercel.com/changelog/vercel-sandbox-now-supports-arm">Vercel Sandbox now supports Arm®</a></p>
+          <p class="check-note"><span class="check-src">Vercel changelog.</span> Platform beta in one region.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-17" aria-label="Save: Copilot code review: Dependency vulnerability and license compliance scans"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://blog.github.com/changelog/2026-12-03-copilot-code-review-dependency-scans/">Copilot code review: Dependency vulnerability and license compliance scans</a></p>
+          <p class="check-note"><span class="check-src">GitHub changelog.</span> Copilot preview, off by default.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-18" aria-label="Save: GitHub Copilot server-to-server authentication is now generally available"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://blog.github.com/changelog/2026-12-03-github-copilot-server-to-server-authentication-is-now-generally-available/">GitHub Copilot server-to-server authentication is now generally available</a></p>
+          <p class="check-note"><span class="check-src">GitHub changelog.</span> GA of an October preview; no change for its users.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-19" aria-label="Save: GitHub Copilot in VS Code, November 2026 releases"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://blog.github.com/changelog/2026-12-04-github-copilot-in-visual-studio-code-november-2026-releases/">GitHub Copilot in VS Code, November 2026 releases</a></p>
+          <p class="check-note"><span class="check-src">GitHub changelog.</span> Roundup of four November releases.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-20" aria-label="Save: CodeQL 2.27.5/6 improves precision and updates bundled JDK"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://blog.github.com/changelog/2026-12-04-codeql-2-27-5-6-improves-precision-and-updates-bundled-jdk/">CodeQL 2.27.5/6 improves precision and updates bundled JDK</a></p>
+          <p class="check-note"><span class="check-src">GitHub changelog.</span> Scanner update; MCP input tracking is opt-in.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-21" aria-label="Save: Sierra completes 3 months of work in 2 days with Codex"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://openai.com/business/customer-stories/sierra-internal-ai-codex">Sierra completes 3 months of work in 2 days with Codex</a></p>
+          <p class="check-note"><span class="check-src">OpenAI news.</span> Customer story.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-22" aria-label="Save: Expanding AI access for California’s public servants"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://openai.com/index/expanding-ai-access-california-government">Expanding AI access for California’s public servants</a></p>
+          <p class="check-note"><span class="check-src">OpenAI news.</span> Government sales deal.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-23" aria-label="Save: Toward goal-oriented agent improvement with LangSmith Engine"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://www.langchain.com/blog/goal-oriented-agent-improvement-langsmith-engine">Toward goal-oriented agent improvement with LangSmith Engine</a></p>
+          <p class="check-note"><span class="check-src">LangChain blog.</span> Feature in one hosted product.</p>
+        </li>
+        <li class="check">
+          <span class="tick"><input type="checkbox" id="trim-24" aria-label="Save: Inside Artificial Analysis v5: How the AI Leaderboard Got Rebuilt"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect class="box" x="1.5" y="3.5" width="15" height="15"/><path class="mark" d="M4.6 11.4 L8.4 15.2 L18.4 2.6"/></svg></span>
+          <p class="check-name"><a href="https://latent.space/p/inside_artificial_analysis_v5_how_the_ai_leaderboard_got_rebuilt/">Inside Artificial Analysis v5: How the AI Leaderboard Got Rebuilt</a></p>
+          <p class="check-note"><span class="check-src">Latent Space.</span> 124-minute podcast on benchmark methods.</p>
+        </li>
+      </ol>
+
+      <h3 class="common-title">Common, not listed</h3>
+      <p class="also-intro"><span class="num">79</span> routine releases, counted and skipped.</p>
+      <table class="common">
+        <tbody>
+          <tr><th scope="row">vercel/ai @ai-sdk/* package releases</th><td>27 or more</td></tr>
+          <tr><th scope="row">llama.cpp build releases</th><td>25</td></tr>
+          <tr><th scope="row">openai/codex alpha builds</th><td>23</td></tr>
+          <tr><th scope="row">gemini-cli nightlies</th><td>2</td></tr>
+          <tr><th scope="row">openai-agents-python alphas</th><td>1</td></tr>
+          <tr><th scope="row">ollama release candidates</th><td>1</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Sections">
+    <a href="#edition" aria-current="page">Today</a>
+    <a href="#the-rest">The rest</a>
+    <a href="#saved">Saved</a>
+  </nav>
+
+  <script>
+/* Field marks: pointers from margin labels to the exact words of each specimen.
+   Positions come from measured text ranges, so they follow the wrap at any width
+   and any text size. Redrawn whenever a specimen changes size. */
+(function () {
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var ctx = document.createElement('canvas').getContext('2d');
+  var metricCache = {};
+
+  function metrics(el) {
+    var cs = getComputedStyle(el);
+    var key = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    if (!metricCache[key]) {
+      ctx.font = key;
+      var m = ctx.measureText('Hxg');
+      metricCache[key] = { ascent: m.fontBoundingBoxAscent, descent: m.fontBoundingBoxDescent };
+    }
+    return metricCache[key];
+  }
+
+  // One fragment per line the marked phrase occupies: horizontal extent and baseline.
+  function fragments(span) {
+    var walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    var parts = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue.trim()) continue;
+      var m = metrics(node.parentElement);
+      range.selectNodeContents(node);
+      var rects = range.getClientRects();
+      for (var i = 0; i < rects.length; i++) {
+        var r = rects[i];
+        if (r.width < 0.5) continue;
+        parts.push({ left: r.left, right: r.right, baseline: r.bottom - m.descent });
+      }
+    }
+    var lines = [];
+    parts.forEach(function (p) {
+      var line = null;
+      for (var i = 0; i < lines.length; i++) {
+        if (Math.abs(lines[i].baseline - p.baseline) < 3) { line = lines[i]; break; }
+      }
+      if (line) {
+        line.left = Math.min(line.left, p.left);
+        line.right = Math.max(line.right, p.right);
+      } else {
+        lines.push({ left: p.left, right: p.right, baseline: p.baseline });
+      }
+    });
+    // Prefer the baseline of the main face on each line.
+    lines.sort(function (a, b) { return a.baseline - b.baseline; });
+    return lines;
+  }
+
+  function el(name, attrs) {
+    var n = document.createElementNS(SVGNS, name);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  }
+
+  function isFirstLine(line, frag) {
+    var r = document.createRange();
+    r.selectNodeContents(line);
+    var first = r.getClientRects()[0];
+    return first && frag.baseline < first.bottom + 1;
+  }
+
+  var half = function (v) { return Math.round(v * 2) / 2; };
+
+  function draw(fig, animate) {
+    var line = fig.querySelector('.spec-line');
+    var svg = fig.querySelector('.fm-ink');
+    var marks = fig.querySelectorAll('.fm');
+    if (!line || !svg || !marks.length) return;
+
+    var cs = getComputedStyle(line);
+    var fs = parseFloat(cs.fontSize);
+    var lh = parseFloat(cs.lineHeight);
+    // Visual ink of the reading face: ascenders reach about 0.72em, descenders 0.24em.
+    var ASC = 0.72 * fs, DESC = 0.24 * fs;
+    var gap = lh - ASC - DESC;
+
+    var box = svg.getBoundingClientRect();
+    var figBox = fig.getBoundingClientRect();
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var used = [];
+    var drawn = [];
+    var reachTop = false;
+    for (var i = 0; i < marks.length; i++) {
+      var span = marks[i];
+      var name = span.getAttribute('data-mark');
+      var label = fig.querySelector('.fm-label[data-mark="' + name + '"]');
+      var lines = fragments(span);
+      if (!lines.length || !label) continue;
+
+      // "was" and single marks come from the channel above their first line;
+      // "now" from the channel below its last line. A channel is used once.
+      var prefer = name === 'now' ? 'below' : 'above';
+      var routes = prefer === 'below' ? ['below', 'above'] : ['above', 'below'];
+      var pick = null;
+      for (var j = 0; j < routes.length; j++) {
+        var frag = routes[j] === 'above' ? lines[0] : lines[lines.length - 1];
+        // Bias the channel toward the marked line so the rule belongs to it, not to its neighbour.
+        var y = routes[j] === 'above' ? frag.baseline - ASC - gap * 0.42 : frag.baseline + DESC + gap * 0.42;
+        var clash = used.some(function (u) { return Math.abs(u - y) < gap; });
+        if (!clash) { pick = { route: routes[j], frag: frag, y: y }; break; }
+      }
+      if (!pick) continue;
+      used.push(pick.y);
+
+      var f = pick.frag;
+      var tipY = pick.route === 'above' ? f.baseline - ASC - 1.5 : f.baseline + DESC + 1.5;
+      var tipX = f.left + (f.right - f.left) / 2;
+
+      // Label sits in the margin, its small caps centred on the channel.
+      label.style.top = (pick.y - figBox.top - label.offsetHeight / 2) + 'px';
+      var lb = label.getBoundingClientRect();
+
+      var sx = half(lb.right + 5 - box.left);
+      var cy = half(pick.y - box.top);
+      var tx = tipX - box.left;
+      var ty = tipY - box.top;
+      var drop = Math.abs(ty - cy);
+      var kx = tx - drop; // elbow: the last leg runs at 45 degrees into the word
+      var d = 'M' + sx + ' ' + cy + ' H' + kx.toFixed(2) + ' L' + tx.toFixed(2) + ' ' + ty.toFixed(2);
+      var path = el('path', { d: d, class: 'fm-rule' });
+
+      // Arrowhead along the last leg.
+      var ang = Math.atan2(ty - cy, tx - kx);
+      var L = 7, W = 2.75;
+      var bx = tx - Math.cos(ang) * L, by = ty - Math.sin(ang) * L;
+      var px = -Math.sin(ang) * W, py = Math.cos(ang) * W;
+      var head = el('path', {
+        d: 'M' + tx.toFixed(2) + ' ' + ty.toFixed(2) + ' L' + (bx + px).toFixed(2) + ' ' + (by + py).toFixed(2) + ' L' + (bx - px).toFixed(2) + ' ' + (by - py).toFixed(2) + ' Z',
+        class: 'fm-head'
+      });
+      svg.appendChild(path);
+      svg.appendChild(head);
+      drawn.push({ path: path, head: head });
+      fig.setAttribute('data-drawn', 'true');
+      if (pick.route === 'above' && f === lines[0] && isFirstLine(line, f)) reachTop = true;
+    }
+
+    // A pointer that enters above the first line needs room clear of the name above it.
+    if (reachTop !== fig.classList.contains('reach-top')) {
+      fig.classList.toggle('reach-top', reachTop);
+      return draw(fig, animate);
+    }
+
+    if (animate && !reduce.matches && drawn.length) {
+      drawn.forEach(function (p) {
+        var len = p.path.getTotalLength();
+        p.path.style.strokeDasharray = len + ' ' + len;
+        var a = p.path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 500, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+        a.onfinish = function () { p.path.style.strokeDasharray = ''; };
+        p.head.animate([{ opacity: 0 }, { opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'linear' });
+      });
+    }
+  }
+
+  var figs = Array.prototype.slice.call(document.querySelectorAll('.specimen'));
+
+  function drawAll(first) {
+    figs.forEach(function (f, i) { draw(f, first && i === 0); });
+  }
+
+  var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  ready.then(function () {
+    drawAll(true);
+    if ('ResizeObserver' in window) {
+      var seen = new WeakSet();
+      var ro = new ResizeObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (!seen.has(e.target)) { seen.add(e.target); return; }
+          draw(e.target.closest('.specimen'), false);
+        });
+      });
+      figs.forEach(function (f) { ro.observe(f.querySelector('.spec-line')); });
+    }
+    window.addEventListener('resize', function () { drawAll(false); });
+  });
+
+  /* Opening and closing an account. */
+  document.querySelectorAll('.entry .open').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var entry = btn.closest('.entry');
+      var open = !entry.classList.contains('is-open');
+      entry.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', String(open));
+      var label = btn.querySelector('.open-label');
+      label.textContent = open ? label.getAttribute('data-open') : label.getAttribute('data-closed');
+    });
+  });
+
+  /* Thumb index: the tab of the entry being read stands out from the edge. */
+  var thumbs = document.querySelectorAll('.thumb');
+  function setTopic(topic) {
+    thumbs.forEach(function (t) {
+      if (t.getAttribute('data-topic') === topic) t.setAttribute('aria-current', 'location');
+      else t.removeAttribute('aria-current');
+    });
+  }
+  var sections = document.querySelectorAll('.entry, .end, .also');
+  function pickActive() {
+    var probe = window.innerHeight * 0.32;
+    var active = null;
+    sections.forEach(function (s) {
+      var r = s.getBoundingClientRect();
+      if (r.top <= probe && r.bottom > probe) active = s;
+    });
+    if (!active) {
+      var first = sections[0];
+      if (first && first.getBoundingClientRect().top > probe) active = first;
+    }
+    setTopic(active && active.classList.contains('entry') ? active.getAttribute('data-topic') : null);
+  }
+  pickActive();
+  window.addEventListener('scroll', pickActive, { passive: true });
+  window.addEventListener('resize', pickActive);
+})();
+
+  </script>
+</body>
+</html>
