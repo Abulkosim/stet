@@ -1,0 +1,89 @@
+import type { Item, Source, SourceResult } from './types.ts'
+import { blockedReason, fetchText, probeConditional } from './http.ts'
+import { parseFeedItems } from './fetchers/feed.ts'
+import { parseHtmlList, parseSitemap } from './fetchers/htmlList.ts'
+import { parseMarkdown } from './fetchers/markdown.ts'
+import { annotateAtomItems, parseGithubApi } from './fetchers/github.ts'
+import { classifyNoise } from './stages/noise.ts'
+
+// Lifted from spikes/feeds/src/fetchSource.ts. Changes: the noise rule runs on every item,
+// and a GitHub repo whose first page has no stable release also asks /releases/latest.
+
+const ACCEPT: Record<string, string> = {
+  rss: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5',
+  'github-atom': 'application/atom+xml, application/xml;q=0.9, */*;q=0.5',
+  sitemap: 'application/xml, text/xml;q=0.9, */*;q=0.5',
+  'md-dated': 'text/markdown, text/plain;q=0.9, */*;q=0.5',
+  'md-changelog': 'text/markdown, text/plain;q=0.9, */*;q=0.5',
+  'github-api': 'application/vnd.github+json',
+}
+
+// The seam: one source config in, normalised items out. Never throws.
+export async function fetchSource(source: Source, opts: { probe?: boolean } = {}): Promise<SourceResult> {
+  const t0 = performance.now()
+  const base: SourceResult = { id: source.id, type: source.type, method: source.method, ok: false, itemCount: 0, newestDate: null, ms: 0, items: [] }
+  const http = await fetchText(source.url, { conditional: true, accept: ACCEPT[source.method] })
+  const { body, ...info } = http
+  base.http = info
+  const blocked = info.status === 304 && !info.notModified ? null : blockedReason(info.status, body)
+  if (info.status !== 304 && (blocked || !(info.status >= 200 && info.status < 300))) {
+    return { ...base, error: blocked ?? `HTTP ${info.status}`, ms: Math.round(performance.now() - t0) }
+  }
+  let items: Item[] = []
+  let extra: Record<string, unknown> = {}
+  try {
+    switch (source.method) {
+      case 'rss':
+      case 'github-atom': {
+        const r = parseFeedItems(body, source, info.finalUrl)
+        items = source.method === 'github-atom' ? annotateAtomItems(r.items, source) : r.items
+        extra.format = r.format
+        break
+      }
+      case 'html-list':
+        items = parseHtmlList(body, source, info.finalUrl)
+        break
+      case 'sitemap':
+        items = parseSitemap(body, source)
+        break
+      case 'md-dated':
+      case 'md-changelog':
+        if (/<html[\s>]/i.test(body.slice(0, 2000))) throw new Error('expected markdown, got HTML')
+        items = parseMarkdown(body, source)
+        break
+      case 'github-api': {
+        items = parseGithubApi(body, source)
+        extra.movedTo = info.finalUrl.includes('/repositories/') ? info.finalUrl : undefined
+        if (items.length && !items.some((i) => !i.noise)) {
+          const latestUrl = source.url.replace(/\/releases(\?.*)?$/, '/releases/latest')
+          const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'] })
+          if (r.status === 200 || r.notModified) {
+            const extraItems = parseGithubApi(`[${r.body}]`, source).filter((x) => !items.some((i) => i.id === x.id))
+            items.push(...extraItems)
+            extra.latestAdded = extraItems.length
+          }
+        }
+        break
+      }
+    }
+  } catch (e: any) {
+    return { ...base, error: 'parse: ' + (e?.message ?? String(e)).slice(0, 200), ms: Math.round(performance.now() - t0) }
+  }
+  for (const it of items) it.noise = classifyNoise(it, source)
+  // newest first; stable for equal dates so file order wins
+  items = items.map((it, i) => [it, i] as const).sort((a, b) => (b[0].published ?? '').localeCompare(a[0].published ?? '') || a[1] - b[1]).map(([it]) => it)
+  const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method]) : 'skipped'
+  const dated = items.map((i) => i.published).filter(Boolean) as string[]
+  return {
+    ...base,
+    ok: items.length > 0,
+    error: items.length ? undefined : 'parsed 0 items',
+    condProbe,
+    itemCount: items.length,
+    keptCount: items.filter((i) => !i.noise).length,
+    newestDate: dated.sort().at(-1) ?? null,
+    ms: Math.round(performance.now() - t0),
+    extra,
+    items,
+  }
+}

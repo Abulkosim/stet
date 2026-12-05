@@ -1,0 +1,118 @@
+// SQLite through node:sqlite at data/stet.db. One file, no server.
+import { DatabaseSync } from 'node:sqlite'
+import { paths } from './config.ts'
+
+let db: DatabaseSync | null = null
+
+export function openDb(file = paths.db): DatabaseSync {
+  if (db) return db
+  db = new DatabaseSync(file)
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    CREATE TABLE IF NOT EXISTS runs (
+      id TEXT PRIMARY KEY,            -- ISO start time
+      date TEXT NOT NULL,             -- edition date
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      stages TEXT                     -- JSON: per-stage counts and ms
+    );
+    CREATE TABLE IF NOT EXISTS sources (
+      id TEXT PRIMARY KEY,
+      first_fetched_at TEXT,
+      last_run_id TEXT,
+      last_ok_at TEXT,
+      last_status INTEGER,
+      last_error TEXT,
+      consecutive_failures INTEGER NOT NULL DEFAULT 0,
+      item_count INTEGER,
+      newest TEXT
+    );
+    CREATE TABLE IF NOT EXISTS fetch_log (
+      run_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      ok INTEGER NOT NULL,
+      status INTEGER,
+      not_modified INTEGER,
+      error TEXT,
+      ms INTEGER,
+      items INTEGER,
+      new_items INTEGER,
+      capped INTEGER,                 -- the source returned a full page (GitHub: 30), so counts are floors
+      PRIMARY KEY (run_id, source_id)
+    );
+    CREATE TABLE IF NOT EXISTS items (
+      id TEXT PRIMARY KEY,            -- stable id (spikes/feeds/REPORT.md "Item identity")
+      source_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      canonical_url TEXT NOT NULL,
+      published TEXT,
+      date_precision TEXT,
+      first_seen TEXT NOT NULL,
+      last_seen TEXT NOT NULL,
+      content_hash TEXT,
+      summary_text TEXT,
+      content_text TEXT,
+      inline_is_primary INTEGER,
+      links TEXT,                     -- JSON array
+      product TEXT,
+      version TEXT,
+      prerelease INTEGER,
+      noise TEXT,
+      position INTEGER                -- order in the source on its last fetch (0 = newest)
+    );
+    CREATE INDEX IF NOT EXISTS items_source ON items(source_id);
+    CREATE INDEX IF NOT EXISTS items_published ON items(published);
+    CREATE TABLE IF NOT EXISTS texts (
+      item_id TEXT PRIMARY KEY,
+      url TEXT NOT NULL,
+      ok INTEGER NOT NULL,
+      method TEXT,
+      reason TEXT,
+      status INTEGER,
+      chars INTEGER,
+      file TEXT,                      -- under data/texts/
+      content_hash TEXT,              -- the item's hash when fetched; refetch when it changes
+      page_title TEXT,
+      page_date TEXT,
+      links TEXT,
+      fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS hn (
+      url TEXT PRIMARY KEY,
+      hn_id TEXT,
+      points INTEGER,
+      comments INTEGER,
+      checked_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS model_cache (
+      key TEXT PRIMARY KEY,           -- kind + input hash
+      kind TEXT NOT NULL,             -- edit | write
+      output TEXT NOT NULL,           -- JSON
+      model TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS editions (
+      date TEXT PRIMARY KEY,
+      number INTEGER NOT NULL UNIQUE,
+      generated_at TEXT NOT NULL,
+      file TEXT NOT NULL,
+      hash TEXT NOT NULL
+    );
+  `)
+  return db
+}
+
+export function tx<T>(fn: () => T): T {
+  const d = openDb()
+  d.exec('BEGIN')
+  try {
+    const r = fn()
+    d.exec('COMMIT')
+    return r
+  } catch (e) {
+    d.exec('ROLLBACK')
+    throw e
+  }
+}

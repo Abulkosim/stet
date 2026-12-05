@@ -1,0 +1,10 @@
+{
+  "note": "Hand-edited. timezone sets the edition's date; depth is the number of stories; windowHours is how far back an item may be published; candidates is how many ranked clusters the editor sees.",
+  "timezone": "Asia/Tashkent",
+  "time": "07:00",
+  "depth": 6,
+  "windowHours": 48,
+  "candidates": 25,
+  "model": "opus",
+  "writerTimeoutSec": 300
+}
