@@ -1,0 +1,20 @@
+{
+  "_note": "Post URLs picked on 2026-12-05 from links in the Latent Space AI News feed (https://latent.space/feeds/news.xml). Labels come from a first probe with api.fxtwitter.com/2/thread; run.ts re-measures everything.",
+  "posts": [
+    { "url": "https://x.com/AnthropicAI/status/2128932614069444731", "label": "photo + outbound link + mention" },
+    { "url": "https://x.com/theo/status/2128344768203927826", "label": "long post (note tweet)" },
+    { "url": "https://x.com/_philschmid/status/2128766079128473762", "label": "long post, head of 2-post self-thread" },
+    { "url": "https://x.com/swyx/status/2126352854394790172", "label": "long post + quoted post" },
+    { "url": "https://x.com/thsottiaux/status/2122929634916679820", "label": "long post" },
+    { "url": "https://x.com/OpenAIDevs/status/2128203645791641664", "label": "head of 3-post self-thread" },
+    { "url": "https://x.com/OpenAIDevs/status/2128203669837595117", "label": "last post of the same 3-post self-thread" },
+    { "url": "https://x.com/cognition/status/2128635493868814523", "label": "quote + self-thread" },
+    { "url": "https://x.com/simonw/status/2125001984029921636", "label": "quote post" },
+    { "url": "https://x.com/rasbt/status/2128927958647926911", "label": "reply inside a self-thread" },
+    { "url": "https://x.com/ClaudeDevs/status/2128621165103186256", "label": "second post of a self-thread" },
+    { "url": "https://x.com/cursor_ai/status/2123198346802450926", "label": "aggregator linked it as @cursor_ai; the post resolves to author @build (X routes by id)" },
+    { "url": "https://x.com/bcherny/status/2119873095129550880", "label": "quote post, tool author" },
+    { "url": "https://x.com/alexalbert__/status/2119947045595398454", "label": "reply in a thread" }
+  ],
+  "accounts": ["AnthropicAI", "claudeai", "OpenAIDevs", "ClaudeDevs", "simonw", "karpathy", "swyx", "bcherny"]
+}

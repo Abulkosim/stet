@@ -1,0 +1,693 @@
+[
+  {
+    "id": "openai-news",
+    "name": "OpenAI news",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://openai.com/news/rss.xml"
+  },
+  {
+    "id": "deepmind-blog",
+    "name": "Google DeepMind blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://deepmind.google/blog/rss.xml"
+  },
+  {
+    "id": "google-ai-blog",
+    "name": "Google blog: AI",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://blog.google/innovation-and-ai/technology/ai/rss/",
+    "note": "blog.google/technology/ai/rss/ 301s here"
+  },
+  {
+    "id": "google-developers-blog",
+    "name": "Google Developers blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://developers.googleblog.com/rss/",
+    "note": "RSS items have no pubDate; dates must come from the article page."
+  },
+  {
+    "id": "google-research-blog",
+    "name": "Google Research blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://research.google/blog/rss/"
+  },
+  {
+    "id": "simonwillison",
+    "name": "Simon Willison",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://simonwillison.net/atom/everything/",
+    "role": "aggregator"
+  },
+  {
+    "id": "huggingface-blog",
+    "name": "Hugging Face blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://huggingface.co/blog/feed.xml"
+  },
+  {
+    "id": "latent-space",
+    "name": "Latent Space",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://www.latent.space/feed",
+    "role": "aggregator",
+    "note": "Also carries AINews (moved here from news.smol.ai)."
+  },
+  {
+    "id": "langchain-blog",
+    "name": "LangChain blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://www.langchain.com/blog/rss.xml",
+    "note": "blog.langchain.com/rss/ now 301s to an HTML page; the feed lives here"
+  },
+  {
+    "id": "vercel-blog",
+    "name": "Vercel blog + changelog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://vercel.com/atom"
+  },
+  {
+    "id": "github-changelog",
+    "name": "GitHub Changelog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://github.blog/changelog/feed/"
+  },
+  {
+    "id": "mistral-news",
+    "name": "Mistral news",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://mistral.ai/news/rss",
+    "note": "mistral.ai/rss.xml redirects here; served as text/plain"
+  },
+  {
+    "id": "ollama-blog",
+    "name": "Ollama blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://ollama.com/blog/rss.xml"
+  },
+  {
+    "id": "smol-ai-news",
+    "name": "smol.ai AI News",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://news.smol.ai/rss.xml",
+    "role": "aggregator",
+    "note": "news.smol.ai now 301s to latent.space/news; this RSS still answers 200 but its newest item is 2026-09-09 (stale)."
+  },
+  {
+    "id": "ainews-latent-space",
+    "name": "AINews on latent.space/news",
+    "type": "page",
+    "method": "html-list",
+    "url": "https://latent.space/news/",
+    "linkPattern": "^https://latent\\.space/p/ainews-[a-z0-9-]+$",
+    "role": "aggregator",
+    "note": "Current home of AINews (smol.ai). Listing page; same posts also arrive in the latent-space feed."
+  },
+  {
+    "id": "interconnects",
+    "name": "Interconnects (Nathan Lambert)",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://www.interconnects.ai/feed"
+  },
+  {
+    "id": "mcp-blog",
+    "name": "Model Context Protocol blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://blog.modelcontextprotocol.io/index.xml"
+  },
+  {
+    "id": "together-blog",
+    "name": "Together AI blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://www.together.ai/blog/rss.xml"
+  },
+  {
+    "id": "cloudflare-ai",
+    "name": "Cloudflare blog: AI tag",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://blog.cloudflare.com/tag/ai/rss/"
+  },
+  {
+    "id": "zed-blog",
+    "name": "Zed blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://zed.dev/blog.rss"
+  },
+  {
+    "id": "replicate-blog",
+    "name": "Replicate blog",
+    "type": "feed",
+    "method": "rss",
+    "url": "https://replicate.com/blog/rss"
+  },
+  {
+    "type": "page",
+    "id": "anthropic-news",
+    "name": "Anthropic news",
+    "method": "html-list",
+    "url": "https://www.anthropic.com/news",
+    "linkPattern": "^https://www\\.anthropic\\.com/news/[a-z0-9-]+$",
+    "exclude": "/news/(announcements|security|safeguards|policy|partnerships|features|product|research|company|education|economic-futures|societal-impacts)$",
+    "note": "No feed (/rss.xml, /news/rss.xml are 404). Server-rendered HTML; class names are hashed so we match by URL pattern + <time>."
+  },
+  {
+    "type": "page",
+    "id": "anthropic-news-sitemap",
+    "name": "Anthropic news via sitemap.xml",
+    "method": "sitemap",
+    "url": "https://www.anthropic.com/sitemap.xml",
+    "linkPattern": "^https://www\\.anthropic\\.com/news/[a-z0-9-]+$",
+    "exclude": "/news/(announcements|security|safeguards|policy|partnerships|features|product|research|company|education|economic-futures|societal-impacts)$",
+    "note": "Backup discovery for anthropic-news: every URL with lastmod (edit time, not publish time). No titles."
+  },
+  {
+    "type": "page",
+    "id": "anthropic-engineering",
+    "name": "Anthropic engineering",
+    "method": "html-list",
+    "url": "https://www.anthropic.com/engineering",
+    "linkPattern": "^https://www\\.anthropic\\.com/(engineering|research)/[a-z0-9-]+$",
+    "note": "Posts now live under /research/<slug> with an Engineering label."
+  },
+  {
+    "type": "page",
+    "id": "claude-blog",
+    "name": "Claude blog",
+    "method": "rss",
+    "url": "https://claude.com/resources/articles/rss.xml",
+    "htmlUrl": "https://claude.com/resources/articles",
+    "note": "claude.com/blog 301s to /resources/articles, which has an RSS feed (claude.com/blog/rss.xml also redirects to it)."
+  },
+  {
+    "type": "page",
+    "id": "claude-platform-release-notes",
+    "name": "Claude Platform release notes",
+    "method": "md-dated",
+    "url": "https://platform.claude.com/docs/en/release-notes/overview.md",
+    "htmlUrl": "https://platform.claude.com/docs/en/release-notes/overview",
+    "split": {
+      "type": "heading",
+      "level": 3
+    },
+    "note": "Docs serve a .md variant (listed in platform.claude.com/llms.txt). One entry per \"### <date>\"."
+  },
+  {
+    "type": "page",
+    "id": "claude-code-changelog-docs",
+    "name": "Claude Code changelog (docs)",
+    "method": "md-changelog",
+    "product": "claude-code",
+    "url": "https://code.claude.com/docs/en/changelog.md",
+    "htmlUrl": "https://code.claude.com/docs/en/changelog",
+    "split": {
+      "type": "regex",
+      "pattern": "^\\*\\*(\\d+\\.\\d+\\.\\d+)\\*\\*\\s*$"
+    },
+    "note": "Generated from the repo CHANGELOG.md but adds release dates. Versions are bold lines, not headings."
+  },
+  {
+    "type": "page",
+    "id": "codex-changelog",
+    "name": "OpenAI Codex changelog",
+    "method": "rss",
+    "url": "https://developers.openai.com/codex/changelog/rss.xml",
+    "htmlUrl": "https://developers.openai.com/codex/changelog",
+    "product": "codex-cli",
+    "titleVersion": "Codex CLI Release: v?(\\d+\\.\\d+\\.\\d+)",
+    "note": "Hidden RSS feed with full HTML entries. 302s to learn.chatgpt.com/docs/changelog/rss.xml (~5 MB, ~200 items)."
+  },
+  {
+    "type": "page",
+    "id": "openai-api-changelog",
+    "name": "OpenAI API changelog",
+    "method": "md-dated",
+    "url": "https://developers.openai.com/api/docs/changelog.md",
+    "htmlUrl": "https://developers.openai.com/api/docs/changelog",
+    "split": {
+      "type": "heading",
+      "level": 3
+    },
+    "note": "platform.openai.com/docs/changelog 301s to developers.openai.com; the page says \".md is available\"; day headings (\"### Dec 3\") take the year from \"## December, 2026\"."
+  },
+  {
+    "type": "page",
+    "id": "cursor-changelog",
+    "name": "Cursor changelog",
+    "method": "rss",
+    "url": "https://cursor.com/changelog/rss.xml",
+    "htmlUrl": "https://cursor.com/changelog",
+    "note": "Hidden RSS feed (not linked from the page head)."
+  },
+  {
+    "type": "page",
+    "id": "gemini-api-changelog",
+    "name": "Gemini API changelog",
+    "method": "md-dated",
+    "url": "https://aistudio.google.com/docs/changelog.md",
+    "htmlUrl": "https://aistudio.google.com/docs/changelog",
+    "split": {
+      "type": "heading",
+      "level": 2
+    },
+    "note": "ai.google.dev/gemini-api/docs/changelog 301s to aistudio.google.com/docs/changelog; .md variant exists; entries carry stable {% id %} anchors."
+  },
+  {
+    "type": "page",
+    "id": "xai-news",
+    "name": "xAI news (x.ai)",
+    "method": "html-list",
+    "url": "https://x.ai/news",
+    "linkPattern": "^https://x\\.ai/news/[a-z0-9.-]+$",
+    "note": "Expected to fail: Cloudflare challenge for non-browser clients."
+  },
+  {
+    "type": "page",
+    "id": "xai-news-spacexsi",
+    "name": "xAI news (spacexsi.com)",
+    "method": "html-list",
+    "url": "https://spacexsi.com/news",
+    "linkPattern": "^https://spacexsi\\.com/news/[a-z0-9.-]+$",
+    "exclude": "/news/(api|grok|government|company)$",
+    "note": "x.ai robots.txt points its sitemap at spacexsi.com; the same news is served there without a challenge."
+  },
+  {
+    "type": "page",
+    "id": "grok-api-release-notes",
+    "name": "xAI/Grok API release notes",
+    "method": "md-dated",
+    "url": "https://docs.grok.com/developers/release-notes.md",
+    "htmlUrl": "https://docs.grok.com/developers/release-notes",
+    "split": {
+      "type": "heading",
+      "level": 3
+    },
+    "note": "docs.x.ai redirects to docs.grok.com; .md variant; month headings have no year (inferred)."
+  },
+  {
+    "type": "page",
+    "id": "meta-ai-blog",
+    "name": "Meta AI blog",
+    "method": "html-list",
+    "url": "https://ai.meta.com/blog/",
+    "linkPattern": "^https://ai\\.meta\\.com/blog/[a-z0-9-]+$",
+    "note": "ai.meta.com/blog/rss/ 301s to the homepage; no sitemap."
+  },
+  {
+    "id": "claude-code-changelog",
+    "name": "anthropics/claude-code CHANGELOG.md",
+    "type": "repo-changelog",
+    "method": "md-changelog",
+    "repo": "anthropics/claude-code",
+    "product": "claude-code",
+    "url": "https://raw.githubusercontent.com/anthropics/claude-code/HEAD/CHANGELOG.md",
+    "htmlUrl": "https://github.com/anthropics/claude-code/blob/HEAD/CHANGELOG.md",
+    "split": {
+      "type": "heading",
+      "level": 2
+    }
+  },
+  {
+    "id": "uv-changelog",
+    "name": "astral-sh/uv CHANGELOG.md",
+    "type": "repo-changelog",
+    "method": "md-changelog",
+    "repo": "astral-sh/uv",
+    "product": "uv",
+    "url": "https://raw.githubusercontent.com/astral-sh/uv/HEAD/CHANGELOG.md",
+    "htmlUrl": "https://github.com/astral-sh/uv/blob/HEAD/CHANGELOG.md",
+    "split": {
+      "type": "heading",
+      "level": 2
+    }
+  },
+  {
+    "id": "vercel-ai-changelog",
+    "name": "vercel/ai packages/ai/CHANGELOG.md",
+    "type": "repo-changelog",
+    "method": "md-changelog",
+    "repo": "vercel/ai",
+    "product": "vercel-ai",
+    "url": "https://raw.githubusercontent.com/vercel/ai/HEAD/packages/ai/CHANGELOG.md",
+    "htmlUrl": "https://github.com/vercel/ai/blob/HEAD/packages/ai/CHANGELOG.md",
+    "split": {
+      "type": "heading",
+      "level": 2
+    }
+  },
+  {
+    "id": "anthropic-sdk-python-changelog",
+    "name": "anthropics/anthropic-sdk-python CHANGELOG.md",
+    "type": "repo-changelog",
+    "method": "md-changelog",
+    "repo": "anthropics/anthropic-sdk-python",
+    "product": "anthropic-sdk-python",
+    "url": "https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/HEAD/CHANGELOG.md",
+    "htmlUrl": "https://github.com/anthropics/anthropic-sdk-python/blob/HEAD/CHANGELOG.md",
+    "split": {
+      "type": "heading",
+      "level": 2
+    }
+  },
+  {
+    "id": "openai-agents-python-changelog",
+    "name": "openai/openai-agents-python CHANGELOG.md",
+    "type": "repo-changelog",
+    "method": "md-changelog",
+    "repo": "openai/openai-agents-python",
+    "product": "openai-agents-python",
+    "url": "https://raw.githubusercontent.com/openai/openai-agents-python/HEAD/CHANGELOG.md",
+    "htmlUrl": "https://github.com/openai/openai-agents-python/blob/HEAD/CHANGELOG.md",
+    "split": {
+      "type": "heading",
+      "level": 2
+    }
+  },
+  {
+    "id": "gh-openai-codex",
+    "name": "openai/codex releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "openai/codex",
+    "product": "codex-cli",
+    "url": "https://api.github.com/repos/openai/codex/releases?per_page=30"
+  },
+  {
+    "id": "gha-openai-codex",
+    "name": "openai/codex releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "openai/codex",
+    "product": "codex-cli",
+    "url": "https://github.com/openai/codex/releases.atom"
+  },
+  {
+    "id": "gh-anthropics-claude-code",
+    "name": "anthropics/claude-code releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "anthropics/claude-code",
+    "product": "claude-code",
+    "url": "https://api.github.com/repos/anthropics/claude-code/releases?per_page=30"
+  },
+  {
+    "id": "gha-anthropics-claude-code",
+    "name": "anthropics/claude-code releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "anthropics/claude-code",
+    "product": "claude-code",
+    "url": "https://github.com/anthropics/claude-code/releases.atom"
+  },
+  {
+    "id": "gh-anthropics-claude-agent-sdk-python",
+    "name": "anthropics/claude-agent-sdk-python releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "anthropics/claude-agent-sdk-python",
+    "product": "claude-agent-sdk-python",
+    "url": "https://api.github.com/repos/anthropics/claude-agent-sdk-python/releases?per_page=30"
+  },
+  {
+    "id": "gha-anthropics-claude-agent-sdk-python",
+    "name": "anthropics/claude-agent-sdk-python releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "anthropics/claude-agent-sdk-python",
+    "product": "claude-agent-sdk-python",
+    "url": "https://github.com/anthropics/claude-agent-sdk-python/releases.atom"
+  },
+  {
+    "id": "gh-anthropics-claude-agent-sdk-typescript",
+    "name": "anthropics/claude-agent-sdk-typescript releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "anthropics/claude-agent-sdk-typescript",
+    "product": "claude-agent-sdk-typescript",
+    "url": "https://api.github.com/repos/anthropics/claude-agent-sdk-typescript/releases?per_page=30"
+  },
+  {
+    "id": "gha-anthropics-claude-agent-sdk-typescript",
+    "name": "anthropics/claude-agent-sdk-typescript releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "anthropics/claude-agent-sdk-typescript",
+    "product": "claude-agent-sdk-typescript",
+    "url": "https://github.com/anthropics/claude-agent-sdk-typescript/releases.atom"
+  },
+  {
+    "id": "gh-anthropics-anthropic-sdk-python",
+    "name": "anthropics/anthropic-sdk-python releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "anthropics/anthropic-sdk-python",
+    "product": "anthropic-sdk-python",
+    "url": "https://api.github.com/repos/anthropics/anthropic-sdk-python/releases?per_page=30"
+  },
+  {
+    "id": "gha-anthropics-anthropic-sdk-python",
+    "name": "anthropics/anthropic-sdk-python releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "anthropics/anthropic-sdk-python",
+    "product": "anthropic-sdk-python",
+    "url": "https://github.com/anthropics/anthropic-sdk-python/releases.atom"
+  },
+  {
+    "id": "gh-openai-openai-agents-python",
+    "name": "openai/openai-agents-python releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "openai/openai-agents-python",
+    "product": "openai-agents-python",
+    "url": "https://api.github.com/repos/openai/openai-agents-python/releases?per_page=30"
+  },
+  {
+    "id": "gha-openai-openai-agents-python",
+    "name": "openai/openai-agents-python releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "openai/openai-agents-python",
+    "product": "openai-agents-python",
+    "url": "https://github.com/openai/openai-agents-python/releases.atom"
+  },
+  {
+    "id": "gh-vercel-ai",
+    "name": "vercel/ai releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "vercel/ai",
+    "product": "vercel-ai",
+    "mainPackage": "ai",
+    "url": "https://api.github.com/repos/vercel/ai/releases?per_page=30"
+  },
+  {
+    "id": "gha-vercel-ai",
+    "name": "vercel/ai releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "vercel/ai",
+    "product": "vercel-ai",
+    "mainPackage": "ai",
+    "url": "https://github.com/vercel/ai/releases.atom"
+  },
+  {
+    "id": "gh-langchain-ai-langgraph",
+    "name": "langchain-ai/langgraph releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "langchain-ai/langgraph",
+    "product": "langgraph",
+    "url": "https://api.github.com/repos/langchain-ai/langgraph/releases?per_page=30"
+  },
+  {
+    "id": "gha-langchain-ai-langgraph",
+    "name": "langchain-ai/langgraph releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "langchain-ai/langgraph",
+    "product": "langgraph",
+    "url": "https://github.com/langchain-ai/langgraph/releases.atom"
+  },
+  {
+    "id": "gh-ollama-ollama",
+    "name": "ollama/ollama releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "ollama/ollama",
+    "product": "ollama",
+    "url": "https://api.github.com/repos/ollama/ollama/releases?per_page=30"
+  },
+  {
+    "id": "gha-ollama-ollama",
+    "name": "ollama/ollama releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "ollama/ollama",
+    "product": "ollama",
+    "url": "https://github.com/ollama/ollama/releases.atom"
+  },
+  {
+    "id": "gh-ggml-org-llamacpp",
+    "name": "ggml-org/llama.cpp releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "ggml-org/llama.cpp",
+    "product": "llama.cpp",
+    "rollup": true,
+    "url": "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
+  },
+  {
+    "id": "gha-ggml-org-llamacpp",
+    "name": "ggml-org/llama.cpp releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "ggml-org/llama.cpp",
+    "product": "llama.cpp",
+    "rollup": true,
+    "url": "https://github.com/ggml-org/llama.cpp/releases.atom"
+  },
+  {
+    "id": "gh-astral-sh-uv",
+    "name": "astral-sh/uv releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "astral-sh/uv",
+    "product": "uv",
+    "url": "https://api.github.com/repos/astral-sh/uv/releases?per_page=30"
+  },
+  {
+    "id": "gha-astral-sh-uv",
+    "name": "astral-sh/uv releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "astral-sh/uv",
+    "product": "uv",
+    "url": "https://github.com/astral-sh/uv/releases.atom"
+  },
+  {
+    "id": "gh-modelcontextprotocol-typescript-sdk",
+    "name": "modelcontextprotocol/typescript-sdk releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "modelcontextprotocol/typescript-sdk",
+    "product": "mcp-typescript-sdk",
+    "url": "https://api.github.com/repos/modelcontextprotocol/typescript-sdk/releases?per_page=30"
+  },
+  {
+    "id": "gha-modelcontextprotocol-typescript-sdk",
+    "name": "modelcontextprotocol/typescript-sdk releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "modelcontextprotocol/typescript-sdk",
+    "product": "mcp-typescript-sdk",
+    "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases.atom"
+  },
+  {
+    "id": "gh-modelcontextprotocol-python-sdk",
+    "name": "modelcontextprotocol/python-sdk releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "modelcontextprotocol/python-sdk",
+    "product": "mcp-python-sdk",
+    "url": "https://api.github.com/repos/modelcontextprotocol/python-sdk/releases?per_page=30"
+  },
+  {
+    "id": "gha-modelcontextprotocol-python-sdk",
+    "name": "modelcontextprotocol/python-sdk releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "modelcontextprotocol/python-sdk",
+    "product": "mcp-python-sdk",
+    "url": "https://github.com/modelcontextprotocol/python-sdk/releases.atom"
+  },
+  {
+    "id": "gh-sst-opencode",
+    "name": "sst/opencode releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "sst/opencode",
+    "product": "opencode",
+    "url": "https://api.github.com/repos/sst/opencode/releases?per_page=30"
+  },
+  {
+    "id": "gha-sst-opencode",
+    "name": "sst/opencode releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "sst/opencode",
+    "product": "opencode",
+    "url": "https://github.com/sst/opencode/releases.atom"
+  },
+  {
+    "id": "gh-zed-industries-zed",
+    "name": "zed-industries/zed releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "zed-industries/zed",
+    "product": "zed",
+    "url": "https://api.github.com/repos/zed-industries/zed/releases?per_page=30"
+  },
+  {
+    "id": "gha-zed-industries-zed",
+    "name": "zed-industries/zed releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "zed-industries/zed",
+    "product": "zed",
+    "url": "https://github.com/zed-industries/zed/releases.atom"
+  },
+  {
+    "id": "gh-google-gemini-gemini-cli",
+    "name": "google-gemini/gemini-cli releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "google-gemini/gemini-cli",
+    "product": "gemini-cli",
+    "url": "https://api.github.com/repos/google-gemini/gemini-cli/releases?per_page=30"
+  },
+  {
+    "id": "gha-google-gemini-gemini-cli",
+    "name": "google-gemini/gemini-cli releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "google-gemini/gemini-cli",
+    "product": "gemini-cli",
+    "url": "https://github.com/google-gemini/gemini-cli/releases.atom"
+  },
+  {
+    "id": "gh-block-goose",
+    "name": "block/goose releases (API)",
+    "type": "github-releases",
+    "method": "github-api",
+    "repo": "block/goose",
+    "product": "goose",
+    "url": "https://api.github.com/repos/block/goose/releases?per_page=30"
+  },
+  {
+    "id": "gha-block-goose",
+    "name": "block/goose releases.atom",
+    "type": "github-releases-atom",
+    "method": "github-atom",
+    "repo": "block/goose",
+    "product": "goose",
+    "url": "https://github.com/block/goose/releases.atom"
+  }
+]
