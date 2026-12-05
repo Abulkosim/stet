@@ -9,3 +9,4 @@ spikes/**/results.json
 !spikes/x/results.json
 .claude/settings.local.json
 spikes/x/raw/
+!spikes/youtube/results.json

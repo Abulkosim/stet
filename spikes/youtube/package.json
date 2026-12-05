@@ -1,0 +1,11 @@
+{
+  "name": "stet-spike-youtube",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "spike": "node src/spike.ts all",
+    "discover": "node src/spike.ts discover",
+    "transcripts": "node src/spike.ts transcripts"
+  }
+}
