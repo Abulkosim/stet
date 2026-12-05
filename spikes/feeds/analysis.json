@@ -1,0 +1,2237 @@
+{
+ "perSource": {
+  "openai-news": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 1447,
+   "kept": 1447,
+   "newest": "2026-12-05T09:00:00.000Z",
+   "ageDays": 0,
+   "netMs": 138,
+   "bytes": 881430,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    1447,
+    1447,
+    1447,
+    1447
+   ]
+  },
+  "deepmind-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304,
+    200
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-01T17:01:46.000Z",
+   "ageDays": 4,
+   "netMs": 90,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 3,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "google-ai-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 20,
+   "kept": 20,
+   "newest": "2026-12-03T18:00:00.000Z",
+   "ageDays": 2,
+   "netMs": 426,
+   "bytes": 30348,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    20,
+    20,
+    20,
+    20
+   ]
+  },
+  "google-developers-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 20,
+   "kept": 20,
+   "newest": null,
+   "ageDays": null,
+   "netMs": 406,
+   "bytes": 15699,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    20,
+    20,
+    20,
+    20
+   ]
+  },
+  "google-research-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-04T16:05:12.000Z",
+   "ageDays": 1,
+   "netMs": 709,
+   "bytes": 78496,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "simonwillison": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-05T18:13:53.000Z",
+   "ageDays": 0,
+   "netMs": 32,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "huggingface-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 928,
+   "kept": 928,
+   "newest": "2026-12-04T15:30:06.000Z",
+   "ageDays": 1,
+   "netMs": 268,
+   "bytes": 274660,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    928,
+    928,
+    928,
+    928
+   ]
+  },
+  "latent-space": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 20,
+   "kept": 20,
+   "newest": "2026-12-05T02:53:58.000Z",
+   "ageDays": 0,
+   "netMs": 377,
+   "bytes": 968631,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    20,
+    20,
+    20,
+    20
+   ]
+  },
+  "langchain-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-04T02:38:29.000Z",
+   "ageDays": 1,
+   "netMs": 249,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "vercel-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304,
+    200
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-04T21:22:00.000Z",
+   "ageDays": 1,
+   "netMs": 415,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 3,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "github-changelog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-04T23:13:59.000Z",
+   "ageDays": 0,
+   "netMs": 179,
+   "bytes": 54356,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "mistral-news": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-03T12:00:09.000Z",
+   "ageDays": 2,
+   "netMs": 133,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "ollama-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 64,
+   "kept": 64,
+   "newest": "2026-11-16T00:00:00.000Z",
+   "ageDays": 19,
+   "netMs": 519,
+   "bytes": 32065,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    64,
+    64,
+    64,
+    64
+   ]
+  },
+  "smol-ai-news": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 716,
+   "kept": 716,
+   "newest": "2026-09-09T05:44:39.000Z",
+   "ageDays": 87,
+   "netMs": 130,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    716,
+    716,
+    716,
+    716
+   ]
+  },
+  "ainews-latent-space": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 27,
+   "kept": 27,
+   "newest": "2026-12-05T02:53:58.000Z",
+   "ageDays": 0,
+   "netMs": 352,
+   "bytes": 100447,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    27,
+    27,
+    27,
+    27
+   ]
+  },
+  "interconnects": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 20,
+   "kept": 20,
+   "newest": "2026-12-02T19:56:47.000Z",
+   "ageDays": 3,
+   "netMs": 183,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    20,
+    20,
+    20,
+    20
+   ]
+  },
+  "mcp-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-11-24T09:00:00.000Z",
+   "ageDays": 11,
+   "netMs": 287,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "together-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304,
+    200
+   ],
+   "items": 100,
+   "kept": 100,
+   "newest": "2026-12-05T00:00:00.000Z",
+   "ageDays": 0,
+   "netMs": 263,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 3,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    100,
+    100,
+    100,
+    100
+   ]
+  },
+  "cloudflare-ai": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 20,
+   "kept": 20,
+   "newest": "2026-12-01T01:04:14.000Z",
+   "ageDays": 4,
+   "netMs": 256,
+   "bytes": 281788,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    20,
+    20,
+    20,
+    20
+   ]
+  },
+  "zed-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 144,
+   "kept": 144,
+   "newest": "2026-09-16T00:00:00.000Z",
+   "ageDays": 80,
+   "netMs": 275,
+   "bytes": 75222,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    144,
+    144,
+    144,
+    144
+   ]
+  },
+  "replicate-blog": {
+   "type": "feed",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 125,
+   "kept": 125,
+   "newest": "2026-11-03T00:00:00.000Z",
+   "ageDays": 32,
+   "netMs": 686,
+   "bytes": 72355,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    125,
+    125,
+    125,
+    125
+   ]
+  },
+  "anthropic-news": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 22,
+   "kept": 22,
+   "newest": "2026-12-05T00:00:00.000Z",
+   "ageDays": 0,
+   "netMs": 381,
+   "bytes": 344793,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    22,
+    22,
+    22,
+    22
+   ]
+  },
+  "anthropic-news-sitemap": {
+   "type": "page",
+   "method": "sitemap",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 270,
+   "kept": 270,
+   "newest": "2026-12-05T19:47:04.749Z",
+   "ageDays": 0,
+   "netMs": 436,
+   "bytes": 78529,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    270,
+    270,
+    270,
+    270
+   ]
+  },
+  "anthropic-engineering": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 23,
+   "kept": 23,
+   "newest": "2026-11-13T00:00:00.000Z",
+   "ageDays": 22,
+   "netMs": 337,
+   "bytes": 348023,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    23,
+    23,
+    23,
+    23
+   ]
+  },
+  "claude-blog": {
+   "type": "page",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 50,
+   "kept": 50,
+   "newest": "2026-12-03T18:16:29.000Z",
+   "ageDays": 2,
+   "netMs": 1017,
+   "bytes": 18176,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    50,
+    50,
+    50,
+    50
+   ]
+  },
+  "claude-platform-release-notes": {
+   "type": "page",
+   "method": "md-dated",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 176,
+   "kept": 176,
+   "newest": "2026-12-04T00:00:00.000Z",
+   "ageDays": 1,
+   "netMs": 454,
+   "bytes": 159569,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    176,
+    176,
+    176,
+    176
+   ]
+  },
+  "claude-code-changelog-docs": {
+   "type": "page",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 453,
+   "kept": 453,
+   "newest": "2026-12-04T00:00:00.000Z",
+   "ageDays": 1,
+   "netMs": 63,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    453,
+    453,
+    453,
+    453
+   ]
+  },
+  "codex-changelog": {
+   "type": "page",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 207,
+   "kept": 207,
+   "newest": "2026-12-04T00:00:00.000Z",
+   "ageDays": 1,
+   "netMs": 245,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    207,
+    207,
+    207,
+    207
+   ]
+  },
+  "openai-api-changelog": {
+   "type": "page",
+   "method": "md-dated",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 204,
+   "kept": 204,
+   "newest": "2026-12-03T00:00:00.000Z",
+   "ageDays": 2,
+   "netMs": 166,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    204,
+    204,
+    204,
+    204
+   ]
+  },
+  "cursor-changelog": {
+   "type": "page",
+   "method": "rss",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 50,
+   "kept": 50,
+   "newest": "2026-11-06T00:00:00.000Z",
+   "ageDays": 29,
+   "netMs": 245,
+   "bytes": 132533,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    50,
+    50,
+    50,
+    50
+   ]
+  },
+  "gemini-api-changelog": {
+   "type": "page",
+   "method": "md-dated",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 159,
+   "kept": 159,
+   "newest": "2026-12-04T00:00:00.000Z",
+   "ageDays": 1,
+   "netMs": 294,
+   "bytes": 79775,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    159,
+    159,
+    159,
+    159
+   ]
+  },
+  "xai-news": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 0,
+   "statuses": [
+    403
+   ],
+   "items": 0,
+   "newest": null,
+   "ageDays": null,
+   "netMs": 176,
+   "bytes": 6021,
+   "cond304": "-",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "cloudflare-challenge (HTTP 403)",
+   "itemCounts": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "xai-news-spacexsi": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 34,
+   "kept": 34,
+   "newest": "2026-10-22T00:00:00.000Z",
+   "ageDays": 44,
+   "netMs": 842,
+   "bytes": 253178,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    34,
+    34,
+    34,
+    34
+   ]
+  },
+  "grok-api-release-notes": {
+   "type": "page",
+   "method": "md-dated",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 60,
+   "kept": 60,
+   "newest": "2026-11-01T00:00:00.000Z",
+   "ageDays": 34,
+   "netMs": 241,
+   "bytes": 20206,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    60,
+    60,
+    60,
+    60
+   ]
+  },
+  "meta-ai-blog": {
+   "type": "page",
+   "method": "html-list",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-07-09T00:00:00.000Z",
+   "ageDays": 149,
+   "netMs": 2194,
+   "bytes": 202618,
+   "cond304": "no validators",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "claude-code-changelog": {
+   "type": "repo-changelog",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 453,
+   "kept": 453,
+   "newest": null,
+   "ageDays": null,
+   "netMs": 216,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    453,
+    453,
+    453,
+    453
+   ]
+  },
+  "uv-changelog": {
+   "type": "repo-changelog",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 26,
+   "kept": 26,
+   "newest": "2026-12-04T00:00:00.000Z",
+   "ageDays": 1,
+   "netMs": 207,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    26,
+    26,
+    26,
+    26
+   ]
+  },
+  "vercel-ai-changelog": {
+   "type": "repo-changelog",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 1210,
+   "kept": 1210,
+   "newest": null,
+   "ageDays": null,
+   "netMs": 257,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    1210,
+    1210,
+    1210,
+    1210
+   ]
+  },
+  "anthropic-sdk-python-changelog": {
+   "type": "repo-changelog",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 243,
+   "kept": 243,
+   "newest": "2026-12-03T00:00:00.000Z",
+   "ageDays": 2,
+   "netMs": 179,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    243,
+    243,
+    243,
+    243
+   ]
+  },
+  "openai-agents-python-changelog": {
+   "type": "repo-changelog",
+   "method": "md-changelog",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 7,
+   "kept": 7,
+   "newest": "2026-12-01T00:00:00.000Z",
+   "ageDays": 4,
+   "netMs": 222,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    7,
+    7,
+    7,
+    7
+   ]
+  },
+  "gh-openai-codex": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 1,
+   "newest": "2026-12-05T20:46:36Z",
+   "ageDays": 0,
+   "netMs": 3556,
+   "bytes": 9979691,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-openai-codex": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 0,
+   "newest": "2026-12-05T20:52:03.000Z",
+   "ageDays": 0,
+   "netMs": 512,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-anthropics-claude-code": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304,
+    200
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T19:25:32Z",
+   "ageDays": 1,
+   "netMs": 912,
+   "bytes": 1073416,
+   "cond304": "yes",
+   "crossRun304": 1,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-anthropics-claude-code": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-04T19:25:32.000Z",
+   "ageDays": 1,
+   "netMs": 684,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-anthropics-claude-agent-sdk-python": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T20:32:18Z",
+   "ageDays": 1,
+   "netMs": 445,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-anthropics-claude-agent-sdk-python": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-04T20:32:18.000Z",
+   "ageDays": 1,
+   "netMs": 412,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-anthropics-claude-agent-sdk-typescript": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T19:25:15Z",
+   "ageDays": 1,
+   "netMs": 478,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-anthropics-claude-agent-sdk-typescript": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-04T19:25:15.000Z",
+   "ageDays": 1,
+   "netMs": 327,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-anthropics-anthropic-sdk-python": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-03T18:31:03Z",
+   "ageDays": 2,
+   "netMs": 479,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-anthropics-anthropic-sdk-python": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-03T18:31:03.000Z",
+   "ageDays": 2,
+   "netMs": 311,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-openai-openai-agents-python": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 23,
+   "newest": "2026-12-04T03:46:21Z",
+   "ageDays": 1,
+   "netMs": 468,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-openai-openai-agents-python": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 4,
+   "newest": "2026-12-04T03:46:21.000Z",
+   "ageDays": 1,
+   "netMs": 538,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-vercel-ai": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 3,
+   "newest": "2026-12-04T22:07:16Z",
+   "ageDays": 0,
+   "netMs": 481,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-vercel-ai": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 0,
+   "newest": "2026-12-04T22:12:50.000Z",
+   "ageDays": 0,
+   "netMs": 3557,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-langchain-ai-langgraph": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-01T20:56:52Z",
+   "ageDays": 4,
+   "netMs": 448,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-langchain-ai-langgraph": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-01T20:56:52.000Z",
+   "ageDays": 4,
+   "netMs": 589,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-ollama-ollama": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 29,
+   "newest": "2026-12-05T16:41:42Z",
+   "ageDays": 0,
+   "netMs": 810,
+   "bytes": 920775,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-ollama-ollama": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 10,
+   "kept": 3,
+   "newest": "2026-12-05T16:41:42.000Z",
+   "ageDays": 0,
+   "netMs": 600,
+   "bytes": 33423,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-ggml-org-llamacpp": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 1,
+   "newest": "2026-12-05T18:27:09Z",
+   "ageDays": 0,
+   "netMs": 1127,
+   "bytes": 2137993,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-ggml-org-llamacpp": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 0,
+   "newest": "2026-12-05T18:31:01.000Z",
+   "ageDays": 0,
+   "netMs": 795,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-astral-sh-uv": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T15:28:05Z",
+   "ageDays": 1,
+   "netMs": 1251,
+   "bytes": 2488202,
+   "cond304": "no (validators ignored)",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-astral-sh-uv": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200,
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-04T15:28:05.000Z",
+   "ageDays": 1,
+   "netMs": 648,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 3,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-modelcontextprotocol-typescript-sdk": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-10-23T18:32:25Z",
+   "ageDays": 43,
+   "netMs": 430,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-modelcontextprotocol-typescript-sdk": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-10-23T18:32:25.000Z",
+   "ageDays": 43,
+   "netMs": 502,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-modelcontextprotocol-python-sdk": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 30,
+   "kept": 24,
+   "newest": "2026-10-02T22:02:27Z",
+   "ageDays": 64,
+   "netMs": 430,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-modelcontextprotocol-python-sdk": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-10-02T22:02:27.000Z",
+   "ageDays": 64,
+   "netMs": 525,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-sst-opencode": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T23:55:08Z",
+   "ageDays": 0,
+   "netMs": 1451,
+   "bytes": 1566412,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-sst-opencode": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 10,
+   "newest": "2026-12-05T00:05:19.000Z",
+   "ageDays": 0,
+   "netMs": 1179,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-zed-industries-zed": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 15,
+   "newest": "2026-12-02T16:05:54Z",
+   "ageDays": 3,
+   "netMs": 842,
+   "bytes": 970329,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-zed-industries-zed": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 5,
+   "newest": "2026-12-05T15:38:10.000Z",
+   "ageDays": 0,
+   "netMs": 821,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-google-gemini-gemini-cli": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304,
+    200
+   ],
+   "items": 30,
+   "kept": 7,
+   "newest": "2026-12-05T01:19:21Z",
+   "ageDays": 0,
+   "netMs": 460,
+   "bytes": 252871,
+   "cond304": "yes",
+   "crossRun304": 1,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-google-gemini-gemini-cli": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 1,
+   "newest": "2026-12-05T01:19:21.000Z",
+   "ageDays": 0,
+   "netMs": 518,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "gh-block-goose": {
+   "type": "github-releases",
+   "method": "github-api",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    200
+   ],
+   "items": 30,
+   "kept": 30,
+   "newest": "2026-12-04T18:39:36Z",
+   "ageDays": 1,
+   "netMs": 1471,
+   "bytes": 2129526,
+   "cond304": "yes",
+   "crossRun304": 0,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    30,
+    30,
+    30,
+    30
+   ]
+  },
+  "gha-block-goose": {
+   "type": "github-releases-atom",
+   "method": "github-atom",
+   "runs": 4,
+   "okRuns": 4,
+   "statuses": [
+    304
+   ],
+   "items": 10,
+   "kept": 7,
+   "newest": "2026-12-04T18:39:43.000Z",
+   "ageDays": 1,
+   "netMs": 730,
+   "bytes": 0,
+   "cond304": "yes",
+   "crossRun304": 4,
+   "newSince": [
+    0,
+    0,
+    0
+   ],
+   "error": "",
+   "itemCounts": [
+    10,
+    10,
+    10,
+    10
+   ]
+  }
+ },
+ "primaryClusters": [
+  [
+   "openai-news:819f28e69b8a",
+   "anthropic-news:cf520d8e4c13"
+  ],
+  [
+   "openai-news:97eeb16efc6f",
+   "anthropic-news:5c2ffaef248a"
+  ],
+  [
+   "google-ai-blog:cc1f9018dde7",
+   "gemini-api-changelog:2026-12-03:0"
+  ],
+  [
+   "vercel-blog:87f55716a176",
+   "vercel-ai-changelog:v7.1.0"
+  ],
+  [
+   "claude-code-changelog-docs:v2.1.337",
+   "claude-code-changelog:v2.1.337",
+   "gh:anthropics/claude-code:469465747"
+  ],
+  [
+   "claude-code-changelog-docs:v2.1.336",
+   "claude-code-changelog:v2.1.336",
+   "gh:anthropics/claude-code:468155424"
+  ],
+  [
+   "claude-code-changelog-docs:v2.1.335",
+   "claude-code-changelog:v2.1.335",
+   "gh:anthropics/claude-code:466942621"
+  ],
+  [
+   "claude-code-changelog-docs:v2.1.334",
+   "gh:anthropics/claude-code:465256201"
+  ],
+  [
+   "claude-code-changelog-docs:v2.1.333",
+   "gh:anthropics/claude-code:463814025"
+  ],
+  [
+   "codex-changelog:3b4572e2159e",
+   "gh:openai/codex:468588976"
+  ],
+  [
+   "uv-changelog:v0.13.13",
+   "gh:astral-sh/uv:469347524"
+  ],
+  [
+   "uv-changelog:v0.13.12",
+   "gh:astral-sh/uv:465535344"
+  ],
+  [
+   "uv-changelog:v0.13.11",
+   "gh:astral-sh/uv:465260396"
+  ],
+  [
+   "vercel-ai-changelog:v7.1.1",
+   "gh:vercel/ai:469768912"
+  ],
+  [
+   "anthropic-sdk-python-changelog:v2.17.0",
+   "gh:anthropics/anthropic-sdk-python:468173760"
+  ],
+  [
+   "anthropic-sdk-python-changelog:v2.16.0",
+   "gh:anthropics/anthropic-sdk-python:465070838"
+  ],
+  [
+   "anthropic-sdk-python-changelog:v2.15.0",
+   "gh:anthropics/anthropic-sdk-python:463842751"
+  ],
+  [
+   "openai-agents-python-changelog:v0.26.2",
+   "gh:openai/openai-agents-python:465234836"
+  ],
+  [
+   "openai-agents-python-changelog:v0.26.1",
+   "gh:openai/openai-agents-python:463802507"
+  ]
+ ],
+ "weakOnly": 6
+}

@@ -1,0 +1,69 @@
+{
+ "at": "2026-12-05T21:35:24.728Z",
+ "unauthenticated": {
+  "status": 200,
+  "limit": "60",
+  "remaining": "57"
+ },
+ "atomHeaders": {
+  "status": 200,
+  "ratelimit": null,
+  "etag": true,
+  "cacheControl": "max-age=0, private, must-revalidate"
+ },
+ "highVolume": {
+  "openai/codex": {
+   "latestStable": "rust-v0.174.0",
+   "latestStablePublished": "2026-12-04T02:05:06Z",
+   "positionInListing": 8,
+   "releasesLast24h": 10,
+   "prereleaseLast24h": 10,
+   "releasesLast7d": 59
+  },
+  "ggml-org/llama.cpp": {
+   "latestStable": "v1.1.1",
+   "latestStablePublished": "2026-12-04T08:21:49Z",
+   "positionInListing": 8,
+   "releasesLast24h": 12,
+   "prereleaseLast24h": 12,
+   "releasesLast7d": 97
+  },
+  "google-gemini/gemini-cli": {
+   "latestStable": "v0.72.0",
+   "latestStablePublished": "2026-12-02T05:40:47Z",
+   "positionInListing": 5,
+   "releasesLast24h": 1,
+   "prereleaseLast24h": 1,
+   "releasesLast7d": 9
+  },
+  "vercel/ai": {
+   "latestStable": "@ai-sdk/zai@3.0.64",
+   "latestStablePublished": "2026-12-04T22:07:16Z",
+   "positionInListing": 3,
+   "releasesLast24h": 70,
+   "prereleaseLast24h": 0,
+   "releasesLast7d": ">=100"
+  },
+  "zed-industries/zed": {
+   "latestStable": "v1.31.0",
+   "latestStablePublished": "2026-12-02T16:05:52Z",
+   "positionInListing": 1,
+   "releasesLast24h": 0,
+   "prereleaseLast24h": 0,
+   "releasesLast7d": 2
+  }
+ },
+ "graphql": {
+  "status": 200,
+  "ms": 1390,
+  "repos": 17,
+  "reposReturned": 17,
+  "releasesReturned": 170,
+  "withBody": 167,
+  "rateLimit": {
+   "cost": 1,
+   "remaining": 4997,
+   "limit": 5000
+  }
+ }
+}
