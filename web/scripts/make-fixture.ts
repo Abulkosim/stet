@@ -1,0 +1,115 @@
+// Converts the design edition (design/edition/2026-12-05.json) to the contract in
+// shared/edition.ts and writes web/tests/fixtures/edition.json.
+// The facts are unchanged. Two things are edited, as the review asked:
+// - each delta is rewritten subject first (amendment 1), as segments;
+// - the sentences of `why` are reordered so the one a reader acts on comes first,
+//   as in the approved comp.
+// Run: node scripts/make-fixture.ts
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { validateEdition, type DeltaSegment, type Edition } from '../../shared/edition.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = JSON.parse(readFileSync(resolve(here, '../../design/edition/2026-12-05.json'), 'utf8'));
+
+const T = (s: string): DeltaSegment => ({ t: 'text', s });
+const D = (s: string): DeltaSegment => ({ t: 'del', s });
+const I = (s: string): DeltaSegment => ({ t: 'ins', s });
+
+// Subject first; reading the sentence without the struck words gives the new state.
+const deltas: Record<string, { kind: 'changed' | 'added'; segments: DeltaSegment[] }> = {
+  'openai-anthropic-cryptography': {
+    kind: 'changed',
+    segments: [T('OpenAI and Anthropic moved their own post-quantum migration '), D('from several years out'), T(' '), I('to the first half of 2027'), T('.')],
+  },
+  'claude-code-2-1-337': {
+    kind: 'added',
+    segments: [T('Claude Code 2.1.337 ends `claude -p` and SDK runs with '), I('`is_error: true` and exit 1'), T(' when auto mode could not check an action.')],
+  },
+  'gemini-mid-conversation-instructions': {
+    kind: 'changed',
+    segments: [T('Gemini API '), D('invalidates the cache'), T(' '), I('keeps earlier turns cached'), T(' when instructions or tools change mid-session.')],
+  },
+  'codex-cli-0-174-0': {
+    kind: 'added',
+    segments: [T('Codex CLI 0.174.0 can start a Cloud chat with '), I('`codex --cloud`'), T(' and reopen one with `codex resume --cloud`.')],
+  },
+  'qwen4-35b-a3b': {
+    kind: 'added',
+    segments: [T('Alibaba released Qwen4-35B-A3B, '), I('the first open-weight Qwen4 model'), T(', under Apache 2.0.')],
+  },
+  'ai-sdk-7-1': {
+    kind: 'changed',
+    segments: [T('In AI SDK 7.1, a user who spots a problem mid-run '), D('waits until the end of the turn'), T(' '), I('can correct the agent with `steer()`'), T('.')],
+  },
+};
+
+// Sentence order for `why`, by index into the original sentences.
+const whyOrder: Record<string, number[]> = {
+  'openai-anthropic-cryptography': [1, 0, 2],
+  'gemini-mid-conversation-instructions': [1, 0, 2],
+};
+
+function sentences(s: string): string[] {
+  return s.split(/(?<=[.!?])\s+(?=[A-Z`])/);
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+
+const edition: Edition = {
+  schemaVersion: 1,
+  number: src.edition.number,
+  date: src.edition.date,
+  generatedAt: src.edition.window.to,
+  window: src.edition.window,
+  counts: {
+    sourcesRead: src.edition.counts.sourcesRead,
+    itemsSeen: src.edition.counts.itemsSeen,
+    routine: src.edition.counts.releaseNoise,
+    kept: src.stories.length,
+    cut: src.trims.length + src.edition.counts.releaseNoise,
+  },
+  stories: src.stories.map((s: any) => {
+    const order = whyOrder[s.id];
+    const parts = sentences(s.whyItMatters);
+    if (order && order.length !== parts.length) throw new Error(`why of ${s.id} has ${parts.length} sentences`);
+    return {
+      id: s.id,
+      topic: s.topic,
+      headline: s.headline,
+      delta: deltas[s.id],
+      why: order ? order.map((i) => parts[i]).join(' ') : s.whyItMatters,
+      whatChanged: s.whatChanged,
+      details: s.details,
+      ...(s.quote ? { quote: s.quote } : {}),
+      primary: s.primary,
+      alsoIn: s.alsoIn,
+      ...(s.discussion
+        ? { discussion: { points: s.discussion.hnPoints, comments: s.discussion.hnComments, url: s.discussion.hnUrl } }
+        : {}),
+      evidence: s.evidence,
+      readMinutes: s.readMinutes,
+    };
+  }),
+  trims: src.trims.map((t: any, i: number) => ({
+    id: `trim-${slug(`${t.source} ${t.title}`)}-${i + 1}`,
+    title: t.title,
+    source: t.source,
+    kind: t.kind,
+    url: t.url,
+    ...(t.published ? { published: t.published } : {}),
+    why: t.why,
+  })),
+  noise: src.noise,
+};
+
+const problems = validateEdition(edition);
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+const out = resolve(here, '../tests/fixtures/edition.json');
+writeFileSync(out, JSON.stringify(edition, null, 2) + '\n');
+console.log(`wrote ${out}: ${edition.stories.length} stories, ${edition.trims.length} trims, valid`);

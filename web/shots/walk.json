@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-05T23:27:05.707Z",
+  "failures": [],
+  "metrics": {
+    "js": {
+      "files": 11,
+      "raw": 117551,
+      "gzip": 46728,
+      "brotli": 42021
+    },
+    "coldLoad390": {
+      "runs": 5,
+      "ttfb": 9.900000095367432,
+      "firstPaint": 208,
+      "firstContentfulPaint": 208,
+      "domContentLoaded": 65,
+      "cls": 0
+    },
+    "html": {
+      "raw": 107891,
+      "gzip": 24082
+    }
+  }
+}

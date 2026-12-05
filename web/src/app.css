@@ -1,0 +1,571 @@
+/* Stet: the marked proof */
+
+/* Faces. font-display: optional, so text never swaps after it is painted: with the fonts
+   preloaded (and precached after the first visit) the real faces are there in time; if
+   not, the page keeps the fallback, which is sized to the same metrics. */
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/literata-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/literata-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url("/fonts/fragment-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url("/fonts/fragment-mono-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Metric-matched fallbacks: the same average width and vertical metrics as the real
+   faces, so a page set in the fallback wraps and sits the same way. */
+@font-face { font-family: "Literata fb1"; src: local("Georgia"); size-adjust: 107.67%; ascent-override: 109.31%; descent-override: 28.61%; line-gap-override: 0%; }
+@font-face { font-family: "Literata fb2"; src: local("Noto Serif"); size-adjust: 99.79%; ascent-override: 117.95%; descent-override: 30.86%; line-gap-override: 0%; }
+@font-face { font-family: "Literata fb3"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 118.15%; ascent-override: 99.62%; descent-override: 26.07%; line-gap-override: 0%; }
+@font-face { font-family: "Schibsted fb1"; src: local("Arial"), local("Liberation Sans"); size-adjust: 104.49%; ascent-override: 93.46%; descent-override: 24.67%; line-gap-override: 0%; }
+@font-face { font-family: "Schibsted fb2"; src: local("Roboto"); size-adjust: 104.72%; ascent-override: 93.25%; descent-override: 24.62%; line-gap-override: 0%; }
+@font-face { font-family: "Fragment fb1"; src: local("Menlo"); size-adjust: 102.64%; ascent-override: 92.56%; descent-override: 24.36%; line-gap-override: 0%; }
+@font-face { font-family: "Fragment fb2"; src: local("Courier New"), local("Liberation Mono"), local("Roboto Mono"); size-adjust: 102.98%; ascent-override: 92.25%; descent-override: 24.28%; line-gap-override: 0%; }
+
+:root {
+  /* proofing stock, a cool white; ink; one blue pencil */
+  --ground: #f4f6f7;
+  --ink: #16181b;
+  --ink-2: #40454d;
+  --ink-3: #5a5f67;
+  --struck: #686d75;
+  --rule: rgb(22 24 27 / 0.12);
+  --underline: rgb(22 24 27 / 0.32);
+  --pencil: #2a4dc8;
+  --select: rgb(42 77 200 / 0.16);
+
+  --serif: "Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif;
+  --sans: "Schibsted Grotesk", "Schibsted fb1", "Schibsted fb2", sans-serif;
+  --mono: "Fragment Mono", "Fragment fb1", "Fragment fb2", monospace;
+
+  --pad: 24px;
+  --margin: max(56px, 3.5rem);
+  --page: 100%;
+  --nav-h: 56px;
+  --ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+
+  color-scheme: light dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* the same proof under a reading lamp: dark stock, light ink, a lighter pencil */
+    --ground: #131619;
+    --ink: #e3e6e9;
+    --ink-2: #b9bec5;
+    --ink-3: #9ba1a9;
+    --struck: #8f959d;
+    --rule: rgb(227 230 233 / 0.14);
+    --underline: rgb(227 230 233 / 0.36);
+    --pencil: #8ea5ff;
+    --select: rgb(142 165 255 / 0.24);
+  }
+}
+
+@media (min-width: 720px) {
+  :root {
+    --pad: 48px;
+    --margin: max(88px, 5.5rem);
+    --page: 784px;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--ground);
+  scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent;
+  scroll-padding-top: 16px;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1.0625rem/1.53 var(--serif);
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+  caret-color: var(--pencil);
+}
+
+.page {
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-left: var(--pad);
+  padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+}
+
+::selection { background: var(--select); color: var(--ink); }
+
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: var(--underline);
+  transition: text-decoration-color 160ms var(--ease);
+}
+a:hover { text-decoration-color: currentColor; }
+
+code {
+  font-family: var(--mono);
+  hyphens: manual;
+  font-size: 0.84em;
+  letter-spacing: -0.01em;
+  font-variant-ligatures: none;
+  overflow-wrap: anywhere;
+}
+code.nb { white-space: nowrap; }
+/* At large text sizes the column holds few words: let short code wrap at its spaces
+   rather than run past the edge. (Container ems follow the reader's text size.) */
+main { container: col / inline-size; }
+@container col (max-width: 16em) {
+  code.nb { white-space: normal; }
+}
+
+h1, h2, h3, p, ol, ul, blockquote, figure { margin: 0; }
+p, li, h2, h3 { text-wrap: pretty; }
+ol, ul { padding: 0; list-style: none; }
+
+.vh {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the editor's marks */
+
+[data-marks] { position: relative; }
+.marks {
+  position: absolute; left: 0; top: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--pencil);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.marks .draw { stroke-dasharray: 1 1.1; stroke-dashoffset: 1.05; animation: draw 300ms var(--ease) forwards; }
+.marks .draw.caret { animation-duration: 200ms; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+del, ins { text-decoration: none; }
+del { color: var(--struck); }
+ins[data-mark] { position: relative; margin-left: 0.14em; }
+del + ins[data-mark] { margin-left: 0.22em; }
+
+/* Before the pencil draws (and without JavaScript): a printed strike and caret, set by CSS. */
+[data-marks]:not([data-drawn]) del[data-mark] {
+  text-decoration: line-through var(--pencil) 0.075em;
+  text-decoration-skip-ink: none;
+}
+[data-marks]:not([data-drawn]) ins[data-mark]::before {
+  content: "";
+  position: absolute;
+  left: -0.27em; top: 1.15em;
+  width: 0.32em; height: 0.36em;
+  background: var(--pencil);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+/* ------------------------------------------------------------------ running head */
+
+.runhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  margin-right: var(--margin);
+}
+.wordmark {
+  position: relative;
+  font: 500 1.5rem/1 var(--serif);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  color: var(--ink);
+  margin-right: auto;
+  padding: 10px 0 12px;
+}
+.wordmark-dots {
+  position: absolute;
+  left: 0.03em; bottom: 0.2em;
+  width: 1.64em; height: 0.246em;
+  fill: var(--pencil);
+}
+.runhead-date {
+  font: 400 0.8125rem/1 var(--sans);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ navigation */
+
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--ground);
+  border-top: 1px solid var(--rule);
+}
+.tabs a {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-3);
+  text-decoration: none;
+}
+.tabs a > span { position: relative; }
+.tabs a[aria-current="page"] { color: var(--ink); font-weight: 500; }
+.tabs a[aria-current="page"]::before {
+  content: ""; position: absolute; top: -1px; left: 50%;
+  width: 24px; height: 2px; margin-left: -12px;
+  background: var(--ink);
+}
+/* the count sits beside the label and takes no room, so it never moves it */
+.tabs .count {
+  position: absolute; left: 100%; top: 0;
+  padding-left: 6px;
+  font-weight: 400;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 720px) {
+  .page { padding-bottom: 0; }
+  .runhead { height: 72px; gap: 32px; }
+  .tabs {
+    position: static;
+    display: flex; gap: 8px;
+    height: auto; padding: 0;
+    background: none; border: 0;
+    margin-right: -12px;
+  }
+  .tabs a { padding: 0 12px; }
+  .tabs a[aria-current="page"]::before { top: auto; bottom: 4px; }
+  /* room for the count is kept whether or not there is one, so it never moves the links */
+  .tabs a[href="/saved"] { padding-right: 32px; }
+}
+
+/* ------------------------------------------------------------------ the opener: the tally as the first edit */
+
+.opener {
+  margin-right: var(--margin);
+  padding: 28px 0 24px;
+  border-bottom: 1px solid var(--rule);
+}
+.tally {
+  font: 400 min(2.25rem, 11vw)/1.18 var(--serif);
+  letter-spacing: -0.015em;
+}
+.tally ins { font-weight: 500; }
+.tally ins[data-mark] { margin-left: 0; }
+.edition-line {
+  margin-top: 16px;
+  font: 400 0.8125rem/1.4 var(--sans);
+  color: var(--ink-3);
+}
+.edition-line span:not(:last-child)::after { content: "\00B7"; margin-left: 0.5em; margin-right: 0.25em; }
+
+/* the editor's note to the reader: offline, an old edition, a broken file */
+.notice {
+  margin-top: 12px;
+  font: 400 0.875rem/1.45 var(--sans);
+  color: var(--ink);
+  max-width: 34em;
+}
+.notice + .notice { margin-top: 4px; }
+html:not([data-offline]) .notice--offline { display: none; }
+.problems { margin-top: 8px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); }
+.problems summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em; }
+.problems ul { margin-top: 4px; }
+.problems li + li { margin-top: 4px; }
+.problems p { margin-top: 8px; }
+
+@media (min-width: 720px) {
+  .opener { padding: 48px 0 32px; }
+  .tally { font-size: 3.25rem; line-height: 1.14; }
+}
+
+/* ------------------------------------------------------------------ stories */
+
+.stories { padding-bottom: 8px; }
+.story { --lh: 1.75rem; padding-top: 32px; scroll-margin-top: 16px; }
+.story + .story { margin-top: 12px; }
+.story--lead { --lh: 2.0625rem; }
+.story article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--margin);
+}
+.story article > * { grid-column: 1; }
+.story .margin { grid-column: 2; grid-row: 1; height: 0; display: grid; justify-items: end; align-content: start; }
+
+.topic {
+  font: 400 0.8125rem/1.4 var(--sans);
+  color: var(--ink-3);
+}
+
+.delta {
+  padding-right: 0.4em;
+  font: 400 1.3125rem/var(--lh) var(--serif);
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
+}
+.story--lead .delta { font-size: 1.625rem; letter-spacing: -0.012em; }
+.delta ins { font-weight: 500; }
+
+.why { margin-top: 12px; }
+.story--lead .why { margin-top: 16px; }
+.why-rest { display: none; }
+.story:has(.more[open]) .why-rest { display: inline; }
+
+.byline {
+  margin-top: 12px;
+  font: 400 0.8125rem/1.45 var(--sans);
+  color: var(--ink-3);
+}
+.byline a { color: var(--ink); }
+.byline .src, .byline .meta { display: block; }
+.byline .meta > span:not(:last-child)::after { content: "\00B7"; margin-left: 0.45em; margin-right: 0.2em; }
+
+.more { margin-top: 4px; }
+.more summary {
+  list-style: none;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.more summary::-webkit-details-marker { display: none; }
+.more summary svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.more[open] summary .v { display: none; }
+.more[open] > .more-body { animation: reveal 240ms var(--ease) both; }
+.more.closing > .more-body { animation: conceal 160ms var(--ease) both; }
+@keyframes reveal { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes conceal { to { opacity: 0; transform: translateY(-4px); } }
+
+.more-body { padding: 4px 0 8px; }
+.more-body h3 {
+  margin: 24px 0 8px;
+  font: 500 0.8125rem/1.4 var(--sans);
+  color: var(--ink);
+}
+.facts { margin-top: 16px; font-size: 1rem; line-height: 1.5; }
+.facts li { position: relative; padding-left: 18px; }
+.facts li + li { margin-top: 8px; }
+.facts li::before { content: "\2013"; position: absolute; left: 0; color: var(--ink-3); }
+.more-body blockquote { margin: 24px 0 0; }
+.more-body blockquote p { font-size: 1.1875rem; line-height: 1.45; text-indent: -0.42em; }
+.more-body blockquote footer { margin-top: 8px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); }
+.sources { font: 400 0.875rem/1.4 var(--sans); }
+.sources li + li { margin-top: 12px; }
+.sources a { display: inline-block; padding: 2px 0; }
+.sources span { display: block; margin-top: 2px; font-size: 0.8125rem; color: var(--ink-3); }
+
+@media (min-width: 720px) {
+  .story { --lh: 2rem; padding-top: 40px; }
+  .story--lead { --lh: 2.5rem; }
+  .delta { font-size: 1.5rem; }
+  .story--lead .delta { font-size: 2rem; }
+  .why { font-size: 1.125rem; line-height: 1.55; }
+}
+
+/* ------------------------------------------------------------------ the save control: the reader's mark */
+
+.save {
+  appearance: none;
+  border: 0; padding: 0; margin: 0;
+  background: none;
+  width: max(48px, 3rem); height: max(44px, 2.75rem);
+  margin-top: calc((var(--lh) - max(44px, 2.75rem)) / 2);
+  display: grid; place-items: center;
+  color: var(--ink-3);
+  font: 400 0.8125rem/1 var(--sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.save-word {
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.25em;
+  transition: color 160ms var(--ease);
+}
+.save:hover .save-word { color: var(--ink); }
+.stet-mark { position: relative; display: none; place-items: center; width: 2.875rem; height: 1.75rem; }
+.stet-word { position: relative; z-index: 1; font: 400 0.9375rem/1 var(--serif); color: var(--pencil); padding-bottom: 2px; }
+.stet-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--pencil); stroke-width: 1.3; stroke-linecap: round; }
+.save[aria-pressed="true"] .stet-mark { display: grid; }
+.save[aria-pressed="true"] .save-word,
+.save[aria-pressed="true"] .dele { display: none; }
+.save.just-saved .stet-mark path { stroke-dasharray: 1 1.1; stroke-dashoffset: 1.05; animation: draw 300ms var(--ease) forwards; }
+.save.just-saved .stet-word { animation: ink-in 300ms var(--ease) both; }
+@keyframes ink-in { from { opacity: 0; } }
+.dele { width: 1.625rem; height: 1.625rem; fill: none; stroke: var(--pencil); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ------------------------------------------------------------------ the end */
+
+/* centred on the screen, not on the text column: the end spans the page, both gutters included */
+.end {
+  display: grid;
+  justify-items: center;
+  margin-left: calc(-1 * var(--pad));
+  padding: 88px 24px 56px;
+  text-align: center;
+}
+.endmark {
+  width: 112px; height: 46px;
+  fill: none; stroke: var(--pencil); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
+}
+.end-line { margin-top: 16px; font-size: 1.0625rem; color: var(--ink-2); text-wrap: balance; }
+
+/* ------------------------------------------------------------------ what was cut: deleted matter, below the line */
+
+.cut {
+  padding: 32px 0 64px;
+  border-top: 1px solid var(--rule);
+  margin-right: var(--margin);
+}
+.cut > h2 { font: 400 1.5rem/1.25 var(--serif); letter-spacing: -0.01em; }
+.cut-intro { margin-top: 8px; font-size: 1rem; line-height: 1.5; color: var(--ink-2); }
+.trims { margin-top: 24px; margin-right: calc(-1 * var(--margin)); }
+.trim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--margin);
+  padding: 12px 0;
+}
+.trim > * { grid-column: 1; }
+.trim .margin { grid-column: 2; grid-row: 1; height: 0; display: grid; justify-items: end; align-content: start; }
+.trim .save { --lh: 1.5rem; }
+/* the title is deleted matter, set back; the reason is the editor's word, set as plainly */
+.trim-title { font-size: 1rem; line-height: 1.5rem; color: var(--struck); }
+.trim-title a { text-decoration-color: transparent; }
+.trim-title a:hover { text-decoration-color: currentColor; }
+.trim:has(.save[aria-pressed="true"]) .trim-title { color: var(--ink); }
+.trim-why { margin-top: 2px; font-size: 1rem; line-height: 1.5rem; color: var(--ink-2); }
+.trim-why::first-letter { text-transform: uppercase; }
+.trim-src { margin-top: 4px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+
+.noise-h { margin-top: 40px; font: 500 0.8125rem/1.4 var(--sans); }
+.noise {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font: 400 0.875rem/1.4 var(--sans);
+}
+.noise th { text-align: left; font-weight: 400; color: var(--ink-2); padding: 8px 16px 8px 0; }
+.noise td { font-variant-numeric: tabular-nums; text-align: right; padding: 8px 0; color: var(--ink); white-space: nowrap; }
+.noise tbody tr + tr > * { border-top: 1px solid var(--rule); }
+.noise tfoot > tr > * { border-top: 1px solid var(--ink); color: var(--ink); font-weight: 500; }
+
+/* ------------------------------------------------------------------ states: nothing to show */
+
+.state {
+  margin-right: var(--margin);
+  padding: 28px 0 48px;
+}
+.state h1 {
+  position: relative;
+  font: 400 min(2rem, 9.5vw)/1.2 var(--serif);
+  letter-spacing: -0.015em;
+  max-width: 16em;
+}
+.state p { margin-top: 16px; color: var(--ink-2); max-width: 32em; }
+.state p:first-of-type { margin-top: 20px; }
+.state .waiting { position: relative; display: inline-block; width: 0.3em; }
+.state .waiting svg { position: absolute; left: 0.04em; top: -0.02em; width: 0.42em; height: 0.46em; overflow: visible; fill: none; stroke: var(--pencil); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 720px) {
+  .state { padding-top: 48px; }
+  .state h1 { font-size: 2.5rem; }
+}
+
+/* ------------------------------------------------------------------ saved */
+
+.saved-head { margin-right: var(--margin); padding: 28px 0 8px; }
+.saved-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
+.saved-head p { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
+.saved-list { padding-bottom: 48px; }
+.saved-item {
+  --lh: 1.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--margin);
+  padding: 24px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.saved-item > * { grid-column: 1; }
+.saved-item .margin { grid-column: 2; grid-row: 1; height: 0; display: grid; justify-items: end; align-content: start; }
+.saved-item .delta { font-size: 1.25rem; }
+.saved-item--trim { --lh: 1.5rem; }
+.saved-item .trim-title { color: var(--ink); font-weight: 400; }
+.saved-meta { margin-top: 8px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+.saved-meta a { color: var(--ink); }
+.saved-meta > span:not(:last-child)::after { content: "\00B7"; margin-left: 0.45em; margin-right: 0.2em; }
+.saved-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--margin);
+  padding: 16px 0 48px;
+}
+.saved-empty > * { grid-column: 1; }
+.saved-empty .margin { grid-column: 2; grid-row: 1; height: 0; display: grid; justify-items: end; }
+.saved-empty .stet-mark { display: grid; margin-top: -4px; }
+.saved-empty p { color: var(--ink-2); max-width: 30em; }
+.saved-empty .lead { font-size: 1.3125rem; line-height: 1.75rem; color: var(--ink); }
+.saved-empty .lead ~ p:not(.lead) { margin-top: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .marks .draw, .save.just-saved .stet-mark path, .save.just-saved .stet-word,
+  .more[open] > .more-body, .more.closing > .more-body { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  a, .save-word { transition: none; }
+}
