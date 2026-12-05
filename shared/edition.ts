@@ -11,10 +11,15 @@ export type DeltaKind = 'changed' | 'added' | 'removed' | 'stands';
  * - text: unchanged words
  * - del:  the old state, struck by the editor
  * - ins:  the new state, inserted by the editor
- * - keep: words that stand (kind "stands")
- * Reading the sentence without its `del` segments must give a natural sentence
- * that names its subject and states the new state. Inline code is written
- * between backticks in any segment.
+ * - keep: words that stand (kind "stands"); the app sets stet dots under them
+ *
+ * Segments are joined exactly as written, so each carries its own spaces.
+ * For "changed", "added" and "stands", reading the sentence without its `del`
+ * segment must give a natural sentence that names its subject first and states
+ * what is true now. For "removed", the struck phrase is the thing that is gone
+ * and the sentence is read with it. An `ins` segment starts at a natural
+ * boundary and carries its verb ("now supports ..."), so the mark never sits
+ * in the middle of a phrase. Inline code is written between backticks.
  */
 export interface DeltaSegment {
   t: 'text' | 'del' | 'ins' | 'keep';
@@ -74,7 +79,8 @@ export interface Trim {
 export interface Edition {
   schemaVersion: typeof SCHEMA_VERSION;
   number: number;
-  date: string; // YYYY-MM-DD, the reader's local date of publication
+  date: string; // YYYY-MM-DD, the date of publication in `timezone`
+  timezone?: string; // IANA name, e.g. "Asia/Tashkent"; every time on screen is shown in it (UTC if absent)
   generatedAt: string; // ISO 8601
   window: { from: string; to: string };
   counts: {
@@ -98,7 +104,25 @@ function isStr(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0;
 }
 function isHttpUrl(v: unknown): boolean {
-  return typeof v === 'string' && /^https?:\/\/\S+$/.test(v);
+  if (typeof v !== 'string' || /\s/.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+function isObj(v: unknown): v is Record<string, any> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+function isTimeZone(v: unknown): boolean {
+  if (typeof v !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: v });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Returns a list of problems. An empty list means the edition is valid. */
@@ -115,6 +139,7 @@ export function validateEdition(e: any): string[] {
   for (const k of ['sourcesRead', 'itemsSeen', 'routine', 'kept', 'cut']) {
     if (!Number.isInteger(c[k]) || c[k] < 0) bad(`counts.${k}`, 'must be a non-negative integer');
   }
+  if (e.timezone !== undefined && !isTimeZone(e.timezone)) bad('timezone', 'must be an IANA time zone');
   if (!Array.isArray(e.stories)) bad('stories', 'must be an array');
   if (!Array.isArray(e.trims)) bad('trims', 'must be an array');
   if (!Array.isArray(e.noise)) bad('noise', 'must be an array');
@@ -133,12 +158,14 @@ export function validateEdition(e: any): string[] {
   };
   e.stories.forEach((s: any, i: number) => {
     const p = `stories[${i}]`;
+    if (!isObj(s)) return bad(p, 'not an object');
     if (!isStr(s.id)) bad(`${p}.id`, 'missing');
     else if (ids.has(s.id)) bad(`${p}.id`, 'duplicate');
     else ids.add(s.id);
     for (const k of ['topic', 'headline', 'why', 'whatChanged']) if (!isStr(s[k])) bad(`${p}.${k}`, 'missing');
     if (isStr(s.topic)) topics.add(s.topic);
-    if (!Array.isArray(s.details)) bad(`${p}.details`, 'must be an array');
+    if (!Array.isArray(s.details) || !s.details.every(isStr)) bad(`${p}.details`, 'must be an array of strings');
+    if (s.quote !== undefined && (!isObj(s.quote) || !isStr(s.quote.text) || !isStr(s.quote.source))) bad(`${p}.quote`, 'needs text and source');
     if (!EVIDENCE.includes(s.evidence)) bad(`${p}.evidence`, 'unknown value');
     if (typeof s.readMinutes !== 'number' || s.readMinutes <= 0) bad(`${p}.readMinutes`, 'must be positive');
     checkSource(s.primary, `${p}.primary`);
@@ -158,12 +185,19 @@ export function validateEdition(e: any): string[] {
     if (d.kind === 'added' && (!has('ins') || has('del'))) bad(`${p}.delta`, 'added needs ins and no del');
     if (d.kind === 'removed' && (!has('del') || has('ins'))) bad(`${p}.delta`, 'removed needs del and no ins');
     if (d.kind === 'stands' && (!has('keep') || has('del') || has('ins'))) bad(`${p}.delta`, 'stands needs keep only');
+    for (let j = 1; j < d.segments.length; j++) {
+      const a = d.segments[j - 1]?.s, b = d.segments[j]?.s;
+      if (isStr(a) && isStr(b) && /[\p{L}\p{N}`]$/u.test(a) && /^[\p{L}\p{N}`]/u.test(b)) {
+        bad(`${p}.delta.segments[${j}]`, 'no space between this segment and the one before');
+      }
+    }
     if (types.filter((t: string) => t === 'del').length > 1) bad(`${p}.delta`, 'one struck phrase per story');
     if (types.filter((t: string) => t === 'ins').length > 1) bad(`${p}.delta`, 'one inserted phrase per story');
   });
   if (topics.size > 5) bad('stories', 'more than five topics');
   e.trims.forEach((t: any, i: number) => {
     const p = `trims[${i}]`;
+    if (!isObj(t)) return bad(p, 'not an object');
     if (!isStr(t.id)) bad(`${p}.id`, 'missing');
     else if (ids.has(t.id)) bad(`${p}.id`, 'duplicate');
     else ids.add(t.id);
@@ -180,7 +214,7 @@ export function validateEdition(e: any): string[] {
 /** The delta sentence as plain text, without the struck words. */
 export function deltaText(d: Delta): string {
   return d.segments
-    .filter((g) => g.t !== 'del')
+    .filter((g) => d.kind === 'removed' || g.t !== 'del')
     .map((g) => g.s)
     .join('')
     .replace(/\s+/g, ' ')

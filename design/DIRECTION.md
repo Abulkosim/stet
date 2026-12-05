@@ -60,9 +60,19 @@ It is the literal reading of the name, and proof or newspaper looks are a common
 1. The delta sentence names its subject first. A reader who sees only that sentence must know which product or organisation changed and what is true now. "Gemini API keeps earlier turns cached when instructions change mid-session", not "Changing instructions or tools mid-session".
 2. One gesture per change. The struck phrase gets the strike and its closing loop. The inserted phrase gets one caret at the point of insertion and otherwise reads as clean type. No duplicate signs in the margin.
 3. The margin belongs to the reader's mark. Saved state lives in the control: a circled "stet" in the margin beside the headline. No dots under the headline. The dots stay under the wordmark only.
-4. The opener stays an edit (the items seen are struck, the stories kept are inserted). It is the only place the marks describe the editing and not the news, and the only authored motion.
+4. The opener stays an edit (the items seen are struck, the stories kept are inserted). It is the only place the marks describe the editing and not the news, and the only motion that plays on load. Motion that answers the reader's own action is allowed and stays short: the stet circle drawing when they save, a story opening and closing.
 5. The end sign and its caption are centred on the screen, not on the text column. The space above the end sign is one deliberate pause, not a gap.
 6. In what was cut, the reason is as easy to read as the title.
+
+7. The struck phrase and the inserted phrase never touch. The closing loop and the caret have their own space between the two, at every width and across a line break.
+8. An insertion is marked as a whole phrase that starts with its verb ("now supports ..."). A caret never sits in the middle of a phrase with nothing struck beside it.
+9. Words that stand (kind "stands") carry the stet dots. This is the only use of the dots besides the wordmark.
+10. Inserted words are set one weight heavier than the sentence, as in the approved comp.
+11. The edition ends at the end sign. What was cut is closed by default under one line that says how many items were cut and opens the list. Cut titles are short and readable; the reason sits directly below.
+12. Saving reads "Save" everywhere, on stories and on cut items. The deletion sign beside a cut item is a mark, not a button.
+13. On a wide screen the page is not a phone column with empty sides. The story's apparatus (source, topic, evidence, save) sits in the margin as the editor's notes, and the end sign is centred over the column.
+14. Every time on screen is in one zone, the edition's.
+15. A saved story keeps its whole text, so it reads later and offline.
 
 FORM: grounded candidate 1 of 7 (the owner's pick card). seed:b711ea1fc9d3efa5
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
