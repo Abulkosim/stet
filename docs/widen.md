@@ -15,14 +15,14 @@ Files in `data/` and who writes them:
 | File | Written by | Read by |
 |---|---|---|
 | `editions/manifest.json`, `editions/archive/` | pipeline | app |
-| `settings.json` | app | pipeline |
+| `reader/settings.json` | app | pipeline |
 | `catalog.json` | pipeline | app |
 | `status.json` | pipeline | app |
-| `inbox/links.jsonl` (append only) | app | pipeline |
+| `reader/links.jsonl` (append only) | app | pipeline |
 | `inbox/state.json` | pipeline | app |
-| `saved.json` | app | app |
+| `reader/saved.json` | app | app |
 
-Every write is atomic (write a temp file, fsync, rename), and every reader treats a missing or damaged file as "not there yet" and says so.
+The app writes only inside `data/reader/`; the pipeline never writes there. Every write is atomic (write a temp file, fsync, rename), and every reader treats a missing or damaged file as "not there yet" and says so.
 
 ## Track P: pipeline (owns `pipeline/`, `config/`, `data/`, `deploy/`)
 
