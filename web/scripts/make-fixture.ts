@@ -12,6 +12,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { validateEdition, type Delta, type DeltaSegment, type Edition } from '../../shared/edition.ts';
+import { validateSettings, validateInboxLink } from '../../shared/settings.ts';
+import { validateCatalog, validateRunStatus, validateInboxState } from '../src/lib/settings/files.ts';
+import { rest, catalog, status, failedStatus, links, inboxState, settings } from './rest-fixture.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = JSON.parse(readFileSync(resolve(here, '../../design/edition/2026-12-05.json'), 'utf8'));
@@ -111,6 +114,7 @@ const edition: Edition = {
     why: t.why,
   })),
   noise: src.noise,
+  rest,
 };
 
 // The kinds the edition does not use, on the stories whose facts they state. A struck
@@ -135,9 +139,32 @@ if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
+// the files the pipeline and the app write beside the edition (data/catalog.json and so on)
+const config = (f: string) => JSON.parse(readFileSync(resolve(here, '../../config', f), 'utf8'));
+const files: Record<string, { body: unknown; problems: string[] }> = {
+  'catalog.json': { body: catalog(config('sources.json')), problems: [] },
+  'status.json': { body: status, problems: [] },
+  'status-failed.json': { body: failedStatus, problems: [] },
+  'inbox-state.json': { body: inboxState, problems: [] },
+  'settings.json': { body: settings(config('topics.json').topics), problems: [] },
+};
+files['catalog.json'].problems = validateCatalog(files['catalog.json'].body);
+files['status.json'].problems = validateRunStatus(files['status.json'].body);
+files['status-failed.json'].problems = validateRunStatus(files['status-failed.json'].body);
+files['inbox-state.json'].problems = validateInboxState(files['inbox-state.json'].body);
+files['settings.json'].problems = validateSettings(files['settings.json'].body);
+for (const [f, { problems: p }] of Object.entries(files)) problems.push(...p.map((x) => `${f}: ${x}`));
+for (const l of links) problems.push(...validateInboxLink(l).map((x) => `links.jsonl: ${x}`));
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+for (const [f, { body }] of Object.entries(files)) writeFileSync(resolve(here, '../tests/fixtures', f), JSON.stringify(body, null, 2) + '\n');
+writeFileSync(resolve(here, '../tests/fixtures/links.jsonl'), links.map((l) => JSON.stringify(l)).join('\n') + '\n');
+console.log(`wrote ${Object.keys(files).join(', ')} and links.jsonl: valid`);
 const out = resolve(here, '../tests/fixtures/edition.json');
 writeFileSync(out, JSON.stringify(edition, null, 2) + '\n');
-console.log(`wrote ${out}: ${edition.stories.length} stories, ${edition.trims.length} trims, valid`);
+console.log(`wrote ${out}: ${edition.stories.length} stories, ${edition.trims.length} trims, ${rest.map((r) => `${r.items.length} ${r.kind}`).join(', ')}, valid`);
 const kindsOut = resolve(here, '../tests/fixtures/kinds.json');
 writeFileSync(kindsOut, JSON.stringify({ stories: kinds }, null, 2) + '\n');
 console.log(`wrote ${kindsOut}: ${Object.values(kinds).map((d) => d.kind).join(', ')}`);

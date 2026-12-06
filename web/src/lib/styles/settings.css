@@ -1,0 +1,260 @@
+/* Settings: one section under another, each a heading over a rule, then what is set now
+   in plain words, then the controls (the library's, src/lib/components/ui). A receipt or
+   an error is said in the line kept under the field it is about. On a wide screen the
+   page's contents sit in the notes column, marking the section in view. */
+
+.settings { padding-bottom: 96px; }
+.settings-head { padding: 24px 0 0; }
+.settings-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
+.settings-sub { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); max-width: 34em; }
+/* the read-only state, said first when this device has no key */
+.settings-sub--lead { font: 400 1rem/1.5 var(--sans); color: var(--ink); }
+.notice--quiet { color: var(--ink-2); }
+.set-key { margin-top: 4px; }
+.set-conflict ul { margin-top: 6px; }
+.set-conflict li { margin-top: 2px; }
+.set-conflict p + p { margin-top: 6px; }
+
+/* the contents: a list on a wide screen; on a narrow one, one control */
+.settings-toc { display: none; }
+.settings-toc li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 400 0.875rem/1.2 var(--sans); color: var(--ink-2); text-decoration: none; }
+.settings-toc li > a:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline 1px currentColor; text-underline-offset: 0.25em; }
+/* the section in view: in ink and weight, with the navigation's short underline under its name (H) */
+.settings-toc li > a[aria-current] { color: var(--ink); font-weight: 500; }
+.toc-name { position: relative; padding-block: 6px; }
+.settings-toc li > a[aria-current] .toc-name::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: currentColor; }
+@media (forced-colors: active) { .settings-toc li > a[aria-current] .toc-name { border-bottom: 2px solid CanvasText; } .settings-toc li > a[aria-current] .toc-name::after { display: none; } }
+.settings-jump { margin-top: 4px; }
+/* "Jump to" leads into the first section: the section's usual space above it, less the fold's own height (app-6, E) */
+.settings-head:has(> .settings-jump) + .set-section { margin-top: 12px; }
+/* "Jump to": navigation, so words and a chevron, not a field (H) */
+.settings-jump .jump-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: none; font: 400 0.875rem/1 var(--sans); color: var(--ink-2); cursor: pointer; }
+.settings-jump .jump-trigger > svg { width: 12px; height: 12px; transition: transform 120ms ease-out; }
+.settings-jump .jump-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.settings-jump .jump-trigger:hover, .settings-jump .jump-trigger[aria-expanded="true"] { color: var(--ink); }
+.settings-jump .jump-trigger:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.jump-list { display: flex; flex-wrap: wrap; column-gap: 20px; margin: 0 0 4px; padding: 0; list-style: none; }
+.jump-list[hidden] { display: none; }
+.jump-list > li > a { display: inline-flex; align-items: center; min-height: 44px; font: 400 0.875rem/1.2 var(--sans); color: var(--ink); text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em; }
+@media (prefers-reduced-motion: reduce) { .settings-jump .jump-trigger > svg { transition: none; } }
+/* without JavaScript the control cannot open: the list instead */
+:root:not([data-js]) .settings-toc { display: block; }
+:root:not([data-js]) .settings-toc > ul { display: flex; flex-wrap: wrap; column-gap: 20px; }
+:root:not([data-js]) .settings-jump { display: none; }
+:root:not([data-js]) .settings-head:has(> .settings-jump) + .set-section { margin-top: 40px; }
+
+.set-section { margin-top: 40px; scroll-margin-top: 16px; }
+.set-section h2 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+  font: 400 calc(0.75rem + 9px)/1.75rem var(--serif);
+  letter-spacing: -0.005em;
+}
+.set-section h2:focus { outline: none; }
+.set-section h2:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+.set-section h2 { scroll-margin-top: 16px; }
+.set-section h3 { margin-top: 28px; font: 500 0.875rem/1.4 var(--sans); color: var(--ink); }
+/* what is set now, in plain words, before the controls */
+.set-now { margin-top: 14px; font: 400 1.0625rem/1.53 var(--serif); color: var(--ink); max-width: 34em; }
+.set-section > p, .set-fact, .set-intro, .send-way > p, .send-way-body > p { margin-top: 10px; font: 400 1rem/1.5 var(--sans); color: var(--ink-2); max-width: 34em; }
+
+.field { margin-top: 12px; }
+.field > label, .field > .field-label { margin-bottom: 6px; }
+.field-label { display: block; font: 500 0.8125rem/1.4 var(--sans); color: var(--ink); }
+/* a time and a number need little room; an address or a list of words takes the column */
+/* a number needs little room: the value and its chevron, close (H) */
+.field--narrow [data-slot="select-trigger"] { width: auto; min-width: 4.5em; justify-content: flex-start; gap: 16px; }
+.field--kind [data-slot="select-trigger"] { width: auto; min-width: 9em; max-width: 100%; justify-content: space-between; gap: 16px; }
+#timezone { width: min(100%, 22em); }
+.field-opt { font-weight: 400; color: var(--ink-3); }
+.field-help { margin-top: 6px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); max-width: 34em; }
+/* Undo, inside the line it belongs to: a 44px target that takes the line's room only */
+.said-undo { min-height: 0; padding-block: calc((44px - 1.45em) / 2); margin-block: calc((44px - 1.45em) / -2); font-size: inherit; line-height: inherit; vertical-align: top; color: var(--ink); }
+.zone-trigger { display: flex; align-items: center; text-align: left; cursor: pointer; }
+/* the zone list, in the page under its field: a bordered panel with its own scroll (N2) */
+.zone-panel { width: min(100%, 22em); margin-top: 4px; border: 1px solid var(--ink-3); border-radius: 2px; background: var(--ground); }
+.zone-panel[hidden] { display: none; }
+.zone-panel [data-slot="command-list"] { max-height: min(50vh, 18rem); overflow-y: auto; overscroll-behavior: contain; }
+@media (forced-colors: active) { .zone-panel { border-color: CanvasText; } }
+
+/* read-only: the values as labelled text, nothing that looks like it can be used (H) */
+.set-values { margin-top: 12px; }
+.set-values > div { display: flex; flex-wrap: wrap; column-gap: 12px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.set-values dt { flex: 0 0 11em; font: 500 0.8125rem/1.5rem var(--sans); color: var(--ink); }
+.set-values dd { flex: 1 1 12em; min-width: 0; margin: 0; font: 400 1rem/1.5rem var(--sans); color: var(--ink); overflow-wrap: normal; }
+.ro-off { color: var(--ink-3); }
+.settings--ro .source-h, .settings--ro .topic-words, .settings--ro .topic .topic-said { margin-left: 0; }
+
+/* topics: on or off and the name, the words under it, and Edit */
+.topics { margin-top: 12px; }
+.topic { padding: 12px 0 4px; border-top: 1px solid var(--rule); }
+.topic-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+/* a column narrow for its text (200% text on a phone): Edit goes under the name, so neither
+   is broken mid-word; at 100% this never applies (impeccable app-7 f) */
+.topic { container-type: inline-size; }
+@container (max-width: 14em) {
+  .topic-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 0; }
+  .topic-row > .topic-open { grid-column: 2; justify-self: start; margin: 0; padding: 0; text-align: left; }
+}
+/* words stay whole; only a word wider than the line breaks; Edit never shrinks (impeccable app-7 f) */
+.topic-name { font: 400 1rem/1.4 var(--sans); color: var(--ink); cursor: pointer; overflow-wrap: break-word; min-width: 0; }
+.topic--off .topic-name { color: var(--ink-2); }
+.topic-words { margin: 0 0 0 30px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+/* the overview: one line of a topic's words, so five topics fit a phone's screen; the whole list is in Edit (app-6, E) */
+.settings:not(.settings--ro) .topic-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topic .topic-said { margin-left: 30px; }
+/* where a message may run to two lines, two lines are kept, so nothing moves (review 4, F14) */
+#url-said { min-height: 2.9em; }
+/* Edit: a text control at the right end of the name row (H) */
+.topic-open {
+  appearance: none; border: 0; background: none; margin: 0 0 0 auto; padding: 0 2px;
+  min-height: 44px; min-width: 44px; flex-shrink: 0; white-space: nowrap;
+  font: 400 0.875rem/1 var(--sans); color: var(--ink-2);
+  text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.topic-open:hover { color: var(--ink); text-decoration-color: currentColor; }
+.topic-open[data-state="open"] { color: var(--ink); }
+.topic-fields { margin-left: 30px; }
+.topic-fields { padding-bottom: 8px; }
+.topic-fields > .field:first-child { margin-top: 4px; }
+
+/* sources: what needs a look first, one line each, failing apart from quiet */
+.set-look { margin-top: 20px; }
+.set-look > h3 { margin-top: 0; }
+.set-look li { display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px 0; border-top: 1px solid var(--rule); font: 400 0.875rem/1.45 var(--sans); color: var(--ink); }
+.set-look li > a {
+  justify-self: start;
+  /* a long unbroken name wraps anywhere rather than push the page sideways (N7) */
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-block: calc((44px - 1.45em) / 2);
+  margin-block: calc((44px - 1.45em) / -2);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+.set-look li > a:is(:hover, :focus-visible) { text-decoration: underline 1px currentColor; text-underline-offset: 0.25em; }
+.set-look-d { color: var(--ink); overflow-wrap: anywhere; }
+.set-look-last { display: block; font-size: 0.8125rem; color: var(--ink-3); }
+.set-look--quiet .set-look-d { color: var(--ink-2); }
+.set-add { margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.set-add > h3 { margin-top: 0; }
+.set-add .field { margin-top: 10px; }
+/* a hint and its field's message in one place (F14): the message takes the hint's room, two lines kept */
+.field-slot { display: grid; min-height: calc(2.9em + 6px); font-size: 0.875rem; }
+.field-slot > * { grid-area: 1 / 1; margin-top: 6px; min-height: 0; }
+.field-slot > .field-slot-gone { visibility: hidden; }
+.set-add > button { margin-top: 4px; }
+.set-group-h { display: flex; align-items: baseline; }
+.set-n { margin-left: 0.4em; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.settings .sources { margin-top: 6px; }
+.set-group-h:focus { outline: none; }
+.set-group-h:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+/* the sources read well on the last run, behind one disclosure per kind */
+.sources-rest > .sources-rest-body[data-state="closed"] { display: none; }
+:root:not([data-js]) .sources-rest > .sources-rest-body, :root:not([data-js]) .send-way > .send-way-body { display: block; }
+:root:not([data-js]) .send-way-open { display: none; }
+:root:not([data-js]) .sources-open { display: none; }
+.settings .sources + .sources-rest { margin-top: 2px; }
+.settings .source { padding: 4px 0 8px; border-top: 1px solid var(--rule); }
+.source-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.source-name { flex: 1; min-width: 0; font: 400 1rem/1.4 var(--sans); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+.source--off .source-name { color: var(--ink-2); }
+.source-h { min-height: 1.45em; margin: 0 0 0 30px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
+/* what needs a look is said in the text's own ink, not a colour */
+.source--failed > .source-h, .source--flagged > .source-h, .source-err { color: var(--ink); }
+.source-remove {
+  appearance: none; border: 0; background: none; margin: 0; padding: 0 2px;
+  min-height: 44px; min-width: 44px;
+  font: 400 0.875rem/1 var(--sans); color: var(--ink-2);
+  text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.source-remove:hover { color: var(--ink); text-decoration-color: currentColor; }
+.source-remove:focus-visible, .device-all:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+/* sending links: each way of sending from another app behind its own fold */
+.send-ways { display: flex; flex-direction: column; margin-top: 4px; }
+.send-way > .send-way-body { padding: 0 0 12px 20px; }
+.send-way > .send-way-body[data-state="closed"] { display: none; }
+:root:not([data-js]) .send-way > .send-way-body { display: block; }
+.send-way-body > .steps { margin-top: 0; }
+.sent-ask { display: flex; gap: 16px; margin-top: 2px; }
+.send-address { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; margin-top: 10px; }
+.send-address > code { font-family: var(--mono); font-size: 0.84em; color: var(--ink); overflow-wrap: anywhere; }
+.steps { margin-top: 8px; padding-left: 1.4em; list-style: decimal; }
+/* (the browser sets list numbers in tabular figures, which in this face spaces the full stop) */
+.steps > li::marker { font-variant-numeric: normal; }
+.steps > li { margin-top: 8px; font: 400 1rem/1.5 var(--sans); color: var(--ink-2); max-width: 34em; }
+.sent { margin-top: 8px; }
+.sent-row { padding: 10px 0; border-top: 1px solid var(--rule); }
+.sent-url {
+  display: inline-block;
+  padding-block: calc((44px - 1.5em) / 2);
+  margin-block: calc((44px - 1.5em) / -2);
+  font: 400 0.9375rem/1.5 var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  /* one line, so each row's state sits in the same place, under it (app-6, E) */
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+.sent-state { color: var(--ink-2); }
+.sent-state[data-status="failed"] { color: var(--ink); }
+.sent-h, .sent-note { margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+.sent-note { color: var(--ink-2); }
+.sent-place { margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); }
+/* a 44px target that takes one line of room, as on The rest */
+.sent-place > a {
+  display: inline-block;
+  padding-block: calc((44px - 1.45em) / 2);
+  margin-block: calc((44px - 1.45em) / -2);
+  color: var(--ink-2);
+}
+.sent-place > a:hover { color: var(--ink); }
+.limits > li { margin-top: 12px; font: 400 1rem/1.5 var(--sans); color: var(--ink-2); max-width: 34em; }
+.limits > li:first-child { margin-top: 16px; }
+
+/* this device */
+.devices { margin-top: 6px; }
+.devices-more { margin-top: 4px; }
+.devices-more > .devices { margin-top: 0; }
+.device { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 16px; padding: 4px 0; border-top: 1px solid var(--rule); font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); }
+.device-actions { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 8px; }
+.device-all {
+  appearance: none; border: 0; background: none; margin: 0; padding: 0 2px;
+  min-height: 44px; min-width: 44px;
+  font: 400 0.875rem/1 var(--sans); color: var(--ink-2);
+  text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.device-all:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+@container col (max-width: 12em) {
+  .settings-head h1, .settings-sub, .set-section > p, .set-fact, .set-intro, .steps > li, .limits > li { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+}
+
+@media (min-width: 720px) {
+  /* the needs-a-look list: the name on the left, what is wrong on the right, aligned */
+  .set-look li { grid-template-columns: minmax(0, 14em) minmax(0, 1fr); column-gap: 20px; align-items: baseline; }
+}
+
+@media (min-width: 1000px) {
+  .settings { display: grid; grid-template-columns: minmax(0, var(--col)) var(--gap) var(--notes); align-items: start; }
+  .settings > *, .settings-head > * { grid-column: 1; }
+  .settings-head { display: contents; }
+  .settings-head > h1 { padding-top: 24px; }
+  .settings-jump { display: none; }
+  .settings-head:has(> .settings-jump) + .set-section { margin-top: 40px; }
+  /* the contents, kept in view in the notes column */
+  .settings-toc, :root:not([data-js]) .settings-toc { display: block; grid-column: 3; grid-row: 1 / span 40; position: sticky; top: 16px; padding-top: 28px; }
+  :root:not([data-js]) .settings-toc > ul { display: block; }
+}
+.zone-wait { padding: 12px 20px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); }
+/* the line kept under Send already gives room: the list of links follows close (H) */
+.settings .send + h3 { margin-top: 4px; }

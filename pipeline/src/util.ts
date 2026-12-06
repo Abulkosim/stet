@@ -97,6 +97,12 @@ export function stripHtml(html: string): string {
     .trim()
 }
 
+/** A numeric character reference decoded only when it names a character; else left as written. */
+function codePoint(n: number, raw: string): string {
+  if (!Number.isInteger(n) || n <= 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return raw
+  return String.fromCodePoint(n)
+}
+
 export function decodeEntities(s: string): string {
   return s
     .replace(/&lt;/g, '<')
@@ -104,8 +110,8 @@ export function decodeEntities(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d{1,8});/g, (m, n) => codePoint(Number(n), m))
+    .replace(/&#x([0-9a-f]{1,8});/gi, (m, n) => codePoint(parseInt(n, 16), m))
     .replace(/&amp;/g, '&')
 }
 
@@ -163,6 +169,13 @@ export function canonicalUrl(raw: string, base?: string, keepFragment = false): 
   }
   u.protocol = 'https:'
   u.hostname = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^blog\.github\.com$/, 'github.blog')
+  // a post on X has one form, whatever the host, handle, case or trailing /photo/1 of the link
+  const post = /^(?:x\.com|twitter\.com|mobile\.twitter\.com|mobile\.x\.com)$/.test(u.hostname) ? u.pathname.match(/^\/(?:[A-Za-z0-9_]{1,15}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/) : null
+  if (post) return `https://x.com/i/status/${post[1]}`
+  // a YouTube video has one form too: watch, youtu.be, shorts, live, embed
+  const yh = u.hostname.replace(/^(m|music)\./, '')
+  const vid = yh === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : yh === 'youtube.com' || yh === 'youtube-nocookie.com' ? (u.pathname === '/watch' ? u.searchParams.get('v') : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]+)/)?.[1]) : null
+  if (vid && /^[\w-]{6,20}$/.test(vid)) return `https://youtube.com/watch?v=${vid}`
   if (!keepFragment || u.hash === '#') u.hash = ''
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
   u.searchParams.sort()

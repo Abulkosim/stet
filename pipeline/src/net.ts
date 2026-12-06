@@ -117,6 +117,8 @@ export interface GetOptions {
   timeoutMs?: number
   maxBytes?: number
   maxRedirects?: number
+  /** A redirect hop not to follow: the answer stops there, with that hop as finalUrl and no body (a page that redirects to a post or a video is read by that reader, never fetched as a page). */
+  stopAt?: (u: URL) => boolean
 }
 
 export interface GetResult {
@@ -181,6 +183,14 @@ function once(u: URL, headers: Record<string, string>, deadline: number, budget:
         req.destroy()
         return done({ status, headers: h, body: null, location: h.location })
       }
+      // a status that carries no body (304, 204, 1xx) is never decoded, whatever its headers say:
+      // a gzip label on an empty 304 would otherwise fail as a truncated stream
+      if (status === 304 || status === 204 || (status >= 100 && status < 200)) {
+        res.on('error', fail)
+        res.on('end', () => done({ status, headers: h, body: Buffer.alloc(0), location: null }))
+        res.resume()
+        return
+      }
       const enc = (h['content-encoding'] ?? '').toLowerCase().trim()
       let stream: NodeJS.ReadableStream = res
       if (enc === 'gzip' || enc === 'x-gzip') stream = res.pipe(zlib.createGunzip())
@@ -238,5 +248,6 @@ export async function safeGet(url: string, o: GetOptions = {}): Promise<GetResul
       throw new NetError('bad-redirect')
     }
     u = checkUrl(next.toString())
+    if (o.stopAt?.(u)) return { status: r.status, headers: r.headers, finalUrl: u.toString(), body: Buffer.alloc(0), redirects: hop + 1 }
   }
 }

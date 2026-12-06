@@ -5,11 +5,12 @@
 	// deletion sign on it; a reason shared by more than eight shows five, then "Show N
 	// more"); then the routine releases as counts that add up.
 	import type { Edition } from '$shared/edition.ts';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { plural, accountLines, groupTrims, SHOW_ALL_UP_TO, SHOW_FIRST } from '$lib/edition/format.ts';
 	import Trim from './Trim.svelte';
 	import DeleMark from './DeleMark.svelte';
 	import Name from './Name.svelte';
+	import { Button } from '$lib/components/ui/button/index.js';
 
 	let { edition }: { edition: Edition } = $props();
 	const c = $derived(edition.counts);
@@ -31,11 +32,42 @@
 		const group = (e.currentTarget as HTMLElement).closest('.trim-group');
 		whole[key] = true;
 		await tick();
-		// the button is gone: the reader goes on from the first row it showed
-		group?.querySelectorAll<HTMLElement>('.trim-link')[SHOW_FIRST]?.focus();
+		// the button is gone: the reader goes on from the first row it showed. Nothing above
+		// moves: the row's 44px target may overhang the screen's edge, so focus never scrolls,
+		// and the page scrolls only when the row is wholly off screen (app-6, C)
+		const row = group?.querySelectorAll<HTMLElement>('.trim-link')[SHOW_FIRST];
+		if (!row) return;
+		row.focus({ preventScroll: true });
+		const r = row.getBoundingClientRect();
+		if (r.bottom <= 0 || r.top >= innerHeight) row.scrollIntoView({ block: 'nearest' });
 	}
 
 	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	// A link to one cut item (#trim-<id>, from a sent link's place in Settings): the list is
+	// opened, and the item's group shown whole if it is behind "Show more", then the item is
+	// brought into view, marked for a moment, and given focus.
+	async function seek() {
+		const m = /^#trim-(.+)$/.exec(location.hash);
+		if (!m) return;
+		const id = decodeURIComponent(m[1]);
+		const b = blocks.find((x) => x.trims.some((tr) => tr.id === id));
+		if (!b) return;
+		details.open = true;
+		whole[b.key] = true;
+		await tick();
+		const el = document.getElementById(`trim-${id}`);
+		if (!el) return;
+		el.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+		el.classList.add('found');
+		el.querySelector<HTMLElement>('.trim-link')?.focus({ preventScroll: true });
+		setTimeout(() => el.classList.remove('found'), 2400);
+	}
+	onMount(() => {
+		void seek();
+		addEventListener('hashchange', seek);
+		return () => removeEventListener('hashchange', seek);
+	});
 	let details: HTMLDetailsElement;
 	function summaryClick(e: MouseEvent) {
 		if (!details.open || reduced()) return;
@@ -63,12 +95,12 @@
 						<li class="trim-group">
 							<h3 class="group-why"><DeleMark /><span>{b.why}</span> <span class="group-n">{b.trims.length}</span></h3>
 							<ol>
-								{#each all ? b.trims : b.trims.slice(0, SHOW_FIRST) as trim (trim.id)}<li><Trim {trim} edition={ed} reason={false} mark={false} /></li>{/each}
+								{#each all ? b.trims : b.trims.slice(0, SHOW_FIRST) as trim (trim.id)}<li id="trim-{trim.id}"><Trim {trim} edition={ed} reason={false} mark={false} /></li>{/each}
 							</ol>
-							{#if !all}<button class="show-more" type="button" onclick={(e) => showAll(e, b.key)}>Show {b.trims.length - SHOW_FIRST}&nbsp;more</button>{/if}
+							{#if !all}<Button variant="bare" class="show-more" onclick={(e) => showAll(e, b.key)}>Show {b.trims.length - SHOW_FIRST}&nbsp;more</Button>{/if}
 						</li>
 					{:else}
-						<li><Trim trim={b.trims[0]} edition={ed} /></li>
+						<li id="trim-{b.trims[0].id}"><Trim trim={b.trims[0]} edition={ed} /></li>
 					{/if}
 				{/each}
 			</ol>

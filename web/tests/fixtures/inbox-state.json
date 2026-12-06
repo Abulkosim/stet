@@ -1,0 +1,35 @@
+{
+  "links": {
+    "https://x.com/thsottiaux/status/2122929634916679820": {
+      "status": "read",
+      "edition": "2026-12-05"
+    },
+    "https://www.anthropic.com/engineering/writing-tools-for-agents": {
+      "status": "read",
+      "edition": "2026-12-05",
+      "where": "story",
+      "storyId": "claude-code-hooks"
+    },
+    "https://code.claude.com/docs/en/changelog": {
+      "status": "read",
+      "edition": "2026-12-06",
+      "where": "story",
+      "storyId": "claude-code-2-1-337"
+    },
+    "https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/": {
+      "status": "read",
+      "edition": "2026-12-06",
+      "where": "cut",
+      "trimId": "trim-github-changelog-new-github-apps-and-oauth-apps-require-expi-1"
+    },
+    "https://www.youtube.com/watch?v=sof3vW4mHTs": {
+      "status": "read",
+      "edition": "2026-12-06",
+      "where": "rest"
+    },
+    "https://example-blog.dev/posts/a-very-long-path-that-goes-on/and-on/without-a-single-space-in-it-to-break-at-2026": {
+      "status": "failed",
+      "error": "http-403"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+/* A row of The rest (RestItem.svelte): the title in the full width of the column, then its
+   summary (and a release's range, as plain text), one quiet line with Save at its end, which
+   ends with a short link to the story it belongs to. Only the title leaves Stet; it is ink, underlined only under the
+   pointer or the keys, with one arrow. */
+
+.ri-title {
+  font: 400 calc(0.5rem + 8px)/1.5rem var(--serif);
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.ri-title > a {
+  display: inline-block;
+  max-width: 100%;
+  /* a 44px target that takes one line of room */
+  padding-block: 10px;
+  margin-block: -10px;
+  color: inherit;
+  text-decoration: none;
+}
+.ri-title > a:is(:hover, :focus-visible) { text-decoration: underline 1px currentColor; text-underline-offset: 0.22em; }
+.ri-title > a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.ri-title .ext { margin-left: 0.25em; }
+.ri-summary { margin-top: 4px; font: 400 1rem/1.5 var(--serif); color: var(--ink-2); overflow-wrap: break-word; }
+.ri-range { overflow-wrap: anywhere; margin-top: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); }
+/* the story it is part of: a short link on the quiet line, its spoken name the story's headline */
+.ri-in {
+  display: inline-block;
+  /* a 44px target on one line of room */
+  padding-block: calc((44px - 1.45em) / 2);
+  margin-block: calc((44px - 1.45em) / -2);
+  color: var(--ink-2);
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.25em;
+  white-space: nowrap;
+}
+.ri-in:hover { color: var(--ink); text-decoration-color: currentColor; }
+.ri-in:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+
+/* the quiet line, and Save at its end */
+.ri-foot { display: flex; align-items: center; gap: 16px; margin-top: 2px; }
+.ri-meta { flex: 1; min-width: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
+/* the dot ends the line it follows, never starts the next */
+.ri-meta > span:not(:last-child)::after { content: "\00A0\00B7"; margin-right: 0.2em; }
+.ri-note { color: var(--ink-2); }
+.ri-foot > .save { flex: none; margin-top: 0; width: auto; min-width: 48px; }
+
+/* Large text: the line and Save one under the other */
+@container item (max-width: 15em) {
+  .ri-foot { flex-direction: column; align-items: flex-start; gap: 0; }
+  .ri-foot > .save { justify-items: start; }
+}
+
+/* a row reached by a link (a sent link's place, in Settings): marked while it is the target */
+.ri:has(> .ri-title:target) { background: color-mix(in srgb, var(--ink) 8%, transparent); outline: 8px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.ri-title { scroll-margin-top: 24px; }

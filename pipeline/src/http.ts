@@ -85,6 +85,7 @@ export async function fetchText(
     auth?: { credentials: Record<string, string>; credentialUrls: string[] }
     validators?: { etag?: string | null; lastModified?: string | null }
     cacheBody?: (body: string) => string | null // what of the body may be written to the cache (null: nothing)
+    stopAt?: (u: URL) => boolean // a redirect hop not followed (net.ts)
   } = {},
 ): Promise<Fetched> {
   let host = ''
@@ -113,7 +114,7 @@ export async function fetchText(
       attempts++
       try {
         httpStats.requests++
-        const res = await safeGet(url, { headers, credentials: opts.auth?.credentials, credentialUrls: opts.auth?.credentialUrls, timeoutMs: opts.timeoutMs ?? 30000, maxBytes: opts.maxBytes ?? ARTICLE_MAX_BYTES })
+        const res = await safeGet(url, { headers, credentials: opts.auth?.credentials, credentialUrls: opts.auth?.credentialUrls, timeoutMs: opts.timeoutMs ?? 30000, maxBytes: opts.maxBytes ?? ARTICLE_MAX_BYTES, stopAt: opts.stopAt })
         if (res.status === 304) httpStats.notModified++
         const hd = res.headers
         const info: HttpInfo = {

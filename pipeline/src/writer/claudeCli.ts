@@ -32,7 +32,7 @@ export interface ClaudeCliOptions {
   name?: string
 }
 
-export const CLI_ERRORS = ['spawn-failed', 'timeout', 'exit-nonzero', 'not-json', 'bad-envelope', 'cli-error', 'no-structured-output', 'schema-invalid'] as const
+export const CLI_ERRORS = ['spawn-failed', 'timeout', 'exit-nonzero', 'not-json', 'bad-envelope', 'cli-error', 'no-structured-output', 'schema-invalid', 'writer-auth'] as const
 export type CliError = (typeof CLI_ERRORS)[number]
 
 export class WriterError extends Error {
@@ -75,16 +75,37 @@ export interface RunOut {
   ms: number
 }
 
+// what the CLI says when it has no login: no call can succeed until someone logs in again.
+// A structured answer first (an HTTP 401 from the API, an authentication error type); else only a
+// complete, known top-level diagnostic of the CLI's own: the whole text (stdout, stderr or the
+// envelope's result) is that one line. A dependency's message ("MCP connection failed" followed by
+// "Not logged in to Linear", or "MCP server is not logged in") is never a logout.
+const LOGGED_OUT = [
+  /^not logged in(?: · please run \/login)?\.?$/i,
+  /^invalid api key(?: · please run \/login)?\.?$/i,
+  /^please run \/login\.?$/i,
+  /^oauth token (?:has )?(?:expired|been revoked)(?:[.:·][^\n]*)?$/i,
+  /^failed to authenticate(?:[.:·][^\n]*)?$/i,
+]
+const loggedOutText = (...parts: string[]) =>
+  parts.some((p) => {
+    const t = p.trim()
+    return t.length > 0 && t.length <= 500 && !/[\r\n]/.test(t) && LOGGED_OUT.some((re) => re.test(t))
+  })
+const structuredAuth = (j: Record<string, any>) => j.api_error_status === 401 || j.error?.type === 'authentication_error' || j.error === 'authentication_error'
+
 /** Decide what one CLI run produced. Pure, so every failure shape can be tested. */
-export function interpret(exitCode: number | null, stdout: string, schema: object): { ok: true; json: any } | { ok: false; code: CliError } {
+export function interpret(exitCode: number | null, stdout: string, schema: object, stderr = ''): { ok: true; json: any } | { ok: false; code: CliError } {
   let json: unknown
   try {
     json = JSON.parse(stdout)
   } catch {
+    if (exitCode !== 0 && loggedOutText(stdout, stderr)) return { ok: false, code: 'writer-auth' }
     return { ok: false, code: exitCode === 0 ? 'not-json' : 'exit-nonzero' }
   }
   if (typeof json !== 'object' || json === null || Array.isArray(json)) return { ok: false, code: 'bad-envelope' }
   const j = json as Record<string, any>
+  if (j.is_error === true && (structuredAuth(j) || loggedOutText(typeof j.result === 'string' ? j.result : '', stderr))) return { ok: false, code: 'writer-auth' }
   if (j.is_error === true || j.subtype !== 'success') return { ok: false, code: 'cli-error' }
   if (exitCode !== 0) return { ok: false, code: 'exit-nonzero' }
   const so = j.structured_output
@@ -129,7 +150,7 @@ function runOnce(bin: string, args: string[], prompt: string, timeoutSec: number
     child.on('close', (exit) => {
       try {
         if (timedOut) return finish({ ok: false, code: 'timeout' })
-        const r = interpret(exit, out, schema)
+        const r = interpret(exit, out, schema, err)
         // the CLI's own text can carry home paths and account details: only its size is shown
         if (!r.ok && process.env.STET_DEBUG) console.error(`writer ${r.code} (stderr ${err.length} bytes, not shown)`)
         finish(r.ok ? { ok: true, json: r.json } : { ok: false, code: r.code })
@@ -139,6 +160,13 @@ function runOnce(bin: string, args: string[], prompt: string, timeoutSec: number
     })
     child.stdin!.end(prompt)
   })
+}
+
+// once the CLI says it is logged out, no later call of this process spawns it again
+let loggedOut = false
+export const writerAuthFailed = () => loggedOut
+export const resetWriterAuth = () => {
+  loggedOut = false
 }
 
 export class ClaudeCliWriter implements Writer {
@@ -157,16 +185,24 @@ export class ClaudeCliWriter implements Writer {
     const env = (this.opts.env ?? cleanEnv)()
     let last: RunOut | null = null
     let totalMs = 0
+    if (loggedOut) {
+      this.calls.push({ label, ms: 0, ok: false, attempts: 0, error: 'writer-auth' })
+      throw new WriterError('writer-auth', label)
+    }
     for (let attempt = 1; attempt <= 2; attempt++) {
       last = await runOnce(this.opts.bin ?? 'claude', args, prompt, this.opts.timeoutSec, env, jsonSchema)
       totalMs += last.ms
+      if (last.code === 'writer-auth') {
+        loggedOut = true
+        break
+      }
       if (last.ok) {
         const model = Object.keys(last.json.modelUsage ?? {})[0]
         this.calls.push({ label, ms: totalMs, ok: true, model, costUsd: typeof last.json.total_cost_usd === 'number' ? last.json.total_cost_usd : undefined, attempts: attempt })
         return last.json.structured_output
       }
     }
-    this.calls.push({ label, ms: totalMs, ok: false, attempts: 2, error: last?.code })
+    this.calls.push({ label, ms: totalMs, ok: false, attempts: loggedOut ? 1 : 2, error: last?.code })
     throw new WriterError(last?.code ?? 'bad-envelope', label)
   }
 }

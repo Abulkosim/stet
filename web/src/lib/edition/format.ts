@@ -114,8 +114,10 @@ export function splitWhy(why: string, budget = 200): { lead: string; rest: strin
 }
 
 /** "123 items": a number and its noun, joined by a no-break space so a line never parts them. */
+let numbers: Intl.NumberFormat | null = null;
 export function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('en-GB')}\u00A0${n === 1 ? one : many}`;
+  // one formatter for every count: toLocaleString makes a new one each time (A3)
+  return `${(numbers ??= new Intl.NumberFormat('en-GB')).format(n)}\u00A0${n === 1 ? one : many}`;
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -153,7 +155,18 @@ export function zoneOf(e: { timezone?: string } | null | undefined): string {
 }
 
 const fmts = new Map<string, Intl.DateTimeFormat>();
+// an instant's parts, kept: a page asks for the same few instants many times while it is built (A3)
+const seenParts = new Map<string, Record<string, string>>();
 function parts(iso: string, zone: string): Record<string, string> {
+  const k = `${zone} ${iso}`;
+  const had = seenParts.get(k);
+  if (had) return had;
+  if (seenParts.size > 2000) seenParts.clear();
+  const out = partsOf(iso, zone);
+  seenParts.set(k, out);
+  return out;
+}
+function partsOf(iso: string, zone: string): Record<string, string> {
   let f = fmts.get(zone);
   if (!f) {
     f = new Intl.DateTimeFormat('en-US', {
@@ -230,7 +243,16 @@ export function tail(text: string): { head: string; last: string } {
   }
   // an unmatched backtick: split as plain words
   if (inCode) at = Math.max(0, text.search(/\S+$/));
-  return { head: text.slice(0, at), last: text.slice(at) };
+  // a long "word" (a title in a script without spaces, a bare address) is not held on one
+  // line, where it would be clipped: only its last two characters go with the mark
+  const last = text.slice(at);
+  if (last.startsWith('`')) return last.length > 24 ? { head: text, last: '' } : { head: text.slice(0, at), last };
+  if (last.length > 16) {
+    const chars = Array.from(last);
+    const keep = chars.slice(-2).join('');
+    return { head: text.slice(0, text.length - keep.length), last: keep };
+  }
+  return { head: text.slice(0, at), last };
 }
 
 /** A story's discussion line, or null when it is missing or not whole. */

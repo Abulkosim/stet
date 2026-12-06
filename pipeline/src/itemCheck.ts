@@ -20,5 +20,6 @@ export function itemProblem(it: Item): string | null {
   if (it.links != null && (!Array.isArray(it.links) || !it.links.every((l) => typeof l === 'string'))) return 'bad links'
   if (it.inlineIsPrimary != null && typeof it.inlineIsPrimary !== 'boolean') return 'bad inlineIsPrimary'
   if (it.prerelease != null && typeof it.prerelease !== 'boolean') return 'bad prerelease'
+  if (it.meta != null && (typeof it.meta !== 'object' || Array.isArray(it.meta))) return 'bad meta'
   return null
 }

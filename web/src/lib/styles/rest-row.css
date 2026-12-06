@@ -1,0 +1,36 @@
+/* A row of the rest (RestRow.svelte), on The rest and on Saved: the cut item's shape
+   (.trim in app.css), its title the link to the original, then one line of what, who and when. */
+
+/* posts are their opening words: three lines before the cut-off */
+.rest-list .rest-row .trim-title { -webkit-line-clamp: 3; line-clamp: 3; }
+/* the dot ends the line it follows, never starts the next: "A ·" then the space, then "B" */
+.rest-meta > span:not(:last-child)::after { content: "\00A0\00B7"; margin-right: 0.2em; }
+.rest-note { color: var(--ink-2); }
+.rest-story { margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); }
+/* a 44px target that takes one line of room */
+.rest-story > a {
+  display: inline-block;
+  padding-block: calc((44px - 1.45em) / 2);
+  margin-block: calc((44px - 1.45em) / -2);
+  color: var(--ink-2);
+}
+.rest-story > a:hover { color: var(--ink); }
+/* Large text: "From the rest of No. 1, 6 December" may break */
+@container item (max-width: 15em) {
+  .rest-meta > .trim-from { white-space: normal; }
+}
+
+@media (min-width: 1000px) {
+  /* a row: Save opens the notes column; the link to the story is the note under it */
+  .rest-row { grid-template-rows: auto auto auto 1fr; }
+  .rest-row > .rest-story { grid-column: 3; grid-row: 1 / span 4; align-self: start; margin-top: calc(var(--lh) / 2 + 26px); }
+  @container item (max-width: 15em) {
+    .rest-row { grid-template-rows: none; }
+    .rest-row > .rest-story { grid-column: 1; grid-row: auto; margin-top: 2px; }
+  }
+}
+.rest-meta > .trim-from::before { content: none; }
+@media (min-width: 1000px) {
+  /* on Saved, the edition it came from is a line of its own in the notes column */
+  .saved-item .rest-meta > span:nth-last-child(2)::after { content: none; }
+}

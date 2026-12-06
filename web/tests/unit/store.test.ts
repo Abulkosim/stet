@@ -64,13 +64,6 @@ test('pickBackend falls back: IndexedDB that fails to open, then localStorage, t
   assert.equal((await pickBackend({})).name, 'memory');
 });
 
-test('a corrupt localStorage entry reads as empty, not as an error', async () => {
-  const ls = new FakeStorage();
-  ls.setItem('stet:saved', '{not json');
-  const s = await createStore(localBackend(ls as unknown as Storage));
-  assert.deepEqual(s.list(), []);
-});
-
 test('a story is saved whole, so it reads later without the edition', async () => {
   const story = fixture.stories[2];
   const s = await createStore(memoryBackend());
@@ -133,4 +126,80 @@ test('reactive proxies never reach the backend: an item handed back by the page 
   await s.replace([deep({ ...s.list()[0] })]);
   const again = await createStore(cloning);
   assert.deepEqual(again.list().map((i) => i.id).sort(), [story.id, trim.id].sort());
+});
+
+// ------------------------------------------------------------------ what earlier versions stored
+
+/** A backend over records as they were stored, whatever their shape; puts and deletes are logged. */
+function storedBackend(records: unknown[]) {
+  const m = new Map<string, unknown>(records.map((r, i) => [typeof (r as { id?: unknown })?.id === 'string' ? (r as { id: string }).id : `#${i}`, r]));
+  const log: string[] = [];
+  const b: Backend = {
+    name: 'memory',
+    all: async () => [...m.values()] as SavedItem[],
+    put: async (it) => { log.push(`put ${it.id}`); m.set(it.id, it); },
+    delete: async (id) => { log.push(`delete ${id}`); m.delete(id); },
+  };
+  return { b, m, log };
+}
+
+test('Saved opens what the first slice stored (451d87b) and what e7acb82 stored', async () => {
+  const story = fixture.stories[0];
+  const trim = fixture.trims[0];
+  // 451d87b: a whole story and a whole cut item, and a version-1 item that kept the headline only
+  const first = [
+    { id: story.id, kind: 'story', savedAt: '2026-12-01T08:00:00.000Z', edition: { number: 1, date: '2026-12-01' }, title: story.headline, source: story.primary.name, url: story.primary.url, story },
+    { id: trim.id, kind: 'trim', savedAt: '2026-12-01T08:01:00.000Z', edition: { number: 1, date: '2026-12-01', timezone: 'Asia/Tashkent' }, title: trim.title, source: trim.source, url: trim.url, trim },
+    { id: 'v1-story', kind: 'story', savedAt: '2026-11-30T08:00:00.000Z', edition: { number: 0, date: '2026-11-30' }, title: 'An old headline', source: 'S', url: 'https://example.com/v1', delta: { kind: 'lead', segments: [] } },
+  ];
+  // e7acb82: the same, a row of the rest, and items that came from another device's sync
+  const second = [
+    ...first,
+    { id: 'r-1', kind: 'rest', savedAt: '2026-12-06T08:00:00.000Z', edition: { number: 2, date: '2026-12-06' }, title: 'A thread', source: 'S', url: 'https://x.com/a/status/1', rest: { id: 'r-1', title: 'A thread', source: 'S', kind: 'post', url: 'https://x.com/a/status/1', section: 'threads' } },
+  ];
+  for (const [name, recs] of [['451d87b', first], ['e7acb82', second]] as const) {
+    const ls = new FakeStorage();
+    ls.setItem('stet:saved', JSON.stringify(Object.fromEntries(recs.map((r) => [r.id, r]))));
+    const s = await createStore(localBackend(ls as unknown as Storage));
+    assert.deepEqual(s.list().map((i) => i.id).sort(), recs.map((r) => r.id).sort(), `${name}: every item is listed`);
+    assert.deepEqual(s.unknown(), 0, `${name}: nothing unread`);
+  }
+});
+
+test('a stored record Saved cannot understand is kept: not listed, never dropped or rewritten', async () => {
+  const odd = [
+    { id: 'from-the-future', kind: 'podcast', savedAt: '2027-01-01T00:00:00.000Z', title: 'A later kind' },
+    { id: 'half', kind: 'story' },
+    { id: 'no-time', kind: 'trim', savedAt: 'yesterday', edition: { number: 1, date: '2026-12-01' }, title: 't', source: 's', url: 'https://example.com/t' },
+  ];
+  const { b, m, log } = storedBackend([...odd, { ...item('ok'), savedAt: '2026-12-05T08:00:00.000Z' }]);
+  const before = JSON.stringify([...m.entries()].filter(([k]) => k !== 'ok'));
+  const s = await createStore(b);
+  assert.deepEqual(s.list().map((i) => i.id), ['ok']);
+  assert.equal(s.unknown(), 3);
+  // saving, unsaving and an upgrade leave them alone
+  await s.toggle(item('new'));
+  await s.toggle(item('ok'));
+  await s.replace(odd as unknown as SavedItem[]);
+  // an item with the same id as one it cannot read is not saved over it
+  await assert.rejects(s.toggle({ ...item('from-the-future') }), /kept/);
+  assert.equal(JSON.stringify([...m.entries()].filter(([k]) => odd.some((o) => o.id === k))), JSON.stringify(JSON.parse(before).filter(([k]: [string]) => odd.some((o) => o.id === k))));
+  assert.ok(!log.some((l) => odd.some((o) => l.endsWith(` ${o.id}`))), log.join(', '));
+});
+
+test('a localStorage entry that does not read is left as it is: nothing is written over it', async () => {
+  const ls = new FakeStorage();
+  ls.setItem('stet:saved', '{not json');
+  const s = await createStore(localBackend(ls as unknown as Storage));
+  assert.deepEqual(s.list(), []);
+  await assert.rejects(s.toggle(item('a')));
+  assert.equal(ls.getItem('stet:saved'), '{not json');
+});
+
+test('a saved row of the rest is kept whole, like a story', async () => {
+  const s = await createStore(memoryBackend());
+  const rest = { ...item('x-1'), kind: 'rest' as const, rest: { id: 'x-1', title: 'Hello', source: 'S', kind: 'post' as const, url: 'https://x.com/a/status/1', section: 'threads' as const } };
+  await s.toggle(rest);
+  assert.equal(s.list()[0].rest?.section, 'threads');
+  assert.equal(isWhole(s.list()[0]), true);
 });

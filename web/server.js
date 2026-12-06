@@ -4,10 +4,29 @@
 // browser takes it, gzip otherwise.
 //
 //   PORT=3000 HOST=0.0.0.0 node server.js
+//
+// Where the reader reaches it (src/lib/server/origins.ts): STET_ORIGIN, comma-separated, and
+// the adapter's ORIGIN are the allowed origins; with none, only localhost, 127.0.0.1 and
+// [::1] over plain http. A request to any other host is refused here (421), whatever it
+// asks for. For one that is allowed, the adapter is told its scheme from the origin it
+// matched, never from a header a client could send. Behind a proxy that rewrites Host, set
+// HOST_HEADER to the header that keeps it.
 
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { handler } from './build/handler.js';
+import { allowedOrigins, answersAt, hostOf, matchOrigin, MISDIRECTED } from './src/lib/server/origins.ts';
+
+const { origins, problems } = allowedOrigins(process.env);
+if (problems.length) {
+	console.error(`stet: STET_ORIGIN or ORIGIN cannot be used: ${problems.join('; ')}`);
+	process.exit(1);
+}
+// one list for the app; the adapter takes each request's scheme from the origin it matched
+process.env.STET_ORIGIN = origins.join(',');
+delete process.env.ORIGIN;
+process.env.PROTOCOL_HEADER = 'x-stet-scheme';
+const { handler } = await import('./build/handler.js');
+const headersOf = (req) => ({ get: (n) => { const v = req.headers[n.toLowerCase()]; return v == null ? null : String(v); } });
 
 const COMPRESSIBLE = /^(text\/|application\/(json|javascript|manifest\+json|xml)|image\/svg\+xml)/;
 
@@ -76,6 +95,14 @@ function compress(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+	const origin = matchOrigin(hostOf(headersOf(req), process.env), process.env);
+	if (!origin) {
+		res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+		res.end(MISDIRECTED);
+		return;
+	}
+	// set here, over anything a client sent under the same name
+	req.headers['x-stet-scheme'] = origin.slice(0, origin.indexOf(':'));
 	compress(req, res);
 	handler(req, res, () => {
 		res.statusCode = 404;
@@ -85,7 +112,9 @@ const server = http.createServer((req, res) => {
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
-server.listen(port, host, () => console.log(`Stet on http://${host}:${port}`));
+// the line names an address that answers: the first allowed origin, or a loopback name (app-6)
+const at = answersAt(origins, host, port);
+server.listen(port, host, () => console.log(at ? `Stet on ${at}` : `Stet listening on ${host}:${port}, but it answers at no address: set STET_ORIGIN to the address you open it at.`));
 
 const stop = () => server.close(() => process.exit(0));
 process.on('SIGTERM', stop);

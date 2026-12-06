@@ -151,7 +151,9 @@ export function loadView(now = new Date(), where: Where = dataDir()): View {
  * reader can save (a saved story is kept whole), but not what only the server uses.
  * This is the copy SvelteKit writes into the page for hydration.
  */
-function slim(e: Edition): Edition {
+function slim(full: Edition): Edition {
+  // the deeper layer is The rest's page, not Today's: Today's page data leaves it out
+  const { rest: _rest, ...e } = full;
   const src = <T extends { kind?: unknown }>(s: T) => {
     const { kind: _k, ...rest } = s;
     return rest as T;

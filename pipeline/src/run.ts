@@ -17,7 +17,7 @@ import { readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { paths, DATA_DIR, loadSources, loadTopics, loadEditionConfig, localDate, type EditionConfig, type Topic } from './config.ts'
+import { paths, DATA_DIR, ORIGIN_SOURCE, loadSources, loadTopics, loadEditionConfig, localDate, type EditionConfig, type Topic } from './config.ts'
 import { writeAtomic, sha256 } from './util.ts'
 import type { Source } from './types.ts'
 import type { Writer } from './writer/writer.ts'
@@ -52,11 +52,12 @@ export function runsDir(date: string, dry: boolean): string {
   return join(paths.runs, date, dry ? 'dry' : '')
 }
 
-export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifier?: Writer; runId?: string }): RunCtx {
+export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifier?: Writer; runId?: string; date?: string }): RunCtx {
   const now = opts.now ?? new Date()
   const cfg = loadEditionConfig()
   const sources = loadSources()
-  const date = localDate(now, cfg.timezone)
+  // the edition's date: the run's local date, or the next one for a run in that edition's lead
+  const date = opts.date ?? localDate(now, cfg.timezone)
   const runId = opts.runId ?? newRunId(now)
   if (!/^[0-9TZ]+-[0-9a-f]{6}$/.test(runId)) throw new Error(`bad run id "${runId}"`)
   const dir = join(runsDir(date, opts.dry), runId)
@@ -69,7 +70,7 @@ export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifi
     dry: opts.dry,
     cfg,
     sources,
-    sourceById: new Map(sources.map((s) => [s.id, s])),
+    sourceById: new Map([...sources, ORIGIN_SOURCE].map((s) => [s.id, s])),
     topics: loadTopics(),
     writer: opts.writer,
     verifier: opts.verifier ?? opts.writer,
@@ -145,7 +146,7 @@ export function recordRun(ctx: RunCtx) {
 }
 
 /** The run to resume: the one named, else the newest run of that date. */
-export function findRun(date: string, dry: boolean, runId?: string): { runId: string; now: Date } | null {
+export function findRun(date: string, dry: boolean, runId?: string): { runId: string; now: Date; date: string } | null {
   const id = runId ?? (() => {
     try {
       return JSON.parse(readFileSync(join(runsDir(date, dry), 'latest-run.json'), 'utf8')).runId as string
@@ -156,7 +157,8 @@ export function findRun(date: string, dry: boolean, runId?: string): { runId: st
   if (!id || !/^[0-9TZ]+-[0-9a-f]{6}$/.test(id)) return null
   try {
     const r = JSON.parse(readFileSync(join(runsDir(date, dry), id, 'run.json'), 'utf8'))
-    return { runId: r.runId, now: new Date(r.now) }
+    // the saved clock and the saved edition date, both: a 23:55 run for the next date resumes as one
+    return { runId: r.runId, now: new Date(r.now), date: typeof r.date === 'string' ? r.date : date }
   } catch {
     return null
   }

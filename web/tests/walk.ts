@@ -26,6 +26,7 @@ import { validateEdition, deltaText } from '../../shared/edition.ts';
 import { deltaParts, spoken } from '../src/lib/edition/delta.ts';
 import { validateManifest, MANIFEST_SCHEMA } from '../../shared/manifest.ts';
 import { createHash } from 'node:crypto';
+import { widen } from './walk-widen.ts';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(web, 'shots');
@@ -116,6 +117,11 @@ const next = structuredClone(fresh);
 next.number = 2;
 next.date = '2026-12-07';
 next.stories = next.stories.slice(3);
+// the rest of it points only at stories it has
+{
+  const ids = new Set(next.stories.map((x: Ed) => x.id));
+  for (const sec of next.rest ?? []) for (const it of sec.items) if (it.storyId && !ids.has(it.storyId)) delete it.storyId;
+}
 next.counts.kept = 3;
 next.counts.merged += 3;
 // a long cut list, as the pipeline now writes it: every item not kept has a row, and
@@ -163,11 +169,12 @@ let realEdition: Ed = null;
 // ------------------------------------------------------------------ server
 
 let server: ChildProcess | null = null;
-async function serve(dataDirPath: string) {
+async function serve(dataDirPath: string, opts: { key?: string } = {}) {
   await stop();
   server = spawn(process.execPath, ['server.js'], {
     cwd: web,
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', ORIGIN: BASE, STET_DATA_DIR: dataDirPath, STET_FIXTURE: '1' },
+    // the owner key is made up for the walk (WALK_KEY), or none: writes off
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', ORIGIN: BASE, STET_DATA_DIR: dataDirPath, STET_FIXTURE: '1', STET_OWNER_KEY: opts.key ?? '' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 100; i++) {
@@ -648,7 +655,8 @@ const OVERLAP = () => {
     const rects: DOMRect[] = [];
     const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
     for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
-      if (!t.data.trim() || t.parentElement?.closest('.vh, [hidden], svg')) continue;
+      // (a closed <details> keeps laying out its body in Chromium, but none of it is on screen)
+      if (!t.data.trim() || t.parentElement?.closest('.vh, [hidden], svg, details:not([open]) > :not(summary)')) continue;
       rg.selectNodeContents(t);
       // the lines a cut-off title hides are not on screen
       const clip = t.parentElement?.closest('.trim-title')?.getBoundingClientRect();
@@ -758,7 +766,9 @@ const TRIM_TARGETS = () => {
   let n = 0;
   for (const a of document.querySelectorAll<HTMLElement>('.trim-title a, .trim-head a')) {
     const r = a.getBoundingClientRect();
-    if (!r.width || r.top < 0 || r.bottom > innerHeight) continue;
+    // what the reader sees ends at the bottom tabs on a phone
+    const nav = [...document.querySelectorAll('.tabs')].find((x) => x.getClientRects().length && getComputedStyle(x).position === 'fixed');
+    if (!r.width || r.top < 0 || r.bottom > (nav ? nav.getBoundingClientRect().top : innerHeight)) continue;
     n++;
     if (r.height < 43.5) {
       out.push(`"${a.textContent?.trim().slice(0, 20)}" ${Math.round(r.height)}px tall`);
@@ -958,7 +968,8 @@ async function check(page: Page, where: string, opts: { marks?: boolean } = {}) 
   // {#if} or a span), in any text the page holds, shown or not; code aside
   const joined = await page.evaluate(() => {
     const c = document.body.cloneNode(true) as HTMLElement;
-    c.querySelectorAll('code, script, style, svg').forEach((x) => x.replaceWith(' \u2022 '));
+    // (a select's options are a list, not running text)
+    c.querySelectorAll('code, script, style, svg, select').forEach((x) => x.replaceWith(' \u2022 '));
     const t = (c.textContent ?? '').replace(/\s+/g, ' ');
     const bad = [/\d(?:on|to|at|in|of|and|now|starts|with|from|kept)\b/g, /\b(?:to|at|on|in|of|from)\d/g, /GMT[+-]\d+[A-Za-z]/g];
     return bad.flatMap((re) => [...t.matchAll(re)].map((m) => t.slice(Math.max(0, m.index! - 16), m.index! + m[0].length + 8)));
@@ -1017,7 +1028,7 @@ async function swReady(page: Page) {
 }
 
 async function hasKeptToday(page: Page) {
-  return page.evaluate(async () => !!(await (await caches.open('stet-pages-1')).match('/')));
+  return page.evaluate(async () => !!(await (await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })()).match('/')));
 }
 
 const visibleBottom = (page: Page) =>
@@ -1095,6 +1106,10 @@ async function showMore(p: Page, where: string, sizes: number[]) {
   // skip any Save between the last link and the button
   for (let i = 0; i < 3 && !(await p.evaluate(() => document.activeElement?.classList.contains('show-more'))); i++) await p.keyboard.press('Tab');
   const reached = await p.evaluate(() => document.activeElement?.classList.contains('show-more'));
+  // the hard case (app-6, C): the button at the foot of the screen, so the first row it shows overhangs the edge
+  const foot = await visibleBottom(p);
+  await p.evaluate((vb) => scrollBy(0, document.querySelector('button.show-more')!.getBoundingClientRect().bottom - vb + 1), foot);
+  await p.waitForTimeout(100);
   const before = await p.evaluate(() => {
     const g = document.querySelector('.trim-group:has(button.show-more)')!;
     const w = window as unknown as { __shifts: { value: number }[] };
@@ -1142,7 +1157,8 @@ async function showMore(p: Page, where: string, sizes: number[]) {
   await p.waitForTimeout(300);
   await p.locator('details.cut > summary').click();
   await p.waitForTimeout(300);
-  const kept = await p.evaluate(() => [...document.querySelectorAll('.trim-group')].filter((x) => Number(x.querySelector('.group-n')?.textContent) > 8).every((g) => g.querySelectorAll('.trim').length === Number(g.querySelector('.group-n')?.textContent)));
+  // (the group just opened: the first with more than eight rows)
+  const kept = await p.evaluate(() => [...document.querySelectorAll('.trim-group')].filter((x) => Number(x.querySelector('.group-n')?.textContent) > 8).slice(0, 1).every((g) => g.querySelectorAll('.trim').length === Number(g.querySelector('.group-n')?.textContent)));
   claim('"Show N more" stays open while the page lives', kept, where);
 }
 
@@ -1263,7 +1279,8 @@ try {
                 const why = [...document.querySelectorAll('.story .why')].map((x) => x.getBoundingClientRect());
                 const notes = [...document.querySelectorAll('.story .notes')].map((x) => x.getBoundingClientRect());
                 const opener = document.querySelector('.opener')!.getBoundingClientRect();
-                const date = document.querySelector('.runhead-date')!.getBoundingClientRect();
+                // the date and Settings close the running head's line
+                const date = document.querySelector('.runhead-end')!.getBoundingClientRect();
                 const tally = document.querySelector('.tally')!.getBoundingClientRect();
                 const delta = document.querySelector('.story .delta')!.getBoundingClientRect();
                 return { left, right, padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), save: save.right, whyRight: Math.min(...why.map((x) => x.right)), notesRight: Math.min(...notes.map((x) => x.right)), rule: [opener.left, opener.right], date: date.right, text: [tally.left, delta.left], deltaRight: delta.right };
@@ -1876,7 +1893,7 @@ try {
           }));
           claim('saved: newest first', list.items.length === 2 && list.items[0].includes('anthropic-sdk-python') && list.items[1].includes('Gemini'), where, list.items.map((t) => t.slice(0, 30)).join(' | '));
           claim('saved: "From No. 1, 6 December" reads on one line at the normal text size', list.from.length === 2 && list.from.every((f) => f.lines === 1 && /No\. 1, 6 December/.test((f.text ?? '').replace(/\u00A0/g, ' '))), where, JSON.stringify(list.from));
-          claim('saved: the header counts the list', list.head.replace(/\u00A0/g, ' ').startsWith('2 items kept'), where, list.head);
+          claim('saved: the header counts the list', list.head.replace(/\u00A0/g, ' ').startsWith('2 items, newest first'), where, list.head);
           {
             // the count sits inside the active tab's underline
             const u = await p.evaluate(() => {
@@ -1915,13 +1932,13 @@ try {
           await p.waitForTimeout(150);
           const after = await p.evaluate(() => ({ n: document.querySelectorAll('.saved-item').length, head: document.querySelector('.saved-head p')?.textContent ?? '' }));
           claim('saved: an unsaved item stays listed until the reader leaves', after.n === 2, where);
-          claim('saved: the header count matches the list after an unsave', /^1 item kept on this device, newest first; 1 just removed/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
+          claim('saved: the header count matches the list after an unsave', /^1 item, newest first; 1 removed since this page opened/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
           await shot(p, `saved-unsaved-${tag}`);
           // both removed: the header says so in words that fit nothing
           await p.locator('.saved-item').nth(1).locator('.save').click();
           await p.waitForTimeout(150);
           const none = (await p.locator('.saved-head p').textContent())?.replace(/\u00A0/g, ' ') ?? '';
-          claim('saved: with everything removed, the header says so plainly', none === 'Nothing is kept on this device now; 2 just removed, still listed until you leave this page.', where, none);
+          claim('saved: with everything removed, the header says so plainly', none.replace(/\u00A0/g, ' ') === 'Nothing is saved now; 2 removed since this page opened, listed until you leave it.', where, none);
           // a slip undone: save both again (a story and a cut item), and they are kept for good
           const kinds = await p.evaluate(() => [...document.querySelectorAll('.saved-item')].map((li) => (li.querySelector('.story') ? 'story' : li.querySelector('.trim') ? 'trim' : '?')).sort().join(','));
           for (const k of [0, 1]) {
@@ -2056,7 +2073,7 @@ try {
         // the service worker is there, but holds no edition
         await visit(w, s, '/saved', `offline-empty ${tag}`, async (p, ctx) => {
           await swReady(p);
-          await p.evaluate(async () => (await caches.open('stet-pages-1')).delete('/'));
+          await p.evaluate(async () => (await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })()).delete('/'));
           await ctx.setOffline(true);
           await p.goto(`${BASE}/`, { waitUntil: 'load' });
           await p.waitForTimeout(300);
@@ -2180,7 +2197,7 @@ try {
         await visit(w, 'light', '/saved', `text-200 error ${w}`, async (p, ctx) => {
           await swReady(p);
           await p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             await c.delete('/');
             await c.delete('/__data.json');
           });
@@ -2242,7 +2259,7 @@ try {
           const where = `offnav ${tag}`;
           await swReady(p);
           const kept = async () => p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             return !!(await c.match('/')) && !!(await c.match('/__data.json'));
           });
           for (let i = 0; i < 60 && !(await kept()); i++) await p.waitForTimeout(100);
@@ -2294,7 +2311,7 @@ try {
       await visit(390, 'light', '/saved', 'offnav none', async (p, ctx) => {
         await swReady(p);
         await p.evaluate(async () => {
-          const c = await caches.open('stet-pages-1');
+          const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
           await c.delete('/');
           await c.delete('/__data.json');
         });
@@ -2340,7 +2357,7 @@ try {
           await swReady(p);
           await p.waitForTimeout(500);
           await p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             await c.delete('/');
             await c.delete('/__data.json');
           });
@@ -2603,6 +2620,9 @@ try {
       });
     }
   }
+  // The rest, Settings, sending links, the owner key, Saved across devices (walk-widen.ts)
+  if (['rest', 'settings', 'share', 'flow', 'perf', 'real'].some((g) => want(g) || only.some((o) => o.startsWith(g))))
+    await widen({ browser, BASE, PORT, web, tmp, shots, WIDTHS, want, only, serve, context, watch, check, shot, claim, swReady, scrollTo, dataDir, fresh, yesterday, broken, hoursAgo, metrics, WORDS, realDir, realEdition: () => realEdition });
 } finally {
   await browser.close();
   await stop();

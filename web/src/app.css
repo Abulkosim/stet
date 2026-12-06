@@ -349,6 +349,8 @@ del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
   justify-items: start;
   row-gap: 3px;
   margin-right: auto;
+  /* a 44px target even before its face has loaded */
+  min-width: 44px;
   padding: 8px 0 10px;
   font: 500 calc(0.5rem + 16px)/1 var(--serif);
   letter-spacing: -0.01em;
@@ -366,12 +368,28 @@ del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
   color: var(--ink-2);
   padding-block: 6px;
 }
+/* the date, then Settings: not a section of the edition, so not a tab, at every width */
+.runhead-end { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.runhead-settings {
+  display: inline-flex; align-items: center;
+  min-height: 44px; min-width: 44px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-3);
+  text-decoration: none;
+}
+.runhead-settings:hover, .tabs a:hover { color: var(--ink); }
+.runhead-settings[aria-current="page"] { color: var(--ink); font-weight: 500; }
+.runhead-settings[aria-current="page"] .tab::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px;
+  background: currentColor;
+}
 
 /* ------------------------------------------------------------------ navigation */
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
-  display: grid; grid-template-columns: repeat(2, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--ground);
@@ -423,9 +441,10 @@ del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
     background: none; border: 0;
     margin-right: -12px;
   }
-  .tabs a { padding: 0 12px; }
+  .tabs a { padding: 0 10px; }
   /* room for the count is kept whether or not there is one, so it never moves the links */
-  .tabs a[href="/saved"] { padding-right: 32px; }
+  .tabs a[href="/saved"] { padding-right: 30px; }
+  .tabs--head { gap: 2px; margin-right: -10px; }
 }
 
 /* a page on its way: said after a moment, at the top, over nothing it would move */
@@ -720,6 +739,11 @@ html:not([data-offline]) .notice--offline { display: none; }
 .account { margin-top: 2px; font-size: 1rem; line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .trims { margin-top: 12px; }
 .trims > li:not(.trim-group), .trim-group li { padding: 12px 0; }
+/* a cut item reached by a link (a sent link's place, in Settings): marked for a moment in
+   a wash of ink, then let go */
+.trims li { transition: background-color 600ms var(--ease); }
+.trims li.found { background: color-mix(in srgb, var(--ink) 8%, transparent); transition: none; }
+@media (prefers-reduced-motion: reduce) { .trims li { transition: none; } }
 /* rows that share a reason: the reason once, as the list's own heading, then the titles */
 .trim-group { padding: 20px 0 4px; }
 .trim-group + li:not(.trim-group) { margin-top: 8px; }
@@ -852,7 +876,9 @@ html:not([data-offline]) .notice--offline { display: none; }
 .saved-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
 .saved-head > p { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
 .saved-wait { padding: 24px 0; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
-.saved-list { padding-bottom: 48px; }
+.saved-list { padding-bottom: 16px; }
+.saved-kept { padding-bottom: 48px; margin-right: var(--margin); font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); max-width: 34em; }
+.saved-empty > .saved-kept { margin-top: 12px; padding-bottom: 0; }
 .saved-item { padding: 24px 0; border-bottom: 1px solid var(--rule); }
 .saved-item .delta { font-size: calc(0.75rem + 9px); }
 .saved-item--off .delta, .saved-item--off .trim-title { color: var(--ink-3); }
@@ -872,8 +898,8 @@ html:not([data-offline]) .notice--offline { display: none; }
   .runhead { align-items: center; }
   .runhead > .wordmark { grid-column: 1; grid-row: 1; margin-right: 0; justify-self: start; }
   /* the date closes the reading column; the sections open the notes column */
-  .runhead > .runhead-date { grid-column: 1; grid-row: 1; justify-self: end; }
-  .runhead > .tabs { grid-column: 3; grid-row: 1; justify-self: start; margin-left: -12px; margin-right: 0; }
+  .runhead > .runhead-end { grid-column: 1; grid-row: 1; justify-self: end; column-gap: 24px; }
+  .runhead > .tabs { grid-column: 3; grid-row: 1; justify-self: start; margin-left: -10px; margin-right: 0; }
 
   /* the edition line sits on the opener's last baseline */
   .opener { align-items: last baseline; }
@@ -958,6 +984,6 @@ html:not([data-offline]) .notice--offline { display: none; }
    tab, whose underline is a painted box the theme would hide, keeps a border instead. */
 @media (forced-colors: active) {
   :root { --pencil: CanvasText; }
-  .tabs a[aria-current="page"] .tab { border-bottom: 2px solid CanvasText; }
-  .tabs a[aria-current="page"] .tab::after, .tabs a[aria-current="page"] .count:not(:empty)::after { display: none; }
+  :is(.tabs a, .runhead-settings)[aria-current="page"] .tab { border-bottom: 2px solid CanvasText; }
+  .runhead-settings[aria-current="page"] .tab::after, .tabs a[aria-current="page"] .tab::after, .tabs a[aria-current="page"] .count:not(:empty)::after { display: none; }
 }

@@ -4,13 +4,15 @@
 // listed. A writer that fails to answer is not asked again here: the CLI writer already retried
 // once, and that is the only transport retry.
 import { cachedComplete } from '../modelCache.ts'
-import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
-import { buildTexts, subjectsForCandidate, assembleStory, BindingError, type BoundCandidate, type StoryText } from '../story.ts'
+import { withMerged } from './edit.ts'
+import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema, topicIds } from '../prompts.ts'
+import { buildTexts, subjectsForCandidate, assembleStory, BindingError, promptText, type BoundCandidate, type StoryText } from '../story.ts'
 import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure } from './judge.ts'
 import type { Evidence } from '../modelCache.ts'
 import { isReleaseId } from '../util.ts'
 import { loadStage, type RunCtx } from '../run.ts'
-import { getItem } from '../items.ts'
+import { getItem, metaOf } from '../items.ts'
+import { isPost } from '../kinds.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { EditOut } from './edit.ts'
 
@@ -32,6 +34,7 @@ export interface WriteOut {
 }
 
 export interface StoryInputs {
+  posts: boolean // a post on X is among the texts: the post rules go with every call
   texts: StoryText[]
   subjects: string[]
   base: string
@@ -44,6 +47,7 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
   const topics = ctx.topics.map((t) => t.name)
   const texts = buildTexts(c, ctx)
   const subjects = subjectsForCandidate(c, ctx)
+  const posts = texts.some((t) => { const r = getItem(t.itemId); return !!r && isPost(r) })
   const primary = getItem(c.primary)!
   const src = ctx.sourceById.get(primary.source_id)!
   const base = writerPrompt({
@@ -51,10 +55,15 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
     subjects,
     title: c.title,
     train: c.versions.length > 1 ? { product: src.productName ?? primary.product ?? src.name, versions: c.versions } : undefined,
-    texts: texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })),
+    texts: texts.map(promptText),
+    posts,
   })
   const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []
-  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics, ...(versions.length > 1 ? { versions } : {}) } }
+  // a story from a post is what its author says, attributed by handle
+  const author = isPost(primary) ? metaOf(primary).by : undefined
+  // the schema and the judge know topics by id only; the reader's names stay data
+  const ids = topicIds(topics)
+  return { posts, texts, subjects, base, schema: writerSchema(ids), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics: ids, speakers: Object.fromEntries(texts.map((t) => [t.label, t.speaker])), ...(versions.length > 1 ? { versions } : {}), ...(author ? { author } : {}) } }
 }
 
 /** One writer call and its code verdict. Throws only for a writer failure (with a code). */
@@ -91,7 +100,9 @@ export async function writeStory(ctx: RunCtx, c: BoundCandidate, tally: { calls:
     } catch (e: any) {
       tally.calls++
       attempts.push({ draft: null, failures: [`writer failed: ${e?.code ?? 'error'}`], flags: 0, cached: false, model: null, ms: Math.round(performance.now() - t0), error: `writer-${e?.code ?? 'error'}` })
-      break
+      // F2: a writer that timed out or failed is asked once more, with the same prompt; a logged-out
+      // writer is not (every call would fail the same way)
+      if (i > 0 || /logged-out|login|auth/.test(String(e?.code ?? ''))) break
     }
   }
   const codePass = !!attempts.at(-1)?.draft && attempts.at(-1)!.failures.length === 0
@@ -105,7 +116,7 @@ export async function writeStage(ctx: RunCtx) {
   const edit = loadStage<EditOut>(ctx, 'edit')
   const out: WriteOut = { stories: [], calls: 0, cachedCalls: 0 }
   for (const pick of edit.picks) {
-    const c = ft.candidates.find((x) => x.storyId === pick.id)!
+    const c = withMerged(ft.candidates.find((x) => x.storyId === pick.id)!, edit, ft.candidates)
     out.stories.push(await writeStory(ctx, c, out))
   }
   const passed = out.stories.filter((s) => s.codePass).length

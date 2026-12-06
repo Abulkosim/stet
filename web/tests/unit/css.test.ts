@@ -7,9 +7,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { allCss } from './stylesheets.ts';
 
-const css = readFileSync(new URL('../../src/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = allCss();
 
 const ALLOWED: Record<string, string> = {
   '.tabs a': 'the navigation holds its two links and nothing else',

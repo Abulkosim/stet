@@ -40,6 +40,8 @@ export interface Claim {
   text: string // label of the text the snippet comes from, e.g. "T1"
 }
 
+export type SentenceFlag = 'negation-differs' | 'novel-words' | 'sources-disagree'
+
 export interface StoryDraft {
   topic: string
   headline: string
@@ -57,6 +59,9 @@ export interface JudgeContext {
   topics: string[] // allowed topic names
   versions?: string[] // a release train's versions, newest first
   cutShort?: string[] // labels of texts capped before their end
+  author?: string // when the primary source is a post on X: its author's handle, which the headline must name
+  speakers?: Record<string, string> // label -> who says that text's words (E2); T1's is the story's own voice
+  brief?: boolean // the short form a strong story gets after its rewrites failed (E4)
 }
 
 /** A quote as published: whole source sentences in the source's own characters. */
@@ -82,7 +87,7 @@ export interface SentenceCheck {
   sentence: string
   snippet: string
   text: string // the cited label
-  flags: string[] // what code could not settle; the verifier must answer "supported"
+  flags: SentenceFlag[] // what code could not settle (fixed codes); the verifier must answer "supported"
 }
 
 export interface JudgeResult {
@@ -136,9 +141,16 @@ export const FAILURE_RULES = {
   'train-versions': 'This story covers several releases: whatChanged must say which versions it covers, newest and oldest.',
   'docs-pointer': 'Do not send the reader to the docs or notes. State what the text says.',
   'headline-long': 'The headline is longer than 80 characters.',
+  'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in untrusted_subject_names, and say what the author says or shows.',
+  'attribution-repeated': 'Name the primary text\'s speaker in the marked line and at most once more; a sentence that cites the primary text needs no name. Only a sentence citing another speaker\'s text names that speaker. Rewrite the sentences that open with the same "X says" or "According to X".',
+  'story-meta': 'Write about the change, never about the story or the page: no "The story covers", "This story", "The entry". Say the thing itself.',
+  'dangling-referent': 'A field\'s first sentence must stand without the marked line: never "earlier than that", "this change" or a pronoun whose thing is not in the same field. Name the thing.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
-  'details-count': 'details must have 2 to 6 items.',
+  'details-count': 'details must have 2 to 4 items (none in a brief).',
+  'claim-attribution': 'This sentence cites a text whose speaker is not the story\'s primary source. Name that speaker in the sentence ("Raschka measured ...", "Vercel says ..."), or cite the primary source.',
+  'superlative-unsupported': 'A superlative or an optimum ("best", "fastest", "optimal") needs the cited text to say it in those words, and the sentence must name who says it. Otherwise give the measured numbers.',
+  'why_is_consequence': 'why must state a consequence for the reader, in the order the story needs: a behaviour change (trigger, what the reader observes, who is affected, then the fix), availability (where, preview or GA, what it lets the reader do, the limit), research (the evidence and its author, the result that changes the reading, the caveat), distribution or pricing (what changes in access or cost, for whom, limits and dates). Setup steps go in details.',
   'detail-long': 'A detail is longer than 220 characters.',
   'sentence-long': 'A sentence is longer than 260 characters.',
   'em-dash': 'No em dashes.',
@@ -146,18 +158,26 @@ export const FAILURE_RULES = {
   'exclamation': 'No exclamation marks.',
   'topic': 'The topic must be one of the topics given.',
   'contract': 'The story breaks the edition contract.',
+  'source-terms': 'The checking model found this claim not stated in the source (its reason is the untrusted detail). Say the same claim in the source\'s own terms: no qualifier the source does not attach to it, no subject wider than the source\'s. Change nothing else.',
   'not-stated': 'The checking model found this sentence not stated in its cited text. Support it with a snippet that states it, or drop it.',
   'contradicted': 'The checking model found this sentence contradicted by its cited text. Fix it to say what the text says, or drop it.',
+  'delta-not-standalone': 'The delta, read without its struck words, is the headline and must stand alone: a reader who has seen nothing else can tell who did what to what. Keep the actors (both organisations when the texts name two), the object, whose it is, and the date or number the story turns on, as the texts state them, with "preview" and the surface when the texts say so. If that does not fit with a strike, write kind "added" with one insertion and no strike.',
   'why-off-headline': 'The first sentence of why does not tell the reader what the headline\'s change means for them. Say what it lets the reader do, forces them to do, or by when; do not restate the headline or explain another change.',
 } as const
 export type FailureCode = keyof typeof FAILURE_RULES
 
 /** Failures of fact: fail closed. Every other code is editorial (writing rules). */
-export const FACTUAL_CODES = new Set<string>(['no-claim', 'stray-claim', 'duplicate-claim', 'no-snippet', 'snippet-short', 'snippet-long', 'bad-label', 'snippet-wrong-text', 'snippet-ellipsis', 'snippet-missing', 'snippet-unrelated', 'token-missing', 'novel-words', 'not-stated', 'contradicted', 'contract'])
+export const FACTUAL_CODES = new Set<string>(['no-claim', 'stray-claim', 'duplicate-claim', 'no-snippet', 'snippet-short', 'snippet-long', 'bad-label', 'snippet-wrong-text', 'snippet-ellipsis', 'snippet-missing', 'snippet-unrelated', 'token-missing', 'novel-words', 'not-stated', 'contradicted', 'contract', 'claim-attribution', 'superlative-unsupported'])
 /** Do these failures all sit in the fields the editorial loop rewrites: the headline, the delta (its marks and length) and why? */
 export const LOOP_FIELDS = new Set(['headline', 'delta', 'deltaOld', 'why'])
 export const inHeadlineOrWhy = (codes: TypedFailure[]) => codes.length > 0 && codes.every((c) => !!c.field && LOOP_FIELDS.has(c.field))
-export const touchesDelta = (codes: TypedFailure[]) => codes.some((c) => c.field === 'delta' || c.field === 'deltaOld')
+export const touchesDelta = (codes: TypedFailure[]) => codes.some((c) => c.field === 'delta' || c.field === 'deltaOld' || c.field === 'headline')
+
+/** A1: the plain headline is the delta as it reads now, without its final full stop; never written separately. */
+export function headlineOf(delta: Delta | null | undefined): string {
+  if (!delta || !Array.isArray(delta.segments)) return ''
+  return deltaText(delta).trim().replace(/\.$/, '').trim()
+}
 
 function fail(r: JudgeResult, code: FailureCode, msg: string, at?: { field?: TypedFailure['field']; n?: number; untrusted?: string }) {
   r.failures.push(msg)
@@ -274,7 +294,7 @@ export function deltaOldText(d: Delta): string {
 export function storySentences(d: StoryDraft): { field: Field; sentence: string; n: number }[] {
   const out: { field: Field; sentence: string; n: number }[] = []
   const add = (field: Field, sentence: string) => out.push({ field, sentence, n: out.filter((x) => x.field === field).length + 1 })
-  add('headline', d.headline)
+  // the headline is the delta read without its struck words (A1): one sentence, one claim
   add('delta', deltaText(d.delta))
   if (d.delta.kind === 'changed' && d.delta.segments.some((g) => g.t === 'del')) add('deltaOld', deltaOldText(d.delta))
   for (const s of sentences(d.whatChanged)) add('whatChanged', s)
@@ -362,15 +382,29 @@ export function resolveQuote(q: { text: string; label: string } | null | undefin
 }
 
 /** The quote a story may publish, or null with the reason it is dropped. */
+const REPORTED = /\b(?:[A-Z][\w.'-]+(?:\s+[A-Z][\w.'-]+)*)\s+(?:wrote|writes|said|says|told|noted|argued|put it|explained)\b|\baccording to\s+[A-Z@]|\bas\s+(?:the\s+)?[^,]{0,80}\b(?:wrote|said|noted|put it)\b/
+
 export function storyQuote(d: StoryDraft, texts: Record<string, string>, cutShort: Set<string> = new Set()): { quote: ResolvedQuote | null; dropped?: string } {
   const r = resolveQuote(d.quote, texts, cutShort)
   if (!r.quote) return r
+  // A2: a passage in which the author reports someone else's words is not that person's quote
+  if (REPORTED.test(r.quote.text)) return { quote: null, dropped: "reports someone else's words" }
   const about = contentWords(`${d.headline} ${deltaText(d.delta)} ${d.whatChanged} ${d.why} ${d.details.join(' ')}`)
   const qw = [...contentWords(r.quote.text)]
   if (!qw.some((w) => about.has(w))) return { quote: null, dropped: 'shares no word with the rest of the story' }
   // a third telling of the same fact: the headline and the delta already say it
   const told = new Set([...contentWords(`${d.headline} ${deltaText(d.delta)}`)].map(stem))
   if (qw.length && qw.filter((w) => told.has(stem(w))).length / qw.length >= 0.75) return { quote: null, dropped: 'repeats what the headline and the delta say' }
+  // a quote adds something why does not already say (E5)
+  const why = new Set([...contentWords(d.why)].map(stem))
+  if (qw.length && qw.filter((w) => why.has(stem(w))).length / qw.length >= 0.6) return { quote: null, dropped: 'repeats what why says' }
+  // nor a sentence of it that is a detail or what changed again (sentences an extractor glued
+  // together, "sign-in.Subscribe", are split too)
+  const told2 = [d.whatChanged, ...d.details].flatMap((f) => String(f ?? '').split(/(?<=[.!?])\s+/)).map((x) => new Set([...contentWords(x)].map(stem))).filter((x) => x.size >= 4)
+  for (const part of r.quote.text.split(/(?<=[.!?])\s+|(?<=[a-z][.!?])(?=[A-Z])/)) {
+    const pw = [...contentWords(part)].map(stem)
+    if (pw.length >= 4 && told2.some((t) => pw.filter((w) => t.has(w)).length / pw.length >= 0.6)) return { quote: null, dropped: 'repeats a sentence the story already has' }
+  }
   return r
 }
 
@@ -426,11 +460,16 @@ export function checkSentences(d: StoryDraft, ctx: JudgeContext, r: JudgeResult)
     for (const t of hardTokens(s.sentence)) if (!hasToken(normTexts[label], t)) fail(r, 'token-missing', `"${t}" is not in ${label} as a whole token (${s.field}: "${clip(s.sentence, 60)}")`, { ...at, untrusted: t })
     const ns = negations(s.sentence).join(',')
     const nn = negations(snippet).join(',')
-    if (ns !== nn) chk.flags.push(`negation differs: sentence [${ns || 'none'}], snippet [${nn || 'none'}]`)
+    // flags are fixed codes: what goes to the verifier carries no words of the draft
+    if (ns !== nn) chk.flags.push('negation-differs')
     const novel = novelWords(s.sentence, prefixes)
-    if (novel.length >= 3) fail(r, 'novel-words', `words in no fetched text: ${novel.join(', ')} ("${clip(s.sentence)}")`, { ...at, untrusted: novel.join(', ') })
-    else if (novel.length) chk.flags.push(`words in no fetched text: ${novel.join(', ')}`)
+    // F2: a few connecting words ("according", "points", "sits") are prose, for the verifier to
+    // judge; code fails only a sentence that is mostly words no text has
+    const own = novelWords(s.sentence, new Set())
+    if (novel.length >= 3 && novel.length / Math.max(1, own.length) >= 0.5) fail(r, 'novel-words', `words in no fetched text: ${novel.join(', ')} ("${clip(s.sentence)}")`, { ...at, untrusted: novel.join(', ') })
+    else if (novel.length) chk.flags.push('novel-words')
   })
+  checkSpeakers(d, ctx, r)
   for (const c of r.sentences) for (const f of c.flags) r.flags.push({ i: c.i, sentence: c.sentence, flag: f })
   r.stats.flagged = r.sentences.filter((c) => c.flags.length).length
   // the quote: found, widened and rendered by code; dropped (never failed) when it cannot be
@@ -488,7 +527,16 @@ export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   }
   // the struck words are always gone: what is left is a whole sentence, the subject and then a verb
   const opener = subjects.filter((x) => norm(line).startsWith(norm(x))).sort((a, b) => b.length - a.length)[0] ?? ''
-  const rest = line.slice(opener.length).trim().replace(/`[^`]*`/g, 'X')
+  let rest = line.slice(opener.length).trim().replace(/`[^`]*`/g, 'X')
+  // A1: both actors when both made it ("Anthropic and OpenAI ..."), and whose it is ("... OpenAI's own migration")
+  for (const x of subjects) {
+    const m = rest.match(new RegExp(`^and\\s+${escapeRe(x)}(?=$|[^A-Za-z0-9])`, 'i'))
+    if (m) {
+      rest = rest.slice(m[0].length).trim()
+      break
+    }
+  }
+  if (/^('s|’s)\s/.test(rest) || /^\S+('s|’s)\s/.test(rest)) rest = rest.replace(/^\S*('s|’s)\s+((?:[\w-]+\s+){0,3}?)(?=\S+\s+(?:is|are|was|were|has|have|will|can|[a-z]{3,}(?:s|ed))\b)/i, '')
   if (/^`/.test(line.slice(opener.length).trim())) fail(r, 'delta-stacked-subject', `a command or flag is stacked onto the subject before the verb: "${clip(line)}"`, at)
   if (!looksLikeVerbPhrase(rest)) fail(r, 'delta-no-verb', `read without its struck words, the delta has no verb after the subject: "${clip(line)}"`, at)
   // an insertion is a whole phrase that starts with its verb, at a phrase boundary (amendment 8)
@@ -566,13 +614,20 @@ export function checkWriting(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   }
 }
 
-export function checkLengths(d: StoryDraft, r: JudgeResult) {
-  if (!d.headline || d.headline.length > 80) fail(r, 'headline-long', `headline is ${d.headline?.length ?? 0} chars; 1 to 80`, { field: 'headline' })
+export function checkLengths(d: StoryDraft, r: JudgeResult, brief = false) {
+  if (!d.headline) fail(r, 'headline-long', 'the delta gives no headline', { field: 'delta' })
   const wc = sentences(d.whatChanged).length
-  if (wc < 2 || wc > 4) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 2 to 4`, { field: 'whatChanged' })
   const wy = sentences(d.why).length
-  if (wy < 2 || wy > 3) fail(r, 'why-count', `why has ${wy} sentences; 2 to 3`, { field: 'why' })
-  if (d.details.length < 2 || d.details.length > 6) fail(r, 'details-count', `${d.details.length} details; 2 to 6`, { field: 'details' })
+  // a brief (E4): the headline, the delta, one or two sentences of what changed, one sentence of why, nothing else
+  if (brief) {
+    if (wc < 1 || wc > 2) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 1 to 2 in a brief`, { field: 'whatChanged' })
+    if (wy !== 1) fail(r, 'why-count', `why has ${wy} sentences; 1 in a brief`, { field: 'why' })
+    if (d.details.length) fail(r, 'details-count', `${d.details.length} details; none in a brief`, { field: 'details' })
+  } else {
+    if (wc < 2 || wc > 4) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 2 to 4`, { field: 'whatChanged' })
+    if (wy < 2 || wy > 3) fail(r, 'why-count', `why has ${wy} sentences; 2 to 3`, { field: 'why' })
+    if (d.details.length < 2 || d.details.length > 4) fail(r, 'details-count', `${d.details.length} details; 2 to 4`, { field: 'details' })
+  }
   d.details.forEach((x, k) => {
     if (x.length > 220) fail(r, 'detail-long', `detail is ${x.length} chars; at most 220: "${clip(x)}"`, { field: 'details', n: k + 1 })
   })
@@ -618,15 +673,19 @@ export function checkContract(story: Story, r: JudgeResult) {
  * The whole judge. `story` is the draft assembled into the contract's Story shape. `cleared` holds
  * the indexes of sentences the verifier answered "supported": their flags no longer block.
  */
-export function judge(d: StoryDraft, story: Story, ctx: JudgeContext, cleared: Set<number> = new Set()): JudgeResult {
+export function judge(d0: StoryDraft, story: Story, ctx: JudgeContext, cleared: Set<number> = new Set()): JudgeResult {
+  // A1: the headline is the delta as it reads now; a separately written one is never judged or published
+  const d: StoryDraft = { ...d0, ...(d0.delta && Array.isArray(d0.delta.segments) ? { headline: headlineOf(d0.delta) } : {}), claims: Array.isArray(d0.claims) ? d0.claims.filter((c) => c?.field !== 'headline') : [] }
   const r: JudgeResult = { pass: false, codePass: false, failures: [], codes: [], flags: [], sentences: [], quote: null, stats: { claims: Array.isArray(d.claims) ? d.claims.length : 0, sentences: 0, snippetsFound: 0, flagged: 0 } }
-  if (!Array.isArray(d.claims)) d.claims = []
   checkSentences(d, ctx, r)
   checkDelta(d, ctx, r)
   checkWriting(d, ctx, r)
-  checkLengths(d, r)
+  checkLengths(d, r, !!ctx.brief)
   checkStyle(d, ctx, r)
   checkContract(story, r)
+  if (ctx.author && !d.headline.toLowerCase().includes(ctx.author.toLowerCase())) fail(r, 'post-attribution', `headline must name the post's author, ${ctx.author}`, { field: 'headline' })
+  checkAttributionRepeats(d, r)
+  checkReferents(d, r)
   r.failures = [...new Set(r.failures)]
   const seenCodes = new Set<string>()
   r.codes = r.codes.filter((c) => {
@@ -643,17 +702,134 @@ export function judge(d: StoryDraft, story: Story, ctx: JudgeContext, cleared: S
 /** The writer's JSON to a draft: trimmed fields, segments that carry their own spaces, no empty quote. */
 export function toDraft(o: any): StoryDraft {
   const segs = Array.isArray(o?.delta?.segments) ? o.delta.segments : []
+  const delta = { kind: o?.delta?.kind, segments: normaliseSegments(segs) }
   return {
     topic: String(o?.topic ?? ''),
-    headline: String(o?.headline ?? '').trim(),
-    delta: { kind: o?.delta?.kind, segments: normaliseSegments(segs) },
+    headline: headlineOf(delta),
+    delta,
     whatChanged: String(o?.whatChanged ?? '').trim(),
     why: String(o?.why ?? '').trim(),
     details: (Array.isArray(o?.details) ? o.details : []).map((x: unknown) => String(x ?? '').trim()).filter(Boolean),
     quote: typeof o?.quote?.text === 'string' && o.quote.text.trim() ? { text: o.quote.text.trim(), label: String(o.quote.label ?? o.quote.source ?? '').trim() } : null,
-    claims: (Array.isArray(o?.claims) ? o.claims : []).map((c: any) => ({ field: c?.field, sentence: String(c?.sentence ?? ''), snippet: String(c?.snippet ?? ''), text: String(c?.text ?? '') })),
+    // a claim for a separately written headline (older answers) has no sentence to stand for
+    claims: (Array.isArray(o?.claims) ? o.claims : []).filter((c: any) => c?.field !== 'headline').map((c: any) => ({ field: c?.field, sentence: String(c?.sentence ?? ''), snippet: String(c?.snippet ?? ''), text: String(c?.text ?? '') })),
   }
 }
 
 export const clip = (s: string, n = 80) => (s.length > n ? s.slice(0, n - 3) + '...' : s)
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Words that claim more scope than a source's "can", "may" or "in our tests" (A4). */
+const UNIVERSAL = /\b(whenever|always|every|any|never|guarantees?|guaranteed|all)\b/i
+
+/** Words that make a claim of rank: the text must say it in those terms, and the sentence names who says it. */
+const SUPERLATIVE = /\b(best|fastest|cheapest|largest|biggest|smallest|strongest|highest|lowest|optimal|optimum|state[- ]of[- ]the[- ]art)\b/i
+
+/** The names a sentence may use for a speaker: the whole name, a handle with or without @, each long word of it. */
+export function speakerNames(speaker: string): string[] {
+  const out = new Set<string>()
+  const t = speaker.trim()
+  if (!t) return []
+  out.add(t.toLowerCase())
+  for (const m of t.matchAll(/@([A-Za-z0-9_]{2,15})/g)) {
+    out.add(`@${m[1].toLowerCase()}`)
+    out.add(m[1].toLowerCase())
+  }
+  // "Sebastian Raschka (@rasbt)", "Roman Olynyk and Zachary Chen", "Hugging Face": each name-like word of 4+ letters
+  for (const w of t.replace(/\([^)]*\)/g, ' ').split(/[\s,&]+|\band\b/)) if (/^[\p{L}][\p{L}'’.-]{3,}$/u.test(w) && !/^(the|blog|news|team|inc|labs?)$/i.test(w)) out.add(w.toLowerCase())
+  return [...out]
+}
+const names = (sentence: string, speaker: string) => {
+  const low = sentence.toLowerCase()
+  return speakerNames(speaker).some((n) => new RegExp(`(^|[^\\p{L}\\p{N}_@])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}_])`, 'u').test(low))
+}
+
+/** Identifiers of a model-like form ("Qwen3.6-35B-A3B", "GPT-4.5"): letters and digits joined by a hyphen. */
+const IDENT = /\b[A-Za-z][A-Za-z0-9.]*\d[A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+\b|\b[A-Za-z]+-\d[A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)*\b/g
+const skeleton = (t: string) => t.toLowerCase().replace(/\d+/g, '#')
+
+/**
+ * E2 and E6, per sentence and the text it cites: a claim from a text whose speaker is not the
+ * primary's names that speaker (the sentence itself, or the sentence before it in the same field
+ * citing the same text); a superlative is in the cited text and attributed; an identifier one text
+ * gives and another gives differently is flagged for the verifier ("sources-disagree").
+ */
+export function checkSpeakers(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
+  const sp = ctx.speakers ?? {}
+  const own = sp.T1 ?? ''
+  const normTexts: Record<string, string> = Object.fromEntries(Object.entries(ctx.texts).map(([k, v]) => [k, v.toLowerCase()]))
+  let prev: SentenceCheck | null = null
+  for (const s of r.sentences) {
+    const label = s.text
+    const at = { field: s.field, n: s.n }
+    const speaker = sp[label]
+    const named = !!speaker && (names(s.sentence, speaker) || (!!prev && prev.field === s.field && prev.text === label && names(prev.sentence, speaker)))
+    const same = !!speaker && !!own && (speaker.toLowerCase().includes(own.toLowerCase()) || own.toLowerCase().includes(speaker.toLowerCase()))
+    if (label in normTexts && speaker && own && !same && s.field !== 'deltaOld' && !named) {
+      fail(r, 'claim-attribution', `${s.field} sentence cites ${label} (another speaker) without naming it: "${clip(s.sentence)}"`, { ...at, untrusted: speaker.slice(0, 80) })
+    }
+    const sup = s.sentence.match(SUPERLATIVE)
+    if (sup && label in normTexts) {
+      const word = sup[1].toLowerCase().replace(/[- ]/g, '[- ]')
+      const inText = new RegExp(`\\b${word}\\b`, 'i').test(s.snippet) || new RegExp(`\\b${word}\\b`, 'i').test(normTexts[label])
+      if (!inText || !(speaker && names(s.sentence, speaker))) fail(r, 'superlative-unsupported', `"${sup[1]}" needs the cited text's words and its speaker named: "${clip(s.sentence)}"`, { ...at, untrusted: sup[1] })
+    }
+    // A4: a universal word the snippet does not have widens the source's scope: the verifier looks
+    const uni = s.sentence.match(UNIVERSAL)
+    if (uni && label in normTexts && !new RegExp(`\\b${uni[1]}\\b`, 'i').test(s.snippet) && !s.flags.includes('scope-widened')) s.flags.push('scope-widened')
+    // an identifier the cited text gives, that another text gives with other digits and never as written
+    if (label in normTexts && !ctx.versions?.length) {
+      for (const id of s.sentence.match(IDENT) ?? []) {
+        const sk = skeleton(id)
+        const disagree = Object.entries(normTexts).some(([k, txt]) => k !== label && !txt.includes(id.toLowerCase()) && (txt.match(IDENT) ?? []).some((o) => skeleton(o) === sk && o.toLowerCase() !== id.toLowerCase()))
+        if (disagree && !s.flags.includes('sources-disagree')) s.flags.push('sources-disagree')
+      }
+    }
+    prev = s
+  }
+}
+
+/** F3: an attribution that opens a sentence ("According to @x,", "Artificial Analysis says"). */
+const OPENING_ATTRIBUTION = /^(?:according to\s+([^,]{2,60}),|((?:@[\w]{1,15}|[A-Z][\w.&'-]*(?:\s+[A-Z][\w.&'-]*){0,3}?))\s+(?:says|said|reports|reported|notes|writes|wrote|lists|claims|estimates)\b)/i
+export function checkAttributionRepeats(d: StoryDraft, r: JudgeResult) {
+  const counts = new Map<string, { n: number; field: Field }>()
+  const fields: [Field, string[]][] = [['whatChanged', sentences(d.whatChanged ?? '')], ['why', sentences(d.why ?? '')], ['details', (d.details ?? []).flatMap((x) => sentences(x))]]
+  for (const [field, ss] of fields) for (const s of ss) {
+    const m = s.trim().match(OPENING_ATTRIBUTION)
+    if (!m) continue
+    const who = (m[1] ?? m[2] ?? '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '')
+    if (!who) continue
+    const c = counts.get(who) ?? { n: 0, field }
+    c.n++
+    counts.set(who, c)
+  }
+  for (const [who, c] of counts) if (c.n > 2) fail(r, 'attribution-repeated', `${c.n} sentences open with the same attribution (${who}); name the speaker in the marked line and at most once more`, { field: c.field, untrusted: who })
+}
+
+/** F5: a field's first sentence leans on a thing named only elsewhere ("earlier than that"). */
+const DANGLING = /\bthan (?:that|this|those|these)\b|\b(?:this|that) (?:same )?(?:change|update|move|deadline|plan)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|^(?:it|this|that|these|those|they|such)\b|^the (?:\w+ )?(?:feature|change|update|release|fix|reconnect|move|migration|weakness(?:es)?|findings?|issue|problem|flag|setting)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\b(?:the|these) (?:\w+ )?(?:weaknesses|findings)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\bcalls? (?:the|this) (?:feature|change|update)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)/i
+/** a noun phrase that names its own subject ("the weaknesses found by ...", "the migration of ...") does not lean */
+/** C2: a noun phrase that points back at the marked line, in any sentence of what changed or the details. */
+const POINTS_BACK = /^the (?:\w+ )?(?:feature|change|update|move|migration|weakness(?:es)?|findings?)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\bcalls? (?:the|this) (?:feature|change|update)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)/i
+/** C3: a sentence about the story or the page rather than the change. */
+const STORY_META = /^(?:the|this) (?:story|entry|article|piece|summary|changelog entry|post)(?![-\w])|\b(?:this|the) story (?:covers|is about|describes)\b|\bposted the (?:entry|changelog entry)\b/i
+/** A comparison whose other side only the marked line gives: "will finish the migration earlier." */
+const BARE_COMPARISON = /\b(?:earlier|later|sooner|faster|slower|cheaper|longer|shorter)\s*[.;]$/i
+export function checkReferents(d: StoryDraft, r: JudgeResult) {
+  const fields: [Field, string[]][] = [['whatChanged', sentences(d.whatChanged ?? '')], ['why', sentences(d.why ?? '')], ['details', (d.details ?? []).flatMap((x) => sentences(x))]]
+  for (const [field, ss] of fields) {
+    // the field's first sentence stands alone; a detail item's first sentence too
+    const starts = field === 'details' ? (() => { let k = 0; return (d.details ?? []).map((x) => { const at = k + 1; k += sentences(x).length; return at }) })() : [1]
+    ss.forEach((x, k) => {
+      const n = k + 1
+      const t = x.trim()
+      const meta = t.match(STORY_META)
+      if (meta) return fail(r, 'story-meta', `${field} sentence ${n} talks about the story, not the change ("${meta[0]}"): "${clip(t)}"`, { field, n, untrusted: meta[0] })
+      const m = starts.includes(n) ? t.match(DANGLING) : field !== 'why' ? t.match(POINTS_BACK) : null
+      if (m) return fail(r, 'dangling-referent', `${starts.includes(n) ? `the first sentence of ${field}${field === 'details' ? ' item' : ''}` : `${field} sentence ${n}`} leans on something not in it ("${m[0]}"): "${clip(t)}"`, { field, n, untrusted: m[0] })
+      // a comparison whose other side only the marked line gives, anywhere in the field
+      const c = t.match(BARE_COMPARISON) ?? t.match(/\bthan (?:that|this|those|these)\b/i)
+      if (c) fail(r, 'dangling-referent', `${field} says "${clip(t)}" and leaves what it is compared with to the marked line`, { field, n, untrusted: c[0] })
+    })
+  }
+}

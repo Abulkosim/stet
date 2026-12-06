@@ -78,6 +78,37 @@ export interface Trim {
   why: string; // the reason it was cut, a few words
 }
 
+/**
+ * The deeper layer, to browse after the edition: everything of each type seen in
+ * the window, kept or not. Built by code, no model.
+ * - threads:    posts and threads from X (found through feeds that link them, or sent by the reader)
+ * - videos:     new videos from followed channels; `note` says "Not transcribed" when only the listing was read
+ * - changelogs: one row per product that shipped in the window: latest version, `count` releases
+ * - repos:      repositories that shipped or that several items linked; `count` is how many items
+ */
+export type RestKind = 'threads' | 'videos' | 'changelogs' | 'repos';
+
+export interface RestItem {
+  id: string;
+  title: string; // for a post: its opening words, cut at a word boundary
+  source: string; // who published it: a channel, an account, a repository
+  kind: SourceKind;
+  url: string;
+  published?: string;
+  by?: string; // "@handle" for a post
+  note?: string; // a few plain words: "Not transcribed", "12 min", "sent by you"
+  count?: number;
+  summary?: string; // one line copied from the source by code, never written by a model: for a release, the first change in its notes. At most 160 characters
+  versions?: string; // changelog rows: what `count` covers, e.g. "2.1.336 to 2.1.338"
+  storyId?: string; // set when this item is part of a story in today's edition
+}
+
+export interface RestSection {
+  kind: RestKind;
+  items: RestItem[]; // newest first, at most 40
+  more: number; // how many further items were seen but not listed
+}
+
 export interface Edition {
   schemaVersion: typeof SCHEMA_VERSION;
   number: number;
@@ -96,12 +127,14 @@ export interface Edition {
   stories: Story[];
   trims: Trim[];
   noise: { label: string; count: number; atLeast?: boolean }[];
+  rest?: RestSection[]; // at most one section per kind; absent in editions made before the deeper layer
 }
 
 const DELTA_KINDS = ['changed', 'added', 'removed', 'stands'];
 const SEGMENT_TYPES = ['text', 'del', 'ins', 'keep'];
 const SOURCE_KINDS = ['blog', 'changelog', 'release', 'docs', 'paper', 'video', 'post', 'thread', 'repo'];
 const EVIDENCE = ['full', 'partial', 'listing'];
+const REST_KINDS = ['threads', 'videos', 'changelogs', 'repos'];
 
 function isStr(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0;
@@ -222,6 +255,37 @@ export function validateEdition(e: any): string[] {
     if (!isObj(n) || !isStr(n.label) || !Number.isInteger(n.count) || n.count < 0) return bad(`noise[${i}]`, 'needs label and count');
     if (n.atLeast !== undefined && typeof n.atLeast !== 'boolean') bad(`noise[${i}].atLeast`, 'must be true or false');
   });
+  if (e.rest !== undefined) {
+    if (!Array.isArray(e.rest)) bad('rest', 'must be an array');
+    else {
+      const seenKinds = new Set<string>();
+      const restIds = new Set<string>();
+      e.rest.forEach((sec: any, i: number) => {
+        const p = `rest[${i}]`;
+        if (!isObj(sec) || !REST_KINDS.includes(sec.kind)) return bad(p, 'unknown kind');
+        if (seenKinds.has(sec.kind)) bad(p, 'one section per kind');
+        seenKinds.add(sec.kind);
+        if (!Number.isInteger(sec.more) || sec.more < 0) bad(`${p}.more`, 'must be a non-negative integer');
+        if (!Array.isArray(sec.items) || sec.items.length > 40) return bad(`${p}.items`, 'must be an array of at most 40');
+        sec.items.forEach((it: any, j: number) => {
+          const q = `${p}.items[${j}]`;
+          if (!isObj(it)) return bad(q, 'not an object');
+          if (!isStr(it.id)) bad(`${q}.id`, 'missing');
+          else if (restIds.has(it.id)) bad(`${q}.id`, 'duplicate');
+          else restIds.add(it.id);
+          for (const k of ['title', 'source']) if (!isStr(it[k])) bad(`${q}.${k}`, 'missing');
+          if (!SOURCE_KINDS.includes(it.kind)) bad(`${q}.kind`, 'unknown kind');
+          if (!isHttpUrl(it.url)) bad(`${q}.url`, 'must be an http(s) url');
+          if (it.published !== undefined && (!isStr(it.published) || Number.isNaN(Date.parse(it.published)))) bad(`${q}.published`, 'must be an ISO date');
+          for (const k of ['by', 'note', 'versions']) if (it[k] !== undefined && !isStr(it[k])) bad(`${q}.${k}`, 'must be text');
+          if (it.summary !== undefined && (!isStr(it.summary) || it.summary.length > 160)) bad(`${q}.summary`, 'must be text of at most 160 characters');
+          if (isStr(it.title) && it.title.length > 160) bad(`${q}.title`, 'at most 160 characters');
+          if (it.count !== undefined && (!Number.isInteger(it.count) || it.count < 1)) bad(`${q}.count`, 'must be a positive integer');
+          if (it.storyId !== undefined && !e.stories.some((s: any) => s?.id === it.storyId)) bad(`${q}.storyId`, 'no such story');
+        });
+      });
+    }
+  }
   const noiseSum = e.noise.reduce((a: number, n: any) => a + (Number.isInteger(n?.count) ? n.count : 0), 0);
   if (noiseSum !== c.routine) bad('noise', 'counts must add up to counts.routine');
   return out;

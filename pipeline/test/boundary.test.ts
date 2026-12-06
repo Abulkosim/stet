@@ -225,7 +225,8 @@ test('finding 5: the fragment shortcut needs the same origin; a summary is listi
   try {
     const src: any = { id: 'cl', name: 'Changelog', method: 'rss', url: 'https://changes.example/changelog/rss.xml', htmlUrl: 'https://changes.example/changelog', entryPage: true, kind: 'changelog', org: 'C' }
     const other = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: `${s.url}/changelog#x`, canonicalUrl: '', published: null, summaryText: 's'.repeat(200), links: [] } as any, src)
-    assert.equal(other.method, 'readability', 'another origin is fetched, not taken from the feed')
+    // fetched, not taken from the feed; the page has no entry #x, so the link has no text (never the whole page)
+    assert.deepEqual([other.method, other.ok], ['anchor-section', false], 'another origin is fetched, not taken from the feed')
     const sum = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, summaryText: 'A summary of the entry, two sentences long. Nothing more.', links: [] } as any, src)
     assert.equal(sum.evidence, 'listing')
     const full = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, contentText: 'The whole entry as the feed carries it. '.repeat(3), links: [] } as any, src)
@@ -249,10 +250,11 @@ test('row 5: the shortcut is for configured entry pages only, and an identity qu
     const entry = { id: 'c', sourceId: 'n', title: 't', url: `${s.url}/item?id=2#x`, canonicalUrl: '', published: null, contentText: 'The feed body of the entry. '.repeat(4), links: [] } as any
     // same origin and path, a different ?id=: fetched, not taken from the feed
     const a = await fetchFullText(entry, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, entryPage: true, kind: 'news', org: 'N' } as any)
-    assert.equal(a.method, 'readability')
+    // (fetched; the page has no entry #x, so the entry is unavailable rather than the whole page)
+    assert.equal(a.method, 'anchor-section')
     // a source not configured as an entry page: fetched, even for the listing page itself
     const b = await fetchFullText({ ...entry, url: `${listing}#x` }, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, kind: 'news', org: 'N' } as any)
-    assert.equal(b.method, 'readability')
+    assert.equal(b.method, 'anchor-section')
     assert.equal(hits, 2)
   } finally {
     testHooks.allowLoopback = false
@@ -292,11 +294,13 @@ test('finding 5: a missing primary text stops the story; another text never beco
   const ob = storeBody('Other body. '.repeat(30))
   db.prepare("INSERT OR REPLACE INTO texts (item_id, url, ok, method, chars, file, digest, evidence, content_hash, links, fetched_at) VALUES ('o:1', 'https://other.example/o', 1, 'readability', 300, ?, ?, 'full', 'h', '[]', 'x')").run(ob.file, ob.digest)
   const ctx: any = { sourceById: new Map([['cl', src], ['other', { ...src, id: 'other', name: 'Other', org: 'O' }]]) }
-  const c: any = { storyId: 's', primary: 'p:1', members: ['p:1', 'o:1'], attached: [], versions: [], binding: { itemId: 'p:1', url: 'https://changes.example/c#p', method: 'source-body', digest: pb.digest, file: pb.file, evidence: 'listing', chars: 420 } }
+  const c: any = { storyId: 's', primary: 'p:1', members: ['p:1', 'o:1'], attached: [], versions: [], binding: { itemId: 'p:1', url: 'https://changes.example/c#p', method: 'source-body', digest: pb.digest, file: pb.file, evidence: 'partial', chars: 420 } }
   const texts = buildTexts(c, ctx)
   assert.equal(texts[0].itemId, 'p:1')
   assert.equal(texts[0].url, 'https://changes.example/c#p')
-  assert.equal(evidenceFor(texts[0]), 'listing', 'listing evidence stays listing')
+  assert.equal(evidenceFor(texts[0]), 'partial', 'the bound evidence is kept')
+  // a listing never leads: the primary is judged again on its binding
+  assert.throws(() => buildTexts({ ...c, binding: { ...c.binding, evidence: 'listing' } }, ctx), BindingError)
   // the bound body disappears: the story cannot be written, and T2 is not promoted
   writeFileSync(join(DATA, 'texts', pb.file), 'gone')
   assert.throws(() => buildTexts(c, ctx), BindingError)
@@ -386,4 +390,42 @@ test('review 3 #5: a stored article with no revision signal is fetched again on 
   assert.equal(reusableText({ ...have, content_hash: 'h1' }, { ...row, content_hash: 'h1' }, now, true), true, 'a content hash that still matches: reuse')
   assert.equal(reusableText({ ...have, content_hash: 'h1' }, { ...row, content_hash: 'h2' }, now, true), false, 'the hash changed: refetch')
   assert.equal(reusableText(have, row, now, false), false, 'the stored body is gone: refetch')
+})
+
+// review 2026-12-06 finding 9: a bodyless 304 labelled gzip is not decoded; the cached body is used
+test('finding 9 (2026-12-06): a gzip 200, then a 304 labelled gzip with no body, through the real cache path', async () => {
+  testHooks.allowLoopback = true
+  const body = JSON.stringify([{ id: 1, tag_name: 'v1.0.0', html_url: 'https://github.com/a/b/releases/tag/v1.0.0', body: 'notes' }])
+  let n = 0
+  const s = await serve((req, res) => {
+    n++
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304, { 'content-encoding': 'gzip', etag: '"v1"' })
+      return res.end()
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', etag: '"v1"' })
+    res.end(gzipSync(body))
+  })
+  try {
+    const a = await fetchText(`${s.url}/releases`, { conditional: true })
+    assert.equal(a.status, 200)
+    assert.equal(a.body, body)
+    const b = await fetchText(`${s.url}/releases`, { conditional: true })
+    assert.equal(b.error, undefined)
+    assert.equal(b.notModified, true)
+    assert.equal(b.body, body, 'the cached body')
+    // a truncated gzip 200 is still refused
+    const t = await serve((_req, res) => {
+      res.writeHead(200, { 'content-encoding': 'gzip' })
+      res.end(gzipSync(body).subarray(0, 12))
+    })
+    try {
+      await assert.rejects(safeGet(`${t.url}/x`), (e: any) => e instanceof NetError)
+    } finally {
+      t.server.close()
+    }
+  } finally {
+    s.server.close()
+    testHooks.allowLoopback = false
+  }
 })

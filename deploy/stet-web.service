@@ -1,0 +1,35 @@
+# The app on 127.0.0.1:5311, reading the editions under STET_DATA_DIR.
+# A systemd user unit; see deploy/README.md. Build first: pnpm --dir web build
+[Unit]
+Description=Stet: the web app
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/work/stet/web
+# STET_DATA_DIR, STET_OWNER_KEY and where the app is reached (no GitHub token); outside git
+EnvironmentFile=%h/.config/stet/web.env
+Environment=HOST=127.0.0.1
+Environment=PORT=5311
+Environment=NODE_ENV=production
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/work/stet/deploy/node.sh server.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=400M
+# the app writes only data/reader/ (settings, sent links, sessions, its lock); the editions, the
+# manifest, the database and the status files are read-only to it. The folder must exist before
+# the unit starts (deploy/README.md). If the repository or STET_DATA_DIR is elsewhere, change
+# this path, WorkingDirectory and ExecStart to match.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/work/stet/data/reader
+# the tick's environment file (the GitHub token) is not the app's to read
+InaccessiblePaths=-%h/.config/stet/tick.env
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=default.target

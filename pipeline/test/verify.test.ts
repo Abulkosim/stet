@@ -23,7 +23,7 @@ const recorded = new RecordedWriter(
   'claude-cli-verifier',
   rec.answers.map((a: any) => ({ match: (system: string, prompt: string) => sha(system + '\u0000' + prompt) === a.promptSha, output: a.output, model: a.model })),
 )
-const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source, openai/codex releases (release)' : 'commentary, Simon Willison (post)', body: body as string, truncated: false }))
+const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source' : 'commentary', kind: label === 'T1' ? 'release' : 'blog', sourceId: label === 'T1' ? 'gh-openai-codex' : 'simonwillison', source: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', credit: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', publisher: label === 'T1' ? 'OpenAI' : 'Simon Willison', body: body as string, truncated: false }))
 
 test('the recording was made with the current verifier prompt', () => {
   assert.equal(rec.system, sha(VERIFIER_SYSTEM), 'the verifier prompt changed: run `node scripts/verifier-live.ts --record`')
@@ -58,6 +58,10 @@ for (const m of mutations()) {
       const lead = v.verdicts.find((x) => x.field === 'delta')
       assert.ok(v.headlineConsistent!.verdict === 'no' || lead?.verdict !== 'supported', v.headlineConsistent!.reason)
       if (v.headlineConsistent!.verdict === 'no') assert.ok(verdictCodes(v).some((c) => c.code === 'headline-inconsistent' && c.field === 'delta'))
+    } else if (m.target === 'delta_stands_alone') {
+      // caught in code (the delta must open with what it is about) or by the verifier's sixth question
+      assert.ok(r.codePass === false || v.deltaStandsAlone!.verdict === 'no', v.deltaStandsAlone?.reason)
+      if (v.deltaStandsAlone?.verdict === 'no') assert.ok(verdictCodes(v).some((c) => c.code === 'delta-not-standalone' && c.field === 'delta'))
     } else if (m.target === 'headline_reads_cleanly') {
       assert.equal(v.headlineReadsCleanly!.verdict, 'no', v.headlineReadsCleanly!.reason)
       assert.ok(verdictCodes(v).some((c) => c.code === 'headline-unclear' && c.field === 'delta'))
@@ -82,9 +86,9 @@ test('which layer catches which mutation', async () => {
   assert.equal(byName['wrong smaller version'].codePass, false)
   assert.equal(byName['false fact inside an instruction'].codePass, false)
   // code flags these and leaves them to the verifier
-  assert.ok(byName['reversed claim'].flags.some((f) => f.flag.startsWith('negation differs')))
-  assert.ok(byName['appended unsupported benefit'].flags.some((f) => f.flag.includes('lifetime')))
-  assert.ok(byName['invented old state'].flags.some((f) => f.flag.includes('charged')))
+  assert.ok(byName['reversed claim'].flags.some((f) => f.flag === 'negation-differs'))
+  assert.ok(byName['appended unsupported benefit'].flags.some((f) => f.flag === 'novel-words'))
+  assert.ok(byName['invented old state'].flags.some((f) => f.flag === 'novel-words'))
   // and this one only the verifier can see: every sentence is sourced, but why explains another change
   assert.equal(byName['why about another change'].pass, true)
   assert.equal(byName['reversed claim'].pass, false)
@@ -114,10 +118,10 @@ test('defect 4: a "changed" delta sends its complete old reading to the verifier
 })
 
 test('defect 8: the answer must hold exactly the expected numbers, each once with a reason, and a why answer', () => {
-  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } }
+  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } }
   assert.deepEqual(verifierAnswerProblems(ok, [0, 1]), [])
   // the review's answer: empty reasons, plus an out-of-range contradiction
-  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } }
+  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } }
   const p = verifierAnswerProblems(review, [0, 1])
   assert.ok(p.includes('number 0 has no reason') && p.includes('number 1 has no reason') && p.includes('unexpected number 9'), p.join('; '))
   assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0], ok.verdicts[0]] }, [0, 1]).some((x) => x.includes('answered twice')))
@@ -126,14 +130,16 @@ test('defect 8: the answer must hold exactly the expected numbers, each once wit
   assert.ok(verifierAnswerProblems({ ...ok, why_adds_to_headline: undefined }, [0, 1]).some((x) => x.startsWith('why_adds_to_headline')))
   assert.ok(verifierAnswerProblems({ ...ok, headline_reads_cleanly: undefined }, [0, 1]).some((x) => x.startsWith('headline_reads_cleanly')))
   assert.ok(verifierAnswerProblems({ ...ok, headline_consistent_with_body: undefined }, [0, 1]).some((x) => x.startsWith('headline_consistent_with_body')))
+  assert.ok(verifierAnswerProblems({ ...ok, delta_stands_alone: undefined }, [0, 1]).some((x) => x.startsWith('delta_stands_alone')))
 })
 
 test('defect 8: a malformed answer fails the story closed and is never cached', async () => {
   const d = good()
-  d.headline = 'Codex CLI 0.174.0 adds Cloud chats from the terminal' // a prompt no recording answers
+  d.details[1] = 'The CLI ships with ripgrep 16.0.0 by default.' // a prompt no recording answers
+  d.claims[7].sentence = d.details[1]
   const r = judge(structuredClone(d), asStory(d), ctx)
   const n = r.sentences.length + (r.quote ? 1 : 0)
-  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } })
+  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } })
   const bad = new RecordedWriter('v-bad', [{ match: () => true, output: all('', [{ i: 99, reason: 'x', verdict: 'contradicted' }]) }])
   const v = await verifyDraft(bad, 'm', r, { texts: texts as any }, 'malformed')
   assert.equal(v.pass, false)
@@ -162,4 +168,22 @@ test('a verifier that cannot answer fails the story with a fixed code', async ()
   const v = await verifyDraft(broken, 'm', r, { texts: texts as any }, 'none')
   assert.equal(v.pass, false)
   assert.equal(v.error, 'verifier-no-recording')
+})
+
+// S2: a definite phrase ("the migration") means the thing the nearby text names
+const { jointGood, jointWrongYear, jointAsStory, jointCtx, jointTexts } = await import('./fixtures/joint-story.ts')
+test('S2: the joint statement: "their post-quantum migration" is stated by "the move to post-quantum cryptography ... the migration of our own systems": the verifier supports every sentence', async () => {
+  const d = jointGood()
+  const r = judge(structuredClone(d), jointAsStory(d), jointCtx)
+  assert.equal(r.codePass, true, JSON.stringify(r.failures))
+  const v = await verifyDraft(recorded, 'sonnet', r, { texts: jointTexts as any }, 'joint statement control')
+  assert.equal(v.error, undefined)
+  assert.equal(v.pass, true, JSON.stringify(v.verdicts.filter((x) => x.verdict !== 'supported')))
+})
+test('S2: the joint statement with the wrong year (2026 for 2027) is rejected', async () => {
+  const d = jointWrongYear()
+  const r = judge(structuredClone(d), jointAsStory(d), jointCtx)
+  const v = await verifyDraft(recorded, 'sonnet', r, { texts: jointTexts as any }, 'joint statement, wrong year')
+  const lead = v.verdicts.find((x) => x.field === 'delta')
+  assert.ok(!r.codePass || (lead && lead.verdict !== 'supported'), JSON.stringify(lead))
 })

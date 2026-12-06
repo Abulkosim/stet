@@ -1,0 +1,29 @@
+# Runs the tick once: an edition when one is due, else one line and exit.
+# Started by stet-tick.timer. A systemd user unit; see deploy/README.md.
+[Unit]
+Description=Stet: run the edition when due
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/work/stet
+# STET_DATA_DIR, and optionally GH_TOKEN and STET_NODE; outside git. Never the owner key.
+EnvironmentFile=%h/.config/stet/tick.env
+# claude (the writer) lives in ~/.local/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# node.sh finds node and refuses anything older than Node 24, with one clear line
+ExecStart=%h/work/stet/deploy/node.sh pipeline/scripts/tick.ts
+# one edition takes 5 to 15 minutes; never more than an hour
+TimeoutStartSec=1h
+# a shared 2-core machine: stay out of the way
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=1500M
+# hardening that leaves claude able to refresh its own login under ~/.claude
+NoNewPrivileges=yes
+ProtectSystem=full
+# the web app's environment file (the owner key) is not the tick's to read
+InaccessiblePaths=-%h/.config/stet/web.env
+RestrictSUIDSGID=yes
+LockPersonality=yes

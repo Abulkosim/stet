@@ -11,6 +11,7 @@
 	import { deltaParts, spoken } from '$lib/edition/delta.ts';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
+	import { Button } from '$lib/components/ui/button/index.js';
 	import SaveError from './SaveError.svelte';
 	import Name from './Name.svelte';
 
@@ -124,7 +125,7 @@
 				{#each story.alsoIn as s}<li><a href={s.url} aria-label={s.name}><Name text={s.name} out /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
 				{#if discussion}<li><a href={discussion.url} aria-label="Hacker News"><Name text="Hacker News" out /></a><span>{discussion.line}</span></li>{/if}
 			</ul>
-			<button class="more-close" type="button" onclick={closeFromEnd}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg><span>Close details</span></button>
+			<Button variant="bare" class="more-close" onclick={closeFromEnd}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg><span>Close details</span></Button>
 		</div>
 	</details>
 </article>

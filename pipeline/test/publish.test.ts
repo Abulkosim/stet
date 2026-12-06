@@ -13,7 +13,7 @@ process.env.STET_DATA_DIR = DATA
 const { makeCtx, saveStage, loadStage, beginStage, acquireLock } = await import('../src/run.ts')
 const { openDb } = await import('../src/db.ts')
 const { noiseStage } = await import('../src/stages/noise.ts')
-const { publishStage, reserveNumber, readManifest, loadManifest, recoverPublication, committedNumbers, shortTitle, RecoveryError } = await import('../src/stages/publish.ts')
+const { publishStage, reserveNumber, readManifest, loadManifest, recoverPublication, committedNumbers, shortTitle, postTrimTitle, RecoveryError } = await import('../src/stages/publish.ts')
 const { validateEdition } = await import('../../shared/edition.ts')
 const { validateManifest } = await import('../../shared/manifest.ts')
 const { FakeWriter } = await import('../src/writer/fake.ts')
@@ -165,7 +165,7 @@ function story(id: string, headline = 'OpenAI ships story one') {
 }
 const cand = (storyId: string, primary: string, t: string, extra: string[] = []) => ({ storyId, primary, title: t, members: [primary, ...extra], attached: [], versions: [], keys: [], score: 1, signals: {}, key: primary, eligible: true, binding: { itemId: primary, url: `https://openai.com/a?id=${primary.slice(-1)}`, method: 'readability', digest: 'd'.repeat(64), file: 'x.txt', evidence: 'full', chars: 400 } })
 /** Every stage publish reads, saved in order with lineage, as the CLI would. */
-function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: boolean } = {}) {
+function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: boolean; cutTitle?: string } = {}) {
   ctx.reads = {}
   saveStage(ctx, 'fetch', fetchOut())
   loadStage(ctx, 'fetch')
@@ -175,7 +175,7 @@ function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: bo
   // and a fourth cluster ranked below the editor's list becomes a code-assigned trim
   saveStage(ctx, 'rank', { clusters: 3, trains: 0, candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', o.title ?? 'Story two, with a title that goes on for a long while about many things that do not fit')], rest: [cand('s-three', 'github-changelog:1', 'Hundred')], hnLookups: 0 })
   loadStage(ctx, 'rank')
-  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', 'Story two, with a title that goes on for a long while about many things that do not fit')], fetched: 2, failed: 0 })
+  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', o.cutTitle ?? 'Story two, with a title that goes on for a long while about many things that do not fit')], fetched: 2, failed: 0 })
   loadStage(ctx, 'fulltext')
   saveStage(ctx, 'edit', { picks: [{ id: 's-one', by: 'editor' }], cuts: { 's-two': 'roundup' }, duplicateOf: {}, model: 'm', cached: false, filled: 0 })
   loadStage(ctx, 'fulltext')
@@ -371,28 +371,38 @@ test('refill: a cut pick keeps its own true reason; the refill takes its place a
   const m = readManifest(ED)!
   const e = JSON.parse(readFileSync(join(ED, m.edition.file), 'utf8'))
   assert.deepEqual(e.stories.map((s: any) => s.id), ['s-two'])
-  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-one', "Stet's summary failed its own writing check"], ['trim-s-three', 'below the cut on substance']])
+  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-one', 'Stet could not finish its summary; tried again next run'], ['trim-s-three', 'below the cut on substance']])
   assert.equal(e.counts.itemsSeen, e.counts.kept + e.counts.cut + e.counts.merged)
   const p = JSON.parse(readFileSync(join(ED, m.provenance.file), 'utf8'))
   assert.deepEqual(p.refills.map((r: any) => [r.storyId, r.replaces, r.published]), [['s-two', 's-one', true]])
   assert.equal(p.stories.find((s: any) => s.id === 's-one').verdict, 'failed the writing check')
 })
 
-test('trim titles: at most 60 characters, a clean shorter form when there is one, no tag, no site name, no ellipsis', () => {
+test('E9 trim titles: the original up to 110 characters; shortened only at a clause boundary or before a closing phrase; never on a function word or inside a name', () => {
   assert.equal(shortTitle('Short title'), 'Short title')
   assert.equal(shortTitle('[AINews] Anthropic joins OpenAI and MAI to show its pretraining curve'), 'Anthropic joins OpenAI and MAI to show its pretraining curve')
-  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography: recent advances in quantum computing and what they mean'), 'Joint statement from Anthropic and OpenAI on cryptography')
   assert.equal(shortTitle('Notes on prompt caching | Simon Willison’s Weblog'), 'Notes on prompt caching')
   assert.equal(shortTitle('Claude Code 2.1 - faster hooks'), 'Claude Code 2.1 - faster hooks', 'a dash before real words is kept')
-  // titles from the 2026-12-06 run
-  assert.equal(shortTitle('Commitment tuning: Training reasoning models without annotated rationales'), 'Commitment tuning')
-  assert.equal(shortTitle('Anthropic joins OpenAI and MAI to shows its Pretraining Curve.'), 'Anthropic joins OpenAI and MAI')
-  assert.equal(shortTitle('File checks for Inference hooks are in beta for Claude Enterprise organizations.'), 'File checks for Inference hooks are in beta')
-  assert.equal(shortTitle('Datasette in WebAssembly using Datasette Lite (Datasette Advent Day 4)'), 'Datasette in WebAssembly using Datasette Lite')
-  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography and recent advances in quantum computing'), 'Joint statement from Anthropic and OpenAI on cryptography')
-  const t = shortTitle('Story two, with a title that goes on for a long while about many things that do not fit')
-  assert.ok(t.length <= 60 && !t.endsWith('…') && !/\s(a|of|for|about|the)$/.test(t), t)
-  assert.ok('Story two, with a title that goes on for a long while about many things that do not fit'.startsWith(t))
+  // titles that fit stay whole: the distinguishing noun is never cut away
+  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on recent advances in cryptography'), 'Joint statement from Anthropic and OpenAI on recent advances in cryptography')
+  assert.equal(shortTitle('Commitment tuning: Training reasoning models without annotated rationales'), 'Commitment tuning: Training reasoning models without annotated rationales')
+  assert.equal(shortTitle('Use an Admin API key to read usage and cost reports for your organization'), 'Use an Admin API key to read usage and cost reports for your organization')
+  // the review's broken endings, from long titles: impossible now
+  const long = [
+    'Use an Admin API key to read usage and cost reports for every workspace, project and member of your organization in one call',
+    'Qwen4 leads the Artificial Analysis Intelligence Index among open-weight models of its size class and beats several larger dense models',
+    'We are excited to announce that our newest model is now available to everyone who builds with our platform across every region today',
+  ]
+  for (const t of long) {
+    const s = shortTitle(t)
+    assert.ok(s.length <= 110, s)
+    assert.ok(t.startsWith(s), s)
+    assert.doesNotMatch(s, /(to read|leads the Artificial|^We are)$/, s)
+    assert.doesNotMatch(s, /\s(a|an|the|to|of|for|and|or|in|on|we|are|is)$/i, s)
+  }
+  assert.equal(shortTitle(long[0]), 'Use an Admin API key to read usage and cost reports for every workspace')
+  // a post's trim title is its first full sentence
+  assert.equal(postTrimTitle('GLM-5.4 scores 42 on the index. More soon https://t.co/x', 'GLM-5.4 scores'), 'GLM-5.4 scores 42 on the index.'.replace(/\.$/, ''))
 })
 
 // ---------- review 3, defect 1: durable writes ----------
@@ -443,4 +453,20 @@ test('review 3 #5: a resumed run refuses to go on when an item row it snapshotte
   db.prepare("UPDATE items SET title = 'Corrected title' WHERE id = 'snap:1'").run()
   assert.deepEqual(rowsChangedSinceSnapshot(snap), ['snap:1'])
   assert.deepEqual(rowsChangedSinceSnapshot([{ id: 'snap:1', source_id: 's', canonical_url: 'x', noise: null }] as any), ['snap:1'], 'a snapshot without row digests cannot vouch for the rows')
+})
+
+// review 2026-12-06 finding 8: one post whose whole text is a tag never stops the edition
+test('finding 8 (2026-12-06): a cut post titled "[Update]" keeps a title, and the healthy story still publishes', () => {
+  assert.equal(shortTitle('[Update]'), '[Update]')
+  assert.equal(shortTitle('[AINews] [Update]'), '[AINews] [Update]')
+  assert.equal(shortTitle('   '), 'Untitled')
+  seed()
+  const ctx = ctxAt('2027-02-01T05:00:00Z')
+  stagesFor(ctx, { cutTitle: '[Update]' })
+  const r = publishStage(ctx)
+  assert.ok(!('unchanged' in r.out && r.out.unchanged))
+  const e = JSON.parse(readFileSync(join(ED, readManifest(ED)!.edition.file), 'utf8'))
+  assert.deepEqual(validateEdition(e), [])
+  assert.ok(e.trims.some((t: any) => t.title === '[Update]'))
+  assert.equal(e.stories.length, 1)
 })

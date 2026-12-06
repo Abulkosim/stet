@@ -1,8 +1,13 @@
-// What the reader saved ("stet"), kept on the device. IndexedDB first; localStorage
-// when IndexedDB cannot open (some private modes); memory as the last resort, so the
-// control still works for the session. No framework code here, so it can be tested in Node.
+// What the reader saved ("stet"), kept on this device and only here. IndexedDB first;
+// localStorage when IndexedDB cannot open (some private modes); memory as the last resort,
+// so the control still works for the session. No framework code here, so it can be tested
+// in Node.
+//
+// Every earlier version stored the same records in the same places. A record this version
+// cannot understand (a later kind, a damaged one) is kept as it is: it is not listed, and
+// nothing is ever written over it or in its place.
 
-import type { DeltaSegment, Story, Trim } from '$shared/edition.ts';
+import type { DeltaSegment, RestItem, RestKind, Story, Trim } from '$shared/edition.ts';
 
 /** The edition an item was saved from: enough to name it and to show its times. */
 export interface SavedEdition {
@@ -19,7 +24,7 @@ export interface SavedEdition {
  */
 export interface SavedItem {
   id: string;
-  kind: 'story' | 'trim';
+  kind: 'story' | 'trim' | 'rest';
   /** when it was saved, ISO */
   savedAt: string;
   edition: SavedEdition;
@@ -31,6 +36,8 @@ export interface SavedItem {
   story?: Story;
   /** version 2: the whole cut item */
   trim?: Trim;
+  /** a row of the rest, whole, with the section it was in */
+  rest?: RestItem & { section: RestKind };
   /** version 1, stories: the delta sentence only */
   delta?: { kind: string; segments: DeltaSegment[] };
   /** version 1, trims: why it was cut */
@@ -65,7 +72,7 @@ export function trimItem(trim: Trim, edition: SavedEdition): Omit<SavedItem, 'sa
 
 /** True when the item holds its whole text (saved by version 2, or upgraded since). */
 export function isWhole(item: SavedItem): boolean {
-  return item.kind === 'story' ? !!item.story : !!item.trim;
+  return item.kind === 'story' ? !!item.story : item.kind === 'rest' ? !!item.rest : !!item.trim;
 }
 
 /**
@@ -95,6 +102,8 @@ export interface Backend {
 }
 
 export const IDS_KEY = 'stet:saved-ids';
+/** What e7acb82 kept to sync Saved across devices; Saved no longer syncs, so these go. */
+export const RETIRED_KEYS = ['stet:saved-tombs', 'stet:saved-sync'];
 const LS_KEY = 'stet:saved';
 const DB = 'stet';
 const STORE = 'saved';
@@ -110,23 +119,30 @@ export function memoryBackend(): Backend {
 }
 
 export function localBackend(ls: Storage): Backend {
-  const read = (): Record<string, SavedItem> => {
+  /** The stored map, or null when what is stored does not read: then nothing is written over it. */
+  const read = (): Record<string, SavedItem> | null => {
     try {
-      return JSON.parse(ls.getItem(LS_KEY) || '{}');
+      const v = JSON.parse(ls.getItem(LS_KEY) || '{}');
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
     } catch {
-      return {};
+      return null;
     }
+  };
+  const writable = () => {
+    const all = read();
+    if (!all) throw new Error('the saves stored on this device could not be read, so they are kept as they are');
+    return all;
   };
   return {
     name: 'localstorage',
-    all: async () => Object.values(read()),
+    all: async () => Object.values(read() ?? {}),
     put: async (item) => {
-      const all = read();
+      const all = writable();
       all[item.id] = item;
       ls.setItem(LS_KEY, JSON.stringify(all));
     },
     delete: async (id) => {
-      const all = read();
+      const all = writable();
       delete all[id];
       ls.setItem(LS_KEY, JSON.stringify(all));
     },
@@ -205,6 +221,24 @@ export interface SaveStore {
   refresh(): Promise<void>;
   /** Replaces saved items in place (an upgrade); unknown ids are ignored. */
   replace(items: SavedItem[]): Promise<void>;
+  /** How many stored records this version cannot understand (kept, not listed). */
+  unknown(): number;
+}
+
+const KINDS = ['story', 'trim', 'rest'];
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A stored record this version can list: an item of a known kind, with what the list shows. */
+export function understood(v: unknown): v is SavedItem {
+  if (!isObj(v)) return false;
+  const e = v.edition;
+  return (
+    typeof v.id === 'string' && !!v.id &&
+    typeof v.kind === 'string' && KINDS.includes(v.kind) &&
+    typeof v.savedAt === 'string' && !Number.isNaN(Date.parse(v.savedAt)) &&
+    isObj(e) && typeof e.number === 'number' && typeof e.date === 'string' &&
+    typeof v.title === 'string' && typeof v.source === 'string' && typeof v.url === 'string'
+  );
 }
 
 /**
@@ -222,56 +256,68 @@ export function plain<T>(v: T): T {
 }
 
 export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setItem'>): Promise<SaveStore> {
-  let items = newestFirst(await backend.all());
-  const sync = () => {
+  const load = async () => {
+    const all: unknown[] = await backend.all();
+    items = newestFirst(all.filter(understood));
+    // ids held by records this version cannot read: never saved over
+    kept = new Set(all.filter((r) => !understood(r) && isObj(r) && typeof r.id === 'string').map((r) => (r as { id: string }).id));
+    odd = all.length - items.length;
+  };
+  let items: SavedItem[] = [];
+  let kept = new Set<string>();
+  let odd = 0;
+  await load();
+  const mirrorIds = () => {
     try {
       mirror?.setItem(IDS_KEY, JSON.stringify(items.map((i) => i.id)));
     } catch {
       /* quota or private mode: the mirror is only a hint */
     }
   };
-  sync();
+  mirrorIds();
   return {
     backend: backend.name,
     list: () => items,
     has: (id) => items.some((i) => i.id === id),
     async toggle(item, now = new Date()) {
+      if (kept.has(item.id)) throw new Error('a save this version cannot read is kept under the same id');
       const prev = items;
       if (items.some((i) => i.id === item.id)) {
         items = items.filter((i) => i.id !== item.id);
-        sync();
+        mirrorIds();
         try {
           await backend.delete(item.id);
         } catch (e) {
           items = prev;
-          sync();
+          mirrorIds();
           throw e;
         }
         return false;
       }
       const saved: SavedItem = { ...plain(item), savedAt: now.toISOString() };
       items = newestFirst([saved, ...items]);
-      sync();
+      mirrorIds();
       try {
         await backend.put(saved);
       } catch (e) {
         items = prev;
-        sync();
+        mirrorIds();
         throw e;
       }
       return true;
     },
     async refresh() {
-      items = newestFirst(await backend.all());
-      sync();
+      await load();
+      mirrorIds();
     },
     async replace(next) {
       for (const it of plain(next)) {
-        if (!items.some((i) => i.id === it.id)) continue;
+        if (!understood(it) || !items.some((i) => i.id === it.id)) continue;
         await backend.put(it);
         items = newestFirst(items.map((i) => (i.id === it.id ? it : i)));
       }
-      sync();
+      mirrorIds();
     },
+    unknown: () => odd,
   };
 }

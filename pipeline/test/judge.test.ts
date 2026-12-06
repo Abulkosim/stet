@@ -17,7 +17,7 @@ test('a story whose every sentence is supported passes', () => {
   assert.deepEqual(r.failures, [])
   assert.deepEqual(r.flags, [])
   assert.equal(r.pass, true)
-  assert.equal(r.sentences.length, 8)
+  assert.equal(r.sentences.length, 7) // A1: no separate headline sentence
   // the quote is the source's own sentence, found by code from the writer's words
   assert.deepEqual(r.quote && { text: r.quote.text, label: r.quote.label }, { text: 'Previously, Cloud chats could only be started from the web app.', label: 'T1' })
 })
@@ -30,7 +30,7 @@ test('finding 1, mutation 1: a reversed claim with a genuine snippet is flagged;
   d.claims[6].sentence = d.details[0]
   const r = run(d)
   assert.equal(r.pass, false)
-  assert.ok(r.flags.some((f) => f.flag.startsWith('negation differs')), JSON.stringify(r.flags))
+  assert.ok(r.flags.some((f) => f.flag === 'negation-differs'), JSON.stringify(r.flags))
   // even when everything else is fine, the flag blocks until the verifier answers "supported"
   assert.equal(r.codePass, true)
 })
@@ -51,7 +51,7 @@ test('finding 1, mutation 2b: with an exact claim, the appended benefit is flagg
   d.claims[6].sentence = d.details[0]
   const r = run(d)
   assert.equal(r.pass, false)
-  assert.ok(r.flags.some((f) => f.flag.includes('grant') && f.flag.includes('lifetime')), JSON.stringify(r.flags))
+  assert.ok(r.flags.some((f) => f.flag === 'novel-words'), JSON.stringify(r.flags))
 })
 
 test('finding 1, mutation 3: a smaller version inside a bigger one fails (6.0.0 is not in 16.0.0)', () => {
@@ -73,9 +73,9 @@ test('finding 2, mutation 4: an invented struck old state has no snippet and fai
   r = run(d)
   has(r, 'snippet not in the fetched text (T1)')
   // a real old state, sourced, with only the change marked, passes the code judge
-  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud` and reopen one later.' }] }
-  d.claims[1].sentence = 'Codex CLI can start a Cloud chat with `codex --cloud` and reopen one later.'
-  d.claims[d.claims.length - 1] = { field: 'deltaOld', sentence: 'Codex CLI could not start a Cloud chat with `codex --cloud` and reopen one later.', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' }
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud`.' }] }
+  d.claims[1].sentence = 'Codex CLI can start a Cloud chat with `codex --cloud`.'
+  d.claims[d.claims.length - 1] = { field: 'deltaOld', sentence: 'Codex CLI could not start a Cloud chat with `codex --cloud`.', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' }
   r = run(d)
   assert.deepEqual(r.failures, [])
 })
@@ -228,11 +228,12 @@ test('critic: the delta without its strike is a whole sentence; no "now" leading
   f.why = 'Codex CLI 0.174.0 starts Cloud chats with `codex --cloud`. `codex exec` now honors configured approvals for new chats.'
   f.claims[4] = { field: 'why', sentence: 'Codex CLI 0.174.0 starts Cloud chats with `codex --cloud`.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
   code(run(f), 'why-restates-headline')
+  // A1: a headline the writer wrote on its own is never judged or published: the delta is the headline
   const g = good()
   g.headline = 'Codex CLI Cloud chats could start only from the web app before'
   const r = run(g)
-  assert.equal(r.quote, null)
-  assert.match(r.quoteDropped!, /repeats/)
+  assert.ok(!r.sentences.some((x) => x.field === 'headline'))
+  assert.ok(!r.failures.some((x) => x.includes('Cloud chats could start only')))
 })
 
 test('the delta: at most 110 characters, a 5-word strike, a 9-word insert, and only the change marked', () => {

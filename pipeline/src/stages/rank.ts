@@ -3,13 +3,15 @@
 // URLs, recency, match with config/topics.json, aggregators that corroborate it.
 // Releases of one product in the window travel together as one candidate (a release train):
 // three Claude Code patch releases are one story about the newest, with the others alongside.
-import { getItem, type ItemRow } from '../items.ts'
+import { getItem, metaOf, type ItemRow } from '../items.ts'
 import { hnFor } from '../hn.ts'
 import { getText, readText } from '../texts.ts'
 import { sha1, slugify } from '../util.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { MergeOut, StoredCluster } from './merge.ts'
 import type { Source } from '../types.ts'
+import { itemKind, isListingOnly, sentByYou, isPost } from '../kinds.ts'
+import { consequenceTier, firstPartyIndex, isFirstParty, isRelay, tierText, type Tier } from '../tiers.ts'
 
 export interface Candidate {
   key: string // the primary item's id
@@ -21,6 +23,12 @@ export interface Candidate {
   versions: string[] // release train, newest first
   keys: string[]
   score: number
+  listing?: boolean // every member is a listing only (videos): never a story, cut as not transcribed
+  sentByYou?: boolean // the reader sent one of its items: ranked up, never dropped silently
+  // R1: the consequence tier and first-party flag known before any full text is read (title, feed
+  // or changelog text, source); the tier from the full text replaces it from fulltext on
+  provisional?: { tier: Tier; firstParty: boolean; relay: boolean; post: boolean }
+  admitted?: 'must-act' // R1: in the pool for its consequence, past the score cut
   signals: {
     firstPartySources: number
     weight: number
@@ -49,7 +57,7 @@ export function choosePrimary(rows: ItemRow[], sourceById: Map<string, Source>):
     const sb = sourceById.get(b.source_id)!
     const agg = Number(sa.role === 'aggregator') - Number(sb.role === 'aggregator')
     if (agg) return agg
-    const k = (KIND_PRIORITY[sb.kind] ?? 0) - (KIND_PRIORITY[sa.kind] ?? 0)
+    const k = (KIND_PRIORITY[itemKind(b, sb)] ?? 0) - (KIND_PRIORITY[itemKind(a, sa)] ?? 0)
     if (k) return k
     const w = (sb.weight ?? 1) - (sa.weight ?? 1)
     if (w) return w
@@ -81,6 +89,58 @@ export function topicHits(text: string, topics: { name: string; keywords: string
  */
 export function storyIdFor(primaryItemId: string, src: Pick<Source, 'productName' | 'org' | 'name'>): string {
   return `${slugify(src.productName ?? src.org ?? src.name).slice(0, 40).replace(/-$/, '')}-${sha1(primaryItemId).slice(0, 10)}`
+}
+
+/** Who a story id is named after: a post's author, a sent article's site, else the source. */
+function idSource(r: ItemRow, src: Source): Pick<Source, 'productName' | 'org' | 'name'> {
+  const m = metaOf(r)
+  if (m.by) return { org: m.by.replace(/^@/, ''), name: m.by }
+  if (m.sentByYou) {
+    try {
+      return { org: new URL(r.url).hostname.replace(/^www\./, ''), name: src.name }
+    } catch {}
+  }
+  return src
+}
+
+/** R1: third-party posts among the scored candidates, and first-party must-act or cost changes admitted past the cut. */
+export const MAX_POSTS = 10
+export const MAX_MUST_ACT = 10
+
+/** R1: the consequence known at rank time: the title and the feed's or changelog's own text. */
+export function provisionalFor(c: Pick<Candidate, 'primary' | 'title'>, sourceById: Map<string, Source>, fpIndex = firstPartyIndex(sourceById)): NonNullable<Candidate['provisional']> {
+  const r = getItem(c.primary)!
+  const src = sourceById.get(r.source_id)
+  const known = r.content_text || readText(getText(r.id)) || r.summary_text || ''
+  const firstParty = isFirstParty(r, src, fpIndex)
+  const relay = isRelay(r, src, known.slice(0, 3000))
+  return { tier: consequenceTier(tierText(c.title, known), { firstParty, relay }), firstParty, relay, post: isPost(r) }
+}
+
+/**
+ * R1: the candidate pool from the writable clusters in score order. Posts not from the maker take
+ * at most MAX_POSTS of the n scored places, and the places they free go to the next clusters by
+ * score; every first-party change the reader must act on, or in cost, limits or access, joins past
+ * the cut whatever its score (newest first, then by score, at most MAX_MUST_ACT).
+ */
+export function candidatePool(writable: Candidate[], n: number) {
+  const head: Candidate[] = []
+  let posts = 0
+  for (const c of writable) {
+    if (head.length >= n) break
+    const thirdPartyPost = !!c.provisional?.post && !c.provisional.firstParty
+    if (thirdPartyPost && posts >= MAX_POSTS) continue
+    if (thirdPartyPost) posts++
+    head.push(c)
+  }
+  const inHead = new Set(head.map((c) => c.storyId))
+  const must = writable
+    .filter((c) => !inHead.has(c.storyId) && c.provisional?.firstParty && c.provisional.tier <= 1)
+    .sort((a, b) => a.signals.newestHoursAgo - b.signals.newestHoursAgo || b.score - a.score)
+    .slice(0, MAX_MUST_ACT)
+  for (const c of must) c.admitted = 'must-act'
+  const inPool = new Set([...inHead, ...must.map((c) => c.storyId)])
+  return { head, must, tail: writable.filter((c) => !inPool.has(c.storyId)), posts }
 }
 
 export async function rankStage(ctx: RunCtx) {
@@ -121,7 +181,7 @@ export async function rankStage(ctx: RunCtx) {
     const title = versions.length && src.productName && bareTag ? `${src.productName} ${versions[0]}` : primary.title
     cands.push({
       key: primary.id,
-      storyId: storyIdFor(primary.id, src),
+      storyId: storyIdFor(primary.id, idSource(primary, src)),
       title,
       primary: primary.id,
       members: allRows.map((r) => r.id),
@@ -129,6 +189,8 @@ export async function rankStage(ctx: RunCtx) {
       versions,
       keys: [...new Set(cs.flatMap((c) => c.keys))],
       score: 0,
+      ...(allRows.every(isListingOnly) ? { listing: true } : {}),
+      ...([...allRows, ...rowsOf(attached)].some(sentByYou) ? { sentByYou: true } : {}),
       signals: {
         firstPartySources: firstParty.size,
         weight: Math.max(...allRows.map((r) => ctx.sourceById.get(r.source_id)!.weight ?? 1)),
@@ -153,14 +215,19 @@ export async function rankStage(ctx: RunCtx) {
       0.6 * Math.min(4, s.topics.length) +
       0.75 * Math.min(2, s.aggregators) +
       0.5 * Math.min(2, c.versions.length - 1) -
+      // a sent link is always a candidate and always gets a receipt (src/stages/publish.ts), but
+      // no boost: it competes on substance like any other
       thin
     )
   }
+  // R1: a provisional tier for every cluster, from what is known before the full text is read
+  const fpIndex = firstPartyIndex(ctx.sourceById)
+  for (const c of cands) c.provisional = provisionalFor(c, ctx.sourceById, fpIndex)
   for (const c of cands) c.score = score(c)
   cands.sort((a, b) => b.score - a.score)
   // Hacker News for the strongest 40: the primary URL and up to two others without a fragment
   let hnLookups = 0
-  const top = cands.slice(0, 40)
+  const top = cands.filter((c) => !c.listing).slice(0, 40)
   await Promise.all(
     top.map(async (c) => {
       const urls = rowsOf([c.primary, ...c.members.filter((m) => m !== c.primary)])
@@ -176,6 +243,13 @@ export async function rankStage(ctx: RunCtx) {
   )
   for (const c of top) c.score = score(c)
   cands.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
-  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: cands.slice(0, ctx.cfg.candidates), rest: cands.slice(ctx.cfg.candidates), hnLookups }
-  return { out, line: `${cands.length} candidates after ${trains} release trains, ${hnLookups} Hacker News lookups, kept top ${out.candidates.length} (scores ${out.candidates[0]?.score.toFixed(1)} to ${out.candidates.at(-1)?.score.toFixed(1)})` }
+  // a video alone is never a story: it goes to the rest, where it is cut as not transcribed
+  const writable = cands.filter((c) => !c.listing)
+  // a link the reader sent is always a candidate, whatever its score, with no boost (A5): it joins
+  // the ranked list at its own place, past the cap if that is where it scored
+  const sent = (c: Candidate) => !!c.sentByYou || rowsOf([c.primary, ...c.members, ...c.attached]).some((r) => sentByYou(r))
+  const { head, must, tail, posts } = candidatePool(writable, ctx.cfg.candidates)
+  const candidates = [...head, ...must, ...tail.filter(sent)]
+  const out: RankOut = { clusters: merge.clusters.length, trains, candidates, rest: [...tail.filter((c) => !sent(c)), ...cands.filter((c) => c.listing)], hnLookups }
+  return { out, line: `${cands.length} candidates after ${trains} release trains, ${hnLookups} Hacker News lookups, kept top ${head.length} (scores ${head[0]?.score.toFixed(1)} to ${head.at(-1)?.score.toFixed(1)}; ${posts} third-party posts) and ${must.length} first-party must-act or cost changes past the cut` }
 }

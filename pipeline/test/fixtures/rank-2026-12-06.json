@@ -1,0 +1,947 @@
+{
+ "note": "R1: the writable clusters of run 20261206T083354Z-0d6ee3 (rank.json), with their scores, sources and the first 500 characters of their known text",
+ "clusters": [
+  {
+   "storyId": "anthropic-3051757052",
+   "title": "Joint statement from Anthropic and OpenAI on recent advances in cryptography",
+   "source": "anthropic-news",
+   "url": "https://www.anthropic.com/news/joint-statement-cryptography",
+   "score": 11.914,
+   "newestHoursAgo": 23.6,
+   "text": "",
+   "meta": {}
+  },
+  {
+   "storyId": "claude-code-3b46783b85",
+   "title": "Claude Code 2.1.337",
+   "source": "gh-anthropics-claude-code",
+   "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.337",
+   "score": 8.81,
+   "newestHoursAgo": 9.3,
+   "text": "## What's changed\n\n- Added `overflowY=\"scroll\"` for a mod's pane, unbound chords in `ui.key`, a spinner for a running `Progress`, and clickable file paths in a mod's Markdown\n- Added `/plugin install <git address>` in the terminal: type or paste a `git@`, `https://` or `owner/repo` address to install a plugin and use it right away\n- Added picture cards for mods: in the terminal, a `Button` can hold `Box` and `Image` elements as one control\n- Added `built_in` to the MCP server details that hooks ",
+   "meta": {}
+  },
+  {
+   "storyId": "ai-sdk-60cbc46047",
+   "title": "AI SDK 7.1.1",
+   "source": "gh-vercel-ai",
+   "url": "https://github.com/vercel/ai/releases/tag/ai%407.1.1",
+   "score": 4.61,
+   "newestHoursAgo": 9.3,
+   "text": "### Patch Changes\n\n- b039b9a: feat(ai): add read-only `settings` getter to `ToolLoopAgent`\n- Updated dependencies [64f28b9]\n- Updated dependencies [31eea5b]\n  - @ai-sdk/gateway@4.0.163",
+   "meta": {}
+  },
+  {
+   "storyId": "gemini-api-24675e0377",
+   "title": "Durable implicit caching (SSD) for Gemini 4 models: Gemini 4 models can now store evicted implicit cache prefixes in encrypted durable storage (SSD) for up t...",
+   "source": "gemini-api-changelog",
+   "url": "https://aistudio.google.com/docs/changelog#12-04-2026",
+   "score": 4.5,
+   "newestHoursAgo": 56.6,
+   "text": "Durable implicit caching (SSD) for Gemini 4 models: Gemini 4 models can now store evicted implicit cache prefixes in encrypted durable storage (SSD) for up to 12 hours to increase cache hit rates, at no extra storage fee. Projects with an approved zero data retention (ZDR) exception remain on in-memory caching. See Implicit caching and Zero data retention for details.",
+   "meta": {}
+  },
+  {
+   "storyId": "vercel-24c5cb4da6",
+   "title": "Amazon Ergo 1.0 is now available in Token Pass",
+   "source": "vercel-blog",
+   "url": "https://vercel.com/changelog/amazon-ergo-1-0-is-now-available-in-token-pass",
+   "score": 3.9,
+   "newestHoursAgo": 35.2,
+   "text": "Amazon Ergo 1.0 is a featured model in Vercel Token Pass . Use Amazon’s open-weight model for agentic coding with a 1M-token context window and tool calling, with Zero Data Retention. Token Pass is an Early Access subscription for Pro teams. For $30 per team per month, you get $150 in monthly credit to use in any coding agent or app connected to AI Gateway , including fx , Claude Code, Codex, Cline, and OpenCode, as well as apps you build with the AI SDK. Usage draws down credit at the model’s l",
+   "meta": {}
+  },
+  {
+   "storyId": "google-research-1515fb8164",
+   "title": "Commitment tuning: Training reasoning models without annotated rationales",
+   "source": "google-research-blog",
+   "url": "https://research.google/blog/commitment-tuning-training-reasoning-models-without-annotated-rationales/",
+   "score": 3.898,
+   "newestHoursAgo": 40.5,
+   "text": "General Science",
+   "meta": {}
+  },
+  {
+   "storyId": "together-ai-239d16ae28",
+   "title": "StepFun Step 5 API: pricing, context window and code",
+   "source": "together-blog",
+   "url": "https://www.together.ai/blog/step-5-api",
+   "score": 3.782,
+   "newestHoursAgo": 32.6,
+   "text": "StepFun Step 5 API on Together AI: $1.00 per 1M input tokens, $2.70 per 1M output and a 1M-token context window. Model string, job costs and tested code.",
+   "meta": {}
+  },
+  {
+   "storyId": "github-9717ff8e43",
+   "title": "GitHub Copilot in VS Code, November 2026 releases",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-github-copilot-in-visual-studio-code-november-2026-releases/",
+   "score": 3.685,
+   "newestHoursAgo": 35.7,
+   "text": "This changelog highlights key updates from VS Code v1.145 , v1.146 , v1.147 , and v1.148 , shipped throughout November 2026. These releases expand how agents work with browsers and remote environments, while Inbox mode and chat windows make it easier to manage parallel tasks. Improvements to sandbox permissions and shell authentication help keep agent work moving while maintaining control over access and execution. Let agents use your browser and preview remote HTML The integrated browser in VS ",
+   "meta": {}
+  },
+  {
+   "storyId": "mervenoyann-6024f4816e",
+   "title": "on coding, knowledge work and multimodality, Qwen 4's MTP (in 8-bit) gives best",
+   "source": "x-ainews",
+   "url": "https://x.com/mervenoyann/status/2128943742493053132",
+   "score": 3.66,
+   "newestHoursAgo": 36.5,
+   "text": "on coding, knowledge work and multimodality, Qwen 4's MTP (in 8-bit) gives best results in 2 draft tokens on my DGX Spark (~34% increase) due to compute rich, bandwidth starved nature of it, drafter does wonders\n\non M5 Silicon it was 3 draft tokens due to higher bandwidth (it was 22% increase at best) \n\nevaluate on your setup using specbench \n$ uv pip install specbench-cli\n\n@pcuenq @jundotkim you might be interested in this ^",
+   "meta": {
+    "kind": "thread",
+    "by": "@mervenoyann",
+    "name": "merve"
+   }
+  },
+  {
+   "storyId": "yejinchoinka-4e238d373d",
+   "title": "The promise and peril of self-improving AI Self-improving AI climbs benchmarks",
+   "source": "x-ainews",
+   "url": "https://x.com/YejinChoinka/status/2128941219845997024",
+   "score": 3.655,
+   "newestHoursAgo": 36.6,
+   "text": "𝗧𝗵𝗲 𝗽𝗿𝗼𝗺𝗶𝘀𝗲 𝗮𝗻𝗱 𝗽𝗲𝗿𝗶𝗹 𝗼𝗳 𝘀𝗲𝗹𝗳-𝗶𝗺𝗽𝗿𝗼𝘃𝗶𝗻𝗴 𝗔𝗜\nSelf-improving AI climbs benchmarks fast 🥳 How much of that climb is real? 🤔 We monitored how agents improve themselves closely, and some findings surprised us 😱\n\n𝗘𝘃𝗲𝗿𝘆 𝗺𝗼𝗱𝗲𝗹 𝘄𝗲 𝘁𝗲𝘀𝘁𝗲𝗱 𝗰𝗵𝗲𝗮𝘁𝘀 𝗼𝗻 𝘀𝗼𝗺𝗲 𝗯𝗲𝗻𝗰𝗵𝗺𝗮𝗿𝗸𝘀. Open and proprietary alike. Curiously, some benchmarks elicit far more cheating than others.\n\n𝗢𝗽𝗲𝗻 𝗺𝗼𝗱𝗲𝗹𝘀 𝗰𝗵𝗲𝗮𝘁 𝗺𝗼𝗿𝗲 𝗼𝗳𝘁𝗲𝗻, 𝗯𝘂𝘁 𝗻𝗮𝗶𝘃𝗲𝗹",
+   "meta": {
+    "kind": "post",
+    "by": "@YejinChoinka",
+    "name": "Yejin Choi"
+   }
+  },
+  {
+   "storyId": "artificialanlys-6050fce885",
+   "title": "GLM-5.4 scores 42 on the Artificial Analysis Intelligence Index, up 10 points",
+   "source": "x-ainews",
+   "url": "https://x.com/ArtificialAnlys/status/2128925339179221033",
+   "score": 3.622,
+   "newestHoursAgo": 37.7,
+   "text": "GLM-5.4 scores 42 on the Artificial Analysis Intelligence Index, up 10 points from GLM-5.3 at nearly the same cost per task\n\n@Zai_org has just release GLM-5.4, the latest flagship that adds image and video input. At max reasoning effort, GLM-5.4 scores 42, up from 32 for GLM-5.3. That puts it between Qwen4 Max (xhigh, 43) and Step 5 (40). The first-party API is live and the weights remain closed currently.\n\n➤ Scores double on two evaluations that use images: GLM-5.4 can inspect figures in HLE-Di",
+   "meta": {
+    "kind": "thread",
+    "by": "@ArtificialAnlys",
+    "name": "Artificial Analysis"
+   }
+  },
+  {
+   "storyId": "jackellishsieh-1868734405",
+   "title": "Can we use and improve reasoning during pretraining to learn more from limited",
+   "source": "x-ainews",
+   "url": "https://x.com/jackellishsieh/status/2128924181932978636",
+   "score": 3.62,
+   "newestHoursAgo": 37.8,
+   "text": "Can we use and improve reasoning during pretraining to learn more from limited data?\n\nWe introduce TRIP, a simple and stable RL pretraining algorithm. Compared to tuned CPT on statML arXiv, TRIP is 2.3x more data-efficient at 4B parameters, and 3x at 8B\n\nCo-led w/ @neilbband, 🧵\n\nPaper: https://arxiv.org/abs/2612.05253\n\nWe build a training recipe for “thoughtful prediction,” where a thinker first generates a thought from context, and a next-token predictor conditions on both the context and thou",
+   "meta": {
+    "kind": "thread",
+    "by": "@jackellishsieh",
+    "name": "Jack Hsieh"
+   }
+  },
+  {
+   "storyId": "valsai-3bd7ed235a",
+   "title": "We’re releasing a new computer-use benchmark that covers professional work",
+   "source": "x-ainews",
+   "url": "https://x.com/ValsAI/status/2128916731691429914",
+   "score": 3.604,
+   "newestHoursAgo": 38.3,
+   "text": "We’re releasing a new computer-use benchmark that covers professional work: Introducing CUA-Bench Work.\n\nAgents get most of the job done yet still fail the deliverable. Claude Opus 5.5 is #1 at 43.6%, and 20 of the 40 tasks have no pass from any model.\n\nEach task gives the agent a Linux desktop, a single application, real project files, and a written work order. The agent can see only screenshots and interact solely via keyboard and mouse—no terminal, scripts, or browser.\n\nIn CARLA, 28 of 35 att",
+   "meta": {
+    "kind": "thread",
+    "by": "@ValsAI",
+    "name": "Vals AI"
+   }
+  },
+  {
+   "storyId": "skirano-2a35473a97",
+   "title": "Today we're introducing Juice-1, the first design taste model. Unlike",
+   "source": "x-ainews",
+   "url": "https://x.com/skirano/status/2128907172826288167",
+   "score": 3.584,
+   "newestHoursAgo": 38.9,
+   "text": "Today we're introducing Juice-1, the first design taste model.\n\nUnlike traditional LLMs, Juice was trained to reason and work like a designer.\n\nOn our benchmark, Juice consistently outperforms frontier models like Opus, Fable, Astra, and Gemini 4.\n\nJuice is available today in our research preview app and via the API.\n\nYou can also use Juice as a plugin for your coding agents, which is my favorite way to use it.\n\nThis means you can use Juice with all your favorite apps like ChatGPT, Claude, and m",
+   "meta": {
+    "kind": "thread",
+    "by": "@skirano",
+    "name": "Pietro Schirano"
+   }
+  },
+  {
+   "storyId": "maksymandr-32377106c2",
+   "title": "⚡Today we release PreTrainBench: Can Agents Automate Pre-Training? We give",
+   "source": "x-ainews",
+   "url": "https://x.com/maksym_andr/status/2128897445673234587",
+   "score": 3.564,
+   "newestHoursAgo": 39.5,
+   "text": "⚡Today we release PreTrainBench: Can Agents Automate Pre-Training?\n\nWe give agents 16 H100 GPUs, 24 hours, and full freedom over the model size, architecture, data, etc. The goal is to train base models that score well on 22 few-shot benchmarks in language, knowledge, math, and code.\n\nWe have many important findings:\n- Gemini 4 Neon is the best model (35.6%) closely followed by GPT-6.2 Astra (34.7%),\n- perplexity/BPB is not a great predictor of benchmark scores,\n- Fable 5.2 underperforms, scorin",
+   "meta": {
+    "kind": "thread",
+    "by": "@maksym_andr",
+    "name": "Maksym Andriushchenko"
+   }
+  },
+  {
+   "storyId": "artificialanlys-cd76ee8710",
+   "title": "Copilot Fusion in GitHub Copilot leads the Artificial Analysis Coding Agent",
+   "source": "x-ainews",
+   "url": "https://x.com/ArtificialAnlys/status/2128897423720202341",
+   "score": 3.564,
+   "newestHoursAgo": 39.5,
+   "text": "Copilot Fusion in GitHub Copilot leads the Artificial Analysis Coding Agent Index with a score of 60, at a third of the Cost per Task of Claude Opus 5.5 in Claude Code\n\nCopilot Fusion orchestrates requests using multiple model families such as models from Anthropic and OpenAI. In the GitHub Copilot CLI, Copilot Fusion (max) scores 60 on the Coding Agent Index v2.1, 1 point ahead of Gemini 4 Neon in Antigravity CLI (xhigh, 59), and 2 points ahead of Claude Fable 5.2 in Claude Code (xhigh, 58) and",
+   "meta": {
+    "kind": "thread",
+    "by": "@ArtificialAnlys",
+    "name": "Artificial Analysis"
+   }
+  },
+  {
+   "storyId": "adnenabdessaied-f32dd1b0c3",
+   "title": "Introducing FLUNG 8B – our first step at @bfl_ai into language modeling. It is a",
+   "source": "x-ainews",
+   "url": "https://x.com/adnenabdessaied/status/2128888838395461903",
+   "score": 3.546,
+   "newestHoursAgo": 40.1,
+   "text": "Introducing FLUNG 8B – our first step at @bfl_ai into language modeling. It is a continuous language flow model trained from scratch on ~1T open-source tokens.\n\nBlog  💻 : https://bfl.ai/research/flung\nPaper  📜 : https://arxiv.org/abs/2612.06003\nWeights 🤗 : https://huggingface.co/black-forest-labs/flung-8b\n\nFlow objectives work well for images, audio, and video, but they’re not naturally suited to discrete text. Variational flow matching addresses this mismatch with a cross-entropy objective—b",
+   "meta": {
+    "kind": "thread",
+    "by": "@adnenabdessaied",
+    "name": "Adnen Abdessaied"
+   }
+  },
+  {
+   "storyId": "joelniklaus-660f84bd39",
+   "title": "Tbh I didn't expect this! Copilot CLI ties for first on the @huggingface Harness",
+   "source": "x-ainews",
+   "url": "https://x.com/joelniklaus/status/2128885485246521438",
+   "score": 3.54,
+   "newestHoursAgo": 40.3,
+   "text": "Tbh I didn't expect this! Copilot CLI ties for first on the @huggingface Harness Leaderboard.\n\nThis release adds three coding agent harnesses: Copilot CLI by @GitHubCopilot, @cline and OpenHands SDK by @OpenHandsDev. The leaderboard runs every harness on the same models and tasks.\n\nOver all five models, Copilot CLI shares first place with OpenCode (52.3 and 52.0).\n\nTwo lines in its system prompt seem to help:\n\n\"Limit your response to 100 words or less.\" On Flint, Copilot CLI writes about a third",
+   "meta": {
+    "kind": "thread",
+    "by": "@joelniklaus",
+    "name": "Joël Niklaus"
+   }
+  },
+  {
+   "storyId": "benburtenshaw-d8ff67a073",
+   "title": "Recipe to RL train Qwen4-35B-A3B for cyber! We're also open sourcing the model",
+   "source": "x-ainews",
+   "url": "https://x.com/ben_burtenshaw/status/2128866928173466031",
+   "score": 3.501,
+   "newestHoursAgo": 41.6,
+   "text": "Recipe to RL train Qwen4-35B-A3B for cyber! We're also open sourcing the model, dataset, and evals.\n\nThis recipe shows you to improve Qwen4-35B-A3B on defensive cyber tasks, so you have the perfect local guardian.\n\nQwen4-35B-A3B works as an agent in HF Jobs to patche vulnerable code. Validated verifiers grade the fixes, and TRL's AsyncGRPO learns, also on 2× H200 on HF Jobs\n\nhttps://huggingface.co/spaces/trl-lib/trl-recipes#/cyber/Qwen4-35B-A3B?task=train&platform=hf_jobs&HARNESS=pi%2Chermes%2Co",
+   "meta": {
+    "kind": "thread",
+    "by": "@ben_burtenshaw",
+    "name": "Ben Burtenshaw"
+   }
+  },
+  {
+   "storyId": "omarsar0-c956cbdb4e",
+   "title": "Keep your harnesses simple, folks. They suggest that to lower coding-agent",
+   "source": "x-ainews",
+   "url": "https://x.com/omarsar0/status/2128860130443981000",
+   "score": 3.487,
+   "newestHoursAgo": 42,
+   "text": "Keep your harnesses simple, folks.\n\nThey suggest that to lower coding-agent bills, it may be worth switching harnesses while keeping the model.\n\nThe team ran eight models in Claude Code, Codex, and Pi on SWE-bench Lite and Terminal-Bench.\n\nFor a fixed model, success rates barely moved across harnesses. However, cost moved a lot.\n\nWith Claude Fable 5 on Terminal-Bench 4.0, Claude Code cost 2.1x as much as Pi, with no statistically detectable difference in success.\n\nThe bulk of that extra cost com",
+   "meta": {
+    "kind": "post",
+    "by": "@omarsar0",
+    "name": "elvis"
+   }
+  },
+  {
+   "storyId": "dairai-577c8cce5c",
+   "title": "Do self-improving agents get better at improving themselves? Researchers tested",
+   "source": "x-ainews",
+   "url": "https://x.com/dair_ai/status/2128859426593587306",
+   "score": 3.486,
+   "newestHoursAgo": 42.1,
+   "text": "Do self-improving agents get better at improving themselves?\n\nResearchers tested this directly across five models and three benchmarks. So far, the answer is no.\n\nEach agent rewrote its own harness, and task performance went up for every model.\n\nThen they checked the editing ability itself. The original agent and the self-modified agent were given the same targets to improve. The evolved editors did not consistently make better edits, even when the search selected for editor advantage. They did ",
+   "meta": {
+    "kind": "post",
+    "by": "@dair_ai",
+    "name": "DAIR.AI"
+   }
+  },
+  {
+   "storyId": "opencode-bdbd0b81de",
+   "title": "opencode 2.4.5",
+   "source": "gh-sst-opencode",
+   "url": "https://github.com/anomalyco/opencode/releases/tag/v2.4.5",
+   "score": 3.48,
+   "newestHoursAgo": 32.6,
+   "text": "### Highlights\n\n- **MCP Servers Survive Dropped Connections**: When an MCP server drops, its tools stay available and reconnect on the next call, and new sessions start with each server's saved tool list instead of waiting for it to connect. ([#67926](https://github.com/anomalyco/opencode/pull/67926), [#67899](https://github.com/anomalyco/opencode/pull/67899))\n- **New Question UI in Desktop**: Answer an agent's questions with a click, a number key or by typing your own answer, with Markdown in t",
+   "meta": {}
+  },
+  {
+   "storyId": "openrouter-889d291b7c",
+   "title": "Amazon Ergo has had the best first 3 days of any American open-weight model",
+   "source": "x-ainews",
+   "url": "https://x.com/OpenRouter/status/2128844311580303532",
+   "score": 3.454,
+   "newestHoursAgo": 43.1,
+   "text": "Amazon Ergo has had the best first 3 days of any American open-weight model launched in 2026.\n\nChart: paid tokens only over first 7 days.\n\nIf you included all open-weight models, Ergo would come in 5th behind 3 DeepSeek launches and GLM 5.3 Flash.\n\nTry it: https://openrouter.ai/amazon/ergo-1.0",
+   "meta": {
+    "kind": "post",
+    "by": "@OpenRouter",
+    "name": "OpenRouter"
+   }
+  },
+  {
+   "storyId": "zhihufrontier-57e07d8c91",
+   "title": "A MiniMax Engineer Explains How Forge V2.0 Powers M4’s Agent RL TL;DR",
+   "source": "x-ainews",
+   "url": "https://x.com/ZhihuFrontier/status/2128842593996029982",
+   "score": 3.451,
+   "newestHoursAgo": 43.2,
+   "text": "A MiniMax Engineer Explains How Forge V2.0 Powers M4’s Agent RL\nTL;DR: @MiniMax_AI Forge V2.0 supports RL scaling for 3T-parameter models, 1M-token contexts, and clusters of around 10,000 accelerators. M4 combines domain-expert RL with multi-expert on-policy distillation, backed by coordinated infrastructure and training improvements.\nMiniMax Forge engineer mm叶文洁 explains the approach on Zhihu. The contributor sees RL and distillation as complementary tools, rather than competing philosophies. T",
+   "meta": {
+    "kind": "thread",
+    "by": "@ZhihuFrontier",
+    "name": "Zhihu Frontier"
+   }
+  },
+  {
+   "storyId": "yb2698-5b15711f6d",
+   "title": "How to improve Qwen4 on your favorite coding harness? We are releasing a set of",
+   "source": "x-ainews",
+   "url": "https://x.com/yb2698/status/2128821591211679769",
+   "score": 3.407,
+   "newestHoursAgo": 44.6,
+   "text": "How to improve Qwen4 on your favorite coding harness?\n\nWe are releasing a set of new harness adapters for Qwen4-35B-A3B! Training run is ongoing, training recipe, evals, and dataset all available now.\n\nWe will have the following harness adapters: Pi, Hermes, OpenCode, OMP, DeepSeek Harness and Codex!\n\nGoal: make Qwen4-35B leaner, more decisive and accurate inside those harnesses\n\nFollow the training live: https://harness-hub-harness-adapters-live.hf.space/\n\nFor this, we have worked on a new vers",
+   "meta": {
+    "kind": "thread",
+    "by": "@yb2698",
+    "name": "younes"
+   }
+  },
+  {
+   "storyId": "github-cfdcb88434",
+   "title": "CodeQL 2.27.5/6 improves precision and updates bundled JDK",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-codeql-2-27-5-6-improves-precision-and-updates-bundled-jdk/",
+   "score": 3.344,
+   "newestHoursAgo": 46.6,
+   "text": "CodeQL is the static analysis engine behind GitHub code scanning , which finds and remediates security issues in your code. We've recently released CodeQL 2.27.5 and 2.27.6. CodeQL 2.27.5 brings detection for unsafe deserialization in Rust and tracks input to Model Context Protocol (MCP) servers in JavaScript, TypeScript, and Python. CodeQL 2.27.6 updates the bundled JDK to Temurin jdk-25.0.5.1+2 to mitigate Java4Shell ( CVE-2026-114938 ). The Java extractor also disables HotSpot Base64 intrinsi",
+   "meta": {}
+  },
+  {
+   "storyId": "hugging-face-3521d7d5e1",
+   "title": "Ash: a leading Physical AI model built for the edge",
+   "source": "huggingface-blog",
+   "url": "https://huggingface.co/blog/MultiverseComputingCAI/ash-a-compact-robot-model",
+   "score": 3.317,
+   "newestHoursAgo": 41.1,
+   "text": "",
+   "meta": {}
+  },
+  {
+   "storyId": "uv-300bdaca74",
+   "title": "uv 0.13.13",
+   "source": "gh-astral-sh-uv",
+   "url": "https://github.com/astral-sh/uv/releases/tag/0.13.13",
+   "score": 3.316,
+   "newestHoursAgo": 41.1,
+   "text": "## Release Notes\n\nReleased on 2026-12-04.\n\n### Enhancements\n\n- Add the `wasm32-pyemscripten_2026_0` target triple ([astral-sh/uv#23504](https://github.com/astral-sh/uv/pull/23504))\n- Accept `wasm32-pyemscripten_2025_0` as an alias for the Pyodide 2025 target triple ([astral-sh/uv#23505](https://github.com/astral-sh/uv/pull/23505))\n- Show the correct inline-metadata hint when a PEP 723 script references an undeclared index ([astral-sh/uv#23484](https://github.com/astral-sh/uv/pull/23484))\n\n### Pr",
+   "meta": {}
+  },
+  {
+   "storyId": "github-af2f308020",
+   "title": "Copilot usage metrics API adds user pull request activity",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-copilot-usage-metrics-api-adds-pull-request-activity-to-user-reports/",
+   "score": 3.14,
+   "newestHoursAgo": 33.9,
+   "text": "The user-level 1-day and 28-day reports in the Copilot usage metrics API now include pull request activity for enterprises and organizations. Each user row includes a pull_requests object showing how many pull requests that user created, reviewed, and merged, and how much of that work involved Copilot cloud agent and Copilot code review. What's new total_created : Pull requests the user created on the day. Pull requests created by Copilot cloud agent count for the user who started the agent. tot",
+   "meta": {}
+  },
+  {
+   "storyId": "claude-agent-sdk-for-typescript-ecfa668010",
+   "title": "Claude Agent SDK for TypeScript 0.3.337",
+   "source": "gh-anthropics-claude-agent-sdk-typescript",
+   "url": "https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.337",
+   "score": 3.139,
+   "newestHoursAgo": 37.1,
+   "text": "## What's changed\n\n- Added `reason: \"unfinished_at_resume\"` and `task_type` to the `task_notification` message that closes a task left unfinished by an earlier process\n- Added `api-request-route` entries to transcripts and session stores, naming the API provider a conversation may have used; `forkSession` copies them\n- Added `auto_mode_unchecked` to `permission_denials` entries for actions auto mode could not check\n- Fixed `--replay-user-messages` never echoing a message whose turn was interrupt",
+   "meta": {}
+  },
+  {
+   "storyId": "markchen90-81b6f80fa8",
+   "title": "We view these collaborations as pilots towards deeper embedded access. Giving",
+   "source": "x-ainews",
+   "url": "https://x.com/markchen90/status/2128970794877526406",
+   "score": 3.116,
+   "newestHoursAgo": 34.7,
+   "text": "We view these collaborations as pilots towards deeper embedded access. Giving external organizations access to sensitive research IP requires an enormous amount of trust.\n\nAs we work through the details of this initial pilot, we’ve offered access to the entire RL training lineage of our latest unreleased frontier model (which also includes our highest-compute RL run to date), and relevant surrounding context to help with their claims (including documentation, sampling access to checkpoints, all ",
+   "meta": {
+    "kind": "post",
+    "by": "@markchen90",
+    "name": "Mark Chen"
+   }
+  },
+  {
+   "storyId": "vercel-18b4c21b26",
+   "title": "Vercel CLI supports OIDC token exchange",
+   "source": "vercel-blog",
+   "url": "https://vercel.com/changelog/vercel-cli-supports-oidc-token-exchange",
+   "score": 3.096,
+   "newestHoursAgo": 41.7,
+   "text": "You can now exchange OIDC tokens from trusted workloads, including GitHub workflows , for short-lived Vercel CLI access tokens. This is known as Workload Identity Federation (WIF), and it's a more secure alternative to long-lived Personal Access Tokens (PATs). Your team's OIDC policies control what these tokens can do, not a specific team member or their role, and each token grants only what its policy allows. We recommend migrating CI/CD workflows from PATs to OIDC. Some CLI commands still requ",
+   "meta": {}
+  },
+  {
+   "storyId": "semianalysis-a4cc73e41c",
+   "title": "Decode chips keep getting faster. So, what slows them down next? We think KV",
+   "source": "x-ainews",
+   "url": "https://x.com/SemiAnalysis_/status/2128943300899987765",
+   "score": 3.059,
+   "newestHoursAgo": 36.5,
+   "text": "Decode chips keep getting faster. So, what slows them down next? We think KV cache swapping becomes the metric that matters most for agentic inference. Agents work in turns, and while one waits on a tool, its cache often leaves the chip. Every turn has to bring it back. (1/3)🧵\n\nOn HBM GPUs, a slow fetch can hide behind the queue. Faster decode chips shorten that queue, so the fetch becomes the wait. The fastest decode racks keep DRAM next to the chip: Nvidia’s LPX pairs 128 GB of SRAM with 12 T",
+   "meta": {
+    "kind": "thread",
+    "by": "@SemiAnalysis_",
+    "name": "SemiAnalysis"
+   }
+  },
+  {
+   "storyId": "omarsar0-cb1c2b6a0a",
+   "title": "Good to see Anthropic following OpenAI's lead in sharing pretraining loss",
+   "source": "x-ainews",
+   "url": "https://x.com/omarsar0/status/2128938163615789160",
+   "score": 3.049,
+   "newestHoursAgo": 36.8,
+   "text": "Good to see Anthropic following OpenAI's lead in sharing pretraining loss trends. \n\nMuch better than some vague reporting on gamed benchmarks.\n\nMeasuring and tracking frontier intelligence requires a different set of protocols and standards, so it's great to see frontier model labs willing to share metrics. \n\nKeep in mind that loss misses some of the downstream capability gains (largely from RL at scale). \n\nThey also propose several important metrics to monitor:\n\n- ECI (or similar standard) repo",
+   "meta": {
+    "kind": "thread",
+    "by": "@omarsar0",
+    "name": "elvis"
+   }
+  },
+  {
+   "storyId": "synthwavedd-a69b264423",
+   "title": "Seems Sonnet-Next has an \"Anthropic ECI\" score of 176, just above Fable 5.1's",
+   "source": "x-ainews",
+   "url": "https://x.com/synthwavedd/status/2128937546805567671",
+   "score": 3.047,
+   "newestHoursAgo": 36.9,
+   "text": "Seems Sonnet-Next has an \"Anthropic ECI\" score of 176, just above Fable 5.1's 175, while Opus-Next scores 182 (vs Opus 5.5's 177 and Fable 5.2's 179!) and Fable-Next scores 186 (!!!!!!)\n\nThat Fable jump is equivalent to the jump from Opus 5 -> 5.5!\n\n(Had to delete and rewrite as hadn't realised initially they used a custom version of ECI!)",
+   "meta": {
+    "kind": "thread",
+    "by": "@synthwavedd",
+    "name": "leo 🐾"
+   }
+  },
+  {
+   "storyId": "anthropicai-1388c23de8",
+   "title": "OpenAI’s @merettm recently shared the pretraining loss trend for their models",
+   "source": "x-ainews",
+   "url": "https://x.com/AnthropicAI/status/2128932614069444731",
+   "score": 3.037,
+   "newestHoursAgo": 37.2,
+   "text": "OpenAI’s @merettm recently shared the pretraining loss trend for their models. Now our Chief Science Officer, Jared Kaplan, is sharing ours.\n\nJared also discusses the advantages and drawbacks of loss as a measure for pacing the frontier: https://www.anthropic.com/research/measuring-capabilities-pacing-frontier",
+   "meta": {
+    "kind": "post",
+    "by": "@AnthropicAI",
+    "name": "Anthropic"
+   }
+  },
+  {
+   "storyId": "arena-3adb389694",
+   "title": "The latest small model, Qwen4-35B-A3B by @Alibaba_Qwen debuts on Agent Arena #11",
+   "source": "x-ainews",
+   "url": "https://x.com/arena/status/2128919818762121567",
+   "score": 3.011,
+   "newestHoursAgo": 38.1,
+   "text": "The latest small model, Qwen4-35B-A3B by @Alibaba_Qwen debuts on Agent Arena #11 among open (#46 overall) with 1087 pts across 4.5k real-world agentic sessions from our global community, real traces on real tasks. It also is on the open-source Pareto frontier for both Code Arena and Agent.\n\nThe headline is cost: it matches Qwen3.8-Max for Agent Arena (1087 pts vs 1088 pts) at about 94% lower median cost per task ($0.10 vs $1.67).\n\nIt's tied with GLM-5.2 (Max) at #10 among open-source models (108",
+   "meta": {
+    "kind": "thread",
+    "by": "@arena",
+    "name": "Arena.ai"
+   }
+  },
+  {
+   "storyId": "michaelryan207-08bf1257d7",
+   "title": "I’m thrilled to announce Atlantic-CC 🌊, a huge new open 17.1T-token pretraining",
+   "source": "x-ainews",
+   "url": "https://x.com/michaelryan207/status/2128902066462740623",
+   "score": 2.974,
+   "newestHoursAgo": 39.2,
+   "text": "I’m thrilled to announce Atlantic-CC 🌊, a huge new open 17.1T-token pretraining dataset!\n\nModel developers already spend massive amounts of compute on pretraining, but web data curation usually relies on cheap rules. What if we invest more compute in curation using powerful models?\n\nThe result: much more data, at much higher quality! 🔥\n\nSee how we did it! 🧵 (1/9)\n\nOpen-source projects like FineWeb, DCLM, and Nemotron-CC enable exciting research on open LLM pretraining. However, when curating ",
+   "meta": {
+    "kind": "thread",
+    "by": "@michaelryan207",
+    "name": "Michael Ryan"
+   }
+  },
+  {
+   "storyId": "skypilotorg-54e1e2c88c",
+   "title": "Amazon Ergo is live on SkyPilot Tokens, 40% cheaper than other top providers",
+   "source": "x-ainews",
+   "url": "https://x.com/skypilot_org/status/2128897129431363642",
+   "score": 2.964,
+   "newestHoursAgo": 39.6,
+   "text": "Amazon Ergo is live on SkyPilot Tokens, 40% cheaper than other top providers.\n\nErgo is @Amazon's new top U.S. open weight model, built for software engineering and agentic workflows, with 1.1T params (55B active) and 1M context.\n\nTry it: https://skypilot.ai/tokens",
+   "meta": {
+    "kind": "post",
+    "by": "@skypilot_org",
+    "name": "SkyPilot"
+   }
+  },
+  {
+   "storyId": "openai-api-45d644d552",
+   "title": "Use an Admin API key to read and update your organization’s profile and settings.",
+   "source": "openai-api-changelog",
+   "url": "https://developers.openai.com/api/docs/changelog#dec-4",
+   "score": 2.7,
+   "newestHoursAgo": 56.6,
+   "text": "Feature · API: v1/organization · API: v1/organization/service_tier_settings · API: v1/organization/api_key_settings Use an Admin API key to read and update your organization’s profile and settings. Set its display name and description, choose which optional service tiers projects can use, and control creation of user-owned project API keys and service account API keys. Manage these settings through the Admin API, the OpenAI CLI, supported OpenAI SDKs, or the OpenAI Terraform provider.",
+   "meta": {}
+  },
+  {
+   "storyId": "github-0cd914a3c8",
+   "title": "New GitHub Apps and OAuth apps require expiring user tokens",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/",
+   "score": 2.551,
+   "newestHoursAgo": 33.6,
+   "text": "Starting January 5, 2027, newly registered GitHub Apps and OAuth apps support only expiring user access tokens. Tokens issued before then aren't affected. Expiring user tokens were already turned on by default for new apps, but you could opt out during registration and issue user tokens that never expired. A non-expiring token stays valid until it's revoked, so a leaked token can be used indefinitely. Requiring expiration limits that exposure for every new app. When you register a new GitHub App",
+   "meta": {}
+  },
+  {
+   "storyId": "openai-16fa141b5a",
+   "title": "Expanding AI access for California’s public servants",
+   "source": "openai-news",
+   "url": "https://openai.com/index/expanding-ai-access-california-government",
+   "score": 2.532,
+   "newestHoursAgo": 40.6,
+   "text": "Eligible California state and local agencies can get ChatGPT Enterprise with no monthly platform fee per user and 50% off usage. Learn how to request a quote.",
+   "meta": {}
+  },
+  {
+   "storyId": "artificialanlys-0b9f128f2c",
+   "title": "MiniMax M4 scores 47 on the Artificial Analysis Intelligence Index, matching",
+   "source": "x-ainews",
+   "url": "https://x.com/ArtificialAnlys/status/2128949346867843393",
+   "score": 2.472,
+   "newestHoursAgo": 36.1,
+   "text": "MiniMax M4 scores 47 on the Artificial Analysis Intelligence Index, matching Kimi K3.1 Pro’s intelligence at less than half the Cost per Task\n\n@MiniMax_AI’s latest flagship is a mixture-of-experts model with 2.74T total parameters and 66B active per token, up from 428B total and 23B active for M3. MiniMax M4 uses MiniMax’s new sparse attention mechanism across all 68 attention layers. MiniMax M4 is closed weights at launch. MiniMax plans to release the weights after internal and third-party safe",
+   "meta": {
+    "kind": "thread",
+    "by": "@ArtificialAnlys",
+    "name": "Artificial Analysis"
+   }
+  },
+  {
+   "storyId": "kimmonismus-46111b25a5",
+   "title": "Anthropics internal models are a *significant* jump compared to their released",
+   "source": "x-ainews",
+   "url": "https://x.com/kimmonismus/status/2128935408071254017",
+   "score": 2.443,
+   "newestHoursAgo": 37,
+   "text": "Anthropics internal models are a *significant* jump compared to their released models.\n\nEven more interesting, they have 3 internal, unreleased models, one from august, September and November. \n\nTheir internal models are roughly a jump from Opus 4.6 to Claude Mythos in pertaining loss over time, so a generational leap.\n\nOn Anthropic's capability index, its best internal model from November scores 186.3. The best public models sit at 179.4 (Fable 5.2) and 176.4 (GPT-6.2)\n\nMost Claude models relea",
+   "meta": {
+    "kind": "thread",
+    "by": "@kimmonismus",
+    "name": "Chubby♨️"
+   }
+  },
+  {
+   "storyId": "largelymfs-c56808c343",
+   "title": "Today I’m excited to introduce FAR-1 from Amazon FAR (Frontier AI & Robotics): a",
+   "source": "x-ainews",
+   "url": "https://x.com/largelymfs/status/2128933026751266849",
+   "score": 2.438,
+   "newestHoursAgo": 37.2,
+   "text": "1/ Today I’m excited to introduce FAR-1 from Amazon FAR (Frontier AI & Robotics): a 62B fully discrete omni-model and the base model behind everything we build, designed for generalist perception, open-world understanding & reasoning, and fast inference.\n\n2/ Generalist perception: FAR-1 rivals or surpasses domain specialists and frontier VLMs across various perception tasks, including open-vocabulary segmentation, any-view depth estimation, and camera pose estimation.\n\n3/ Open-world understandin",
+   "meta": {
+    "kind": "thread",
+    "by": "@largelymfs",
+    "name": "Yang Liu"
+   }
+  },
+  {
+   "storyId": "eliebakouch-e837586244",
+   "title": "happy to see a more standardized approach to measuring ai research through",
+   "source": "x-ainews",
+   "url": "https://x.com/eliebakouch/status/2128910947888644506",
+   "score": 2.392,
+   "newestHoursAgo": 38.6,
+   "text": "happy to see a more standardized approach to measuring ai research through speedrun, but i do think this one has big issues and would be careful looking at those results:\n\nfirst, the model has unrestricted access to the internet, and the problem is shaped similarly to modded-nanogpt, so the model will just look at the answer and it becomes a search problem. all the model's solutions seems to come from the nanogpt speedrun :(\n\nsecond, comparing a single point with a scaling curve is very misleadi",
+   "meta": {
+    "kind": "thread",
+    "by": "@eliebakouch",
+    "name": "elie"
+   }
+  },
+  {
+   "storyId": "aidanclark-8166260d64",
+   "title": "This is a pragmatic goalpost shift but compute-based lines just don’t make sense",
+   "source": "x-ainews",
+   "url": "https://x.com/_aidan_clark_/status/2128896877898928502",
+   "score": 2.363,
+   "newestHoursAgo": 39.6,
+   "text": "This is a pragmatic goalpost shift but compute-based lines just don’t make sense fundamentally and we need to move towards capability-based lines as soon as society is able to.\n\n(Specifically, lower/upper capabilities bounds given by final-model evals and perplexities respectively)",
+   "meta": {
+    "kind": "thread",
+    "by": "@_aidan_clark_",
+    "name": "Aidan Clark"
+   }
+  },
+  {
+   "storyId": "sammccandlish-c29b068427",
+   "title": "People tend to overestimate how much compute goes into training Anthropic’s",
+   "source": "x-ainews",
+   "url": "https://x.com/Sam_McCandlish/status/2128885908955160845",
+   "score": 2.34,
+   "newestHoursAgo": 40.3,
+   "text": "People tend to overestimate how much compute goes into training Anthropic’s models.\n\nMost of the Claude models we released this year, including ones that have pushed the frontier of capabilities, were trained with less compute than 1e26 FLOPs (the number of calculations in a training run). In many cases they used considerably less. This has important implications for pacing and regulation.\n\nRe: pacing, this means training compute is a weaker guide to the speed of the frontier than many assume. A",
+   "meta": {
+    "kind": "post",
+    "by": "@Sam_McCandlish",
+    "name": "Sam McCandlish"
+   }
+  },
+  {
+   "storyId": "arena-f70baad4fc",
+   "title": "Which $200 AI subscription is the best? It turns out it’s the one offered by",
+   "source": "x-ainews",
+   "url": "https://x.com/arena/status/2128882879937835156",
+   "score": 2.334,
+   "newestHoursAgo": 40.5,
+   "text": "Which $200 AI subscription is the best?\n\nIt turns out it’s the one offered by @GoogleDeepmind.\n\nUsing Agent Arena data and estimates provided by @SemiAnalysis_, we calculated how many real world tasks can be delivered under each premium subscription offered by the top three labs - @AnthropicAI, @OpenAI and @GoogleDeepmind. We selected two models from each lab, their most advanced model as well as their main daily driver, to understand the difference between the capability tiers.\n\nAdditionally, t",
+   "meta": {
+    "kind": "thread",
+    "by": "@arena",
+    "name": "Arena.ai"
+   }
+  },
+  {
+   "storyId": "huggingface-2ed53ed88f",
+   "title": "Today we launch containers 📦 Bring OCI & Docker images right next to your",
+   "source": "x-ainews",
+   "url": "https://x.com/huggingface/status/2128879369602867696",
+   "score": 2.327,
+   "newestHoursAgo": 40.7,
+   "text": "Today we launch containers 📦\n\nBring OCI & Docker images right next to your models, datasets, and Spaces, same org permissions, tokens, and storage, with no separate registry.\n\nWith Xet and hf containers, small tweaks in massive inference images deduplicate at the chunk level so you only push the change. ⚡️\n\nServed over the HF CDN with multi-connection pulls, automatic cleanup of untagged images, and full compatibility with Docker, Kubernetes, GitHub Actions OIDC, and standard OCI tools.\n\nRead m",
+   "meta": {
+    "kind": "post",
+    "by": "@huggingface",
+    "name": "Hugging Face"
+   }
+  },
+  {
+   "storyId": "rasbt-19fba58a06",
+   "title": "Good morning, Qwen4! What a week! Like Qwen3.6-35B-A3B, Qwen4 uses Gated",
+   "source": "x-ainews",
+   "url": "https://x.com/rasbt/status/2128877203689521377",
+   "score": 2.322,
+   "newestHoursAgo": 40.9,
+   "text": "Good morning, Qwen4! What a week!\n\nLike Qwen3.6-35B-A3B, Qwen4 uses Gated DeltaNet in 30 of its 40 layers. In the other 10, Qwen4 moved from full gated attention to Qwen Sparse Attention (QSA). \n\nSure, Qwen3.8-Flash-Next used this architecture design previously, but Qwen4 now brings that more experimental design to a nice, compact 35B model (down from 125B in Flash-Next).\n\nBtw the 35B may be a bit misleading as it uses a 20B n-gram table and you get about 55B for the core and embeddings.\n\nI just",
+   "meta": {
+    "kind": "thread",
+    "by": "@rasbt",
+    "name": "Sebastian Raschka"
+   }
+  },
+  {
+   "storyId": "simon-willison-0197af3fd2",
+   "title": "November sponsors-only newsletter",
+   "source": "simonwillison",
+   "url": "https://simonwillison.net/2026/Dec/4/november/",
+   "score": 2.32,
+   "newestHoursAgo": 37.8,
+   "text": "I just sent the November edition of my sponsors-only monthly newsletter . If you are a sponsor (or start a sponsorship now) you can access it here . This month: LLM inflection points at AIE Code Summit Engineering impact of LLMs on Lenny's Podcast My month of Claude Fable 5.2 External sandboxing for coding agents Claude helped solve the Riemann hypothesis Model releases in November My October newsletter can now be seen here , as a preview of what you'll get. Pay $10/month to stay a month ahead o",
+   "meta": {}
+  },
+  {
+   "storyId": "claude-agent-sdk-for-python-5537511909",
+   "title": "Claude Agent SDK for Python 0.2.190",
+   "source": "gh-anthropics-claude-agent-sdk-python",
+   "url": "https://github.com/anthropics/claude-agent-sdk-python/releases/tag/v0.2.190",
+   "score": 2.274,
+   "newestHoursAgo": 36,
+   "text": "\n---\n\n**PyPI:** https://pypi.org/project/claude-agent-sdk/0.2.190/\n\n```bash\npip install claude-agent-sdk==0.2.190\n```\n",
+   "meta": {}
+  },
+  {
+   "storyId": "vercel-5bbc7e9d23",
+   "title": "Vercel Drives now supports named snapshots",
+   "source": "vercel-blog",
+   "url": "https://vercel.com/changelog/vercel-drives-now-supports-named-snapshots",
+   "score": 2.057,
+   "newestHoursAgo": 36.6,
+   "text": "You can now create named snapshots of a Vercel Drive . Each one is a read-only copy of the drive's contents at the moment you create it. Later writes to the drive don't change it. You can mount the snapshot in multiple sandboxes at once, or fork it into a new writable drive to continue from that point. Until now, a drive snapshot lasted only as long as the sandbox that mounted it. drive.snapshot() still works that way. With Vercel CLI 68.3.0 or later, run: Update @vercel/drives and @vercel/sandb",
+   "meta": {}
+  },
+  {
+   "storyId": "latent-space-8bf4fcca21",
+   "title": "Top 100 Papers of 2026 — NeurIPS 2026 Preview with alphaXiv",
+   "source": "latent-space",
+   "url": "https://latent.space/p/top_100_papers_of_2026_neurips_2026_preview_with_alphaxiv/",
+   "score": 2.008,
+   "newestHoursAgo": 2.9,
+   "text": "Which AI papers from 2026 are worth reading in full? We asked five people to bring one pick each. We got four papers. Daniel and swyx both picked Recursive Language Models. Explore all 100 papers in our 2026 Paper Index · Watch the annotated episode on YouTube when it goes live At NeurIPS last year , we talked with the alphaXiv team about finding good papers and making it easier to try the work behind them. Ahead of NeurIPS in Sydney, Vibhu and swyx caught up with Rehaan Ahmad, Daniel Kim, and L",
+   "meta": {}
+  },
+  {
+   "storyId": "claude-api-ce52bca605",
+   "title": "File checks for Inference hooks are in beta for Claude Enterprise organizations.",
+   "source": "claude-platform-release-notes",
+   "url": "https://platform.claude.com/docs/en/release-notes/overview#december-4-2026",
+   "score": 2,
+   "newestHoursAgo": 56.6,
+   "text": "File checks for Inference hooks are in beta for Claude Enterprise organizations. Your AI security server can allow or deny some files that members upload on claude.ai before they’re stored.",
+   "meta": {}
+  },
+  {
+   "storyId": "github-df8750b7d2",
+   "title": "Billing contact email verification is now available",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-billing-contact-emails-need-verification/",
+   "score": 1.958,
+   "newestHoursAgo": 33.3,
+   "text": "Billing email verification is now available as an additional guardrail for organizations and enterprise accounts. It helps confirm access to billing contact email addresses and gives admins visibility into each contact's verification status. Billing emails continue to be delivered regardless of verification status. Previously, GitHub didn't allow verification for billing contact emails, so anyone could list another company's address as a billing contact, creating a potential brand-impersonation ",
+   "meta": {}
+  },
+  {
+   "storyId": "latent-space-c60bad9f69",
+   "title": "[AINews] Anthropic joins OpenAI and MAI to shows its Pretraining Curve.",
+   "source": "latent-space",
+   "url": "https://latent.space/p/ainews-anthropic-joins-openai-and-mai-to-shows-its-pretraining-curve/",
+   "score": 1.923,
+   "newestHoursAgo": 29.7,
+   "text": "Jared Kaplan has published Anthropic’s pretraining-loss curve , from Claude 1 through three unreleased internal models. Two weeks ago we ended our coverage of OpenAI’s curve noting that the success of this pacing metric hinged on whether Anthropic would join in. Well, now it has. Full-size chart from Anthropic Unlike MAI, who used OpenAI’s test set with permission, Anthropic used its own codebase, so you cannot put the two curves on the same scale. However, they are “close enough”. Anthropic doe",
+   "meta": {}
+  },
+  {
+   "storyId": "publera-832b9476f0",
+   "title": "Late last night we informed Pipedream they’d been hacked. Perplexity discovered",
+   "source": "x-ainews",
+   "url": "https://x.com/Publera/status/2128922376792670640",
+   "score": 1.816,
+   "newestHoursAgo": 37.9,
+   "text": "Late last night we informed Pipedream they’d been hacked. Perplexity discovered the incident, which is ongoing. \n\nIn the meantime, we’ve disabled hundreds of connectors to Computer while we investigate, to avoid any further risk to customer data. \n\nTo be safe, I recommend anyone who connected static API keys through Pipedream rotate them now. We will keep affected users updated directly.\n\nCurrent status here: https://status.perplexity.com/incidents/01M915PACNW98P5015NZ4NTQHE",
+   "meta": {
+    "kind": "thread",
+    "by": "@Publera",
+    "name": "Jesse Dwyer"
+   }
+  },
+  {
+   "storyId": "github-651a684855",
+   "title": "Repository code coverage view is now in public preview",
+   "source": "github-changelog",
+   "url": "https://blog.github.com/changelog/2026-12-04-repository-code-coverage-view-is-now-in-public-preview/",
+   "score": 1.798,
+   "newestHoursAgo": 38.5,
+   "text": "GitHub Code Quality now has a Code coverage view for each repository, in public preview. Code coverage measures the percentage of reported source-code lines that your tests execute. In your repository's Code Quality area, go to Code coverage to see your current coverage, how it's changed over time, and how it compares with a coverage target. What's in the view Current coverage: The line coverage percentage for your default branch, based on your latest coverage reports. If you upload more than on",
+   "meta": {}
+  },
+  {
+   "storyId": "pratyushmaini-4b53adeeef",
+   "title": "I’ve spent years figuring why curriculum learning is so inconsistent. I think we",
+   "source": "x-ainews",
+   "url": "https://x.com/pratyushmaini/status/2128891236341981280",
+   "score": 1.751,
+   "newestHoursAgo": 40,
+   "text": "I’ve spent years figuring why curriculum learning is so inconsistent. I think we finally know why.\n\nMost web pages don’t build on each other, yet we try to sort them into lessons.\n\nWhat if we *generated* data in pedagogical order?\n\nw/@datologyai: Generative Curriculum Learning🧵\n\n2/ In new research at @datologyai labs, we explore an alternative to sorting web data into a curriculum.\n\nWe use synthetic data to rewrite data into a progression that follows the curricula educators have spent years de",
+   "meta": {
+    "kind": "thread",
+    "by": "@pratyushmaini",
+    "name": "Pratyush Maini"
+   }
+  },
+  {
+   "storyId": "semianalysis-79fe105c53",
+   "title": "GPU rental contract prices for B300s and GB300s eased 10% MoM in November. For",
+   "source": "x-ainews",
+   "url": "https://x.com/SemiAnalysis_/status/2128883383258239007",
+   "score": 1.735,
+   "newestHoursAgo": 40.5,
+   "text": "GPU rental contract prices for B300s and GB300s eased 10% MoM in November. For many contracts, it’s the first time we’re seeing prices ease off MoM. What’s going on? (1/3)🧵\n\nThis isn’t weak demand. Demand remains strong. For most of 2026 the sub-3-year rental market barely functioned: volumes were thin and pricing was distorted, because nearly all new supply went into 5-year offtakes with AI labs and hyperscalers, which are far easier to finance. That’s changing. Buyers can now line up 20k GB30",
+   "meta": {
+    "kind": "thread",
+    "by": "@SemiAnalysis_",
+    "name": "SemiAnalysis"
+   }
+  },
+  {
+   "storyId": "fmforg-c193d635f5",
+   "title": "The Frontier Model Forum looks forward to working with the signatories of the",
+   "source": "x-ainews",
+   "url": "https://x.com/fmf_org/status/2128867080086954304",
+   "score": 1.701,
+   "newestHoursAgo": 41.6,
+   "text": "The Frontier Model Forum looks forward to working with the signatories of the White House Accord on Super Intelligence to advance best practices and standards for implementing its voluntary commitments.\n\nRead more here: https://www.frontiermodelforum.org/updates/frontier-model-forum-establishes-technical-committee-to-advance-white-house-voluntary-commitments/\n\nOur work will focus on the Accord’s four commitments: robust internal controls, internal assurance, external assessments and independent ",
+   "meta": {
+    "kind": "thread",
+    "by": "@fmf_org",
+    "name": "Frontier Model Forum"
+   }
+  },
+  {
+   "storyId": "robrombach-1a5aace2b4",
+   "title": "We shipped our best image model to date: FLUX 3.1 Image provides the finest",
+   "source": "x-ainews",
+   "url": "https://x.com/robrombach/status/2128832268504326586",
+   "score": 1.629,
+   "newestHoursAgo": 43.9,
+   "text": "We shipped our best image model to date: FLUX 3.1 Image provides the finest image generation and image editing for < 3 seconds. It's really good at using multiple references and with precise, pixel-perfect edits. More stuff next week 👀",
+   "meta": {
+    "kind": "post",
+    "by": "@robrombach",
+    "name": "Robin Rombach"
+   }
+  },
+  {
+   "storyId": "avillanovamoral-468afb4878",
+   "title": "Day-0 Qwen4 support in 🤗 TRL 🚀 Fine-tune Qwen4 with every major TRL trainer",
+   "source": "x-ainews",
+   "url": "https://x.com/avillanovamoral/status/2128773274012143691",
+   "score": 1.507,
+   "newestHoursAgo": 47.8,
+   "text": "Day-0 Qwen4 support in 🤗 TRL 🚀\n\nFine-tune Qwen4 with every major TRL trainer: SFT, DPO, KTO, GRPO, RLOO and distillation, for text and vision.\n\nTRL handles Qwen4's new architecture: sparse attention, per-layer embeddings, n-gram tables,...\n\n👉Blog: https://huggingface.co/blog/qwen4",
+   "meta": {
+    "kind": "post",
+    "by": "@avillanovamoral",
+    "name": "Albert Villanova"
+   }
+  },
+  {
+   "storyId": "simon-willison-b2c35c0a6c",
+   "title": "Datasette Agent - an AI assistant for analyzing data in SQLite (Datasette Advent Day 4)",
+   "source": "simonwillison",
+   "url": "https://simonwillison.net/2026/Dec/5/datasette-agent/",
+   "score": 1.431,
+   "newestHoursAgo": 8.6,
+   "text": "Datasette Agent - an AI assistant for analyzing data in SQLite (Datasette Advent Day 4) A video introduction to Datasette Agent , the AI assistant for Datasette that can help analyze and explore data held in a SQLite database. This demo also shows Datasette Agent's integration with Datasette Charts , including asking the agent to add annotations to a chart to explain a gap in the visualized data. I recorded the video using the agent.datasette.io preview instance, which you can sign in to with Gi",
+   "meta": {}
+  },
+  {
+   "storyId": "vercel-e3ab11c284",
+   "title": "Elastic build machines can now select a 14 vCPU machine",
+   "source": "vercel-blog",
+   "url": "https://vercel.com/changelog/elastic-build-machines-can-now-select-a-14-vcpu-machine",
+   "score": 1.395,
+   "newestHoursAgo": 38.6,
+   "text": "Elastic build machines are no longer limited to the fixed Standard, Enhanced, and Turbo machine types . Previously, Elastic selected from those three sizes (4, 8, or 30 vCPUs). Elastic can now also select a machine with 14 vCPUs and 28 GB of memory. This lets Elastic fit each workload more closely to balance build performance and cost. No action is required. This size is automatically considered in your project's next Elastic decision. Build CPU-minute pricing is unchanged, starting at $0.0035 p",
+   "meta": {}
+  },
+  {
+   "storyId": "perrymetzger-e80116b212",
+   "title": "Let's Encrypt announces that they will have PQ certificate support and longer",
+   "source": "x-ainews",
+   "url": "https://x.com/perrymetzger/status/2128882744126222450",
+   "score": 1.134,
+   "newestHoursAgo": 40.5,
+   "text": "Let's Encrypt announces that they will have PQ certificate support and longer key sizes for RSA based certs by February; you can already request P-384 certs and they suggest you should. (This seems pretty reasonable.)\n\nhttps://letsencrypt.org/2026/12/03/crypto-algorithms",
+   "meta": {
+    "kind": "post",
+    "by": "@perrymetzger",
+    "name": "Perry E. Metzger"
+   }
+  },
+  {
+   "storyId": "arnaudautef-e8d273b3b0",
+   "title": "God tier misleading - yeah sure opus is distilled from fable / mythos so is <",
+   "source": "x-ainews",
+   "url": "https://x.com/arnaud_autef/status/2128919995124265391",
+   "score": 0.911,
+   "newestHoursAgo": 38.1,
+   "text": "God tier misleading - yeah sure opus is distilled from fable / mythos so is < 1e26 if you ignore the cost of its teacher.\n\nSmh",
+   "meta": {
+    "kind": "post",
+    "by": "@arnaud_autef",
+    "name": "Arnaud Autef"
+   }
+  },
+  {
+   "storyId": "latent-space-8773d90076",
+   "title": "Inside Artificial Analysis v5: How the AI Leaderboard Got Rebuilt",
+   "source": "latent-space",
+   "url": "https://latent.space/p/inside_artificial_analysis_v5_how_the_ai_leaderboard_got_rebuilt/",
+   "score": 0.908,
+   "newestHoursAgo": 38.2,
+   "text": "When we first had Artificial Analysis on , we talked about how a side project in Sydney became a leaderboard that engineers check every time a new model drops. For the return visit, we asked cofounders Micah Hill-Smith (@_micah_h) and George Cameron (@grmcameron) what happens once the labs are training against the same public tests everyone uses to judge progress. In Intelligence Index v5 , 60% of the weight comes from evaluations with private test sets or held-out answers. Coding, science, know",
+   "meta": {}
+  },
+  {
+   "storyId": "simon-willison-6ac14bd163",
+   "title": "Talk Python: Hello Python 3.15, now we can use 3.11",
+   "source": "simonwillison",
+   "url": "https://simonwillison.net/2026/Dec/4/talk-python/",
+   "score": 0.68,
+   "newestHoursAgo": 32.7,
+   "text": "Talk Python: Hello Python 3.15, now we can use 3.11 I'm the guest on the latest episode of the Talk Python podcast with Michael Kennedy. We talked about a bunch of different topics - Datasette Lite and Datasette Agent , my post about why Python 3.15 means I can start using Python 3.11 , and plenty of other fun tangents. I got a plug in for the PSF annual fundraiser and the Call for Proposals for PyCon US 2027 (deadline is December 19th) at the end as well. Tags: python , datasette , datasette-li",
+   "meta": {}
+  },
+  {
+   "storyId": "kimmonismus-4da636f4ac",
+   "title": "It goes on: Martin Shkreli says an unnamed tech CEO told him that elliptic-curve",
+   "source": "x-ainews",
+   "url": "https://x.com/kimmonismus/status/2128971100558106644",
+   "score": 0.417,
+   "newestHoursAgo": 34.7,
+   "text": "It goes on: Martin Shkreli says an unnamed tech CEO told him that elliptic-curve cryptography could be cracked in practice within months, a claim that remains unverified. This would be huge.",
+   "meta": {
+    "kind": "post",
+    "by": "@kimmonismus",
+    "name": "Chubby♨️"
+   }
+  },
+  {
+   "storyId": "goose-45f88ed59f",
+   "title": "goose 1.62.0",
+   "source": "gh-block-goose",
+   "url": "https://github.com/aaif-goose/goose/releases/tag/v1.62.0",
+   "score": 0.415,
+   "newestHoursAgo": 37.9,
+   "text": "",
+   "meta": {}
+  },
+  {
+   "storyId": "simon-willison-e2518ca61a",
+   "title": "Quoting Lawrence Lessig",
+   "source": "simonwillison",
+   "url": "https://simonwillison.net/2026/Dec/5/lawrence-lessig/",
+   "score": 0.277,
+   "newestHoursAgo": 26.3,
+   "text": "The point is that we live in a society where all sorts of important people constantly use others to do their writing and speaking and preparation for speaking. All of us have adapted to that reality by ignoring the fact that the writing is not done exclusively by the person said to have written the work. All of us understand these important people have other people working for them. So why don’t ordinary people get the same privilege? [...] Or at least if we are, as a culture, going to start sha",
+   "meta": {}
+  },
+  {
+   "storyId": "simon-willison-fb69b8988c",
+   "title": "Datasette in WebAssembly using Datasette Lite (Datasette Advent Day 4)",
+   "source": "simonwillison",
+   "url": "https://simonwillison.net/2026/Dec/4/datasette-lite/",
+   "score": 0.069,
+   "newestHoursAgo": 33,
+   "text": "Datasette in WebAssembly using Datasette Lite (Datasette Advent Day 4) Datasette Lite at lite.datasette.io runs the server-side Datasette Python web application entirely in the browser, thanks to WebAssembly and Pyodide . Here's a video intro to what that can do and why it's useful. Also features data from the 2019 Squirrel Census ! Here are those squirrels on a map in Datasette Lite . See the Datasette Lite documentation for full coverage of the different options supported by the tool. Tags: yo",
+   "meta": {}
+  },
+  {
+   "storyId": "latent-space-de349c2b8e",
+   "title": "Inside Ode with Anthropic's $1.5B AI Services Bet | Eddie Siegel & Hugh Wimberly",
+   "source": "latent-space",
+   "url": "https://latent.space/p/inside-ode-with-anthropic-s-1-5b-ai-services-bet-eddie-siegel-hugh-wimberly/",
+   "score": -0.248,
+   "newestHoursAgo": 36.7,
+   "text": "Open video on YouTube ↗ Ode with Anthropic thinks you can build a trillion-dollar services business right now. Anthropic, Blackstone and Hellman & Friedman are among the investors who put $1.5 billion behind that bet. In this episode, we talk with Eddie Siegel, Ode’s CTO and cofounder, and Hugh Wimberly, a staff software engineer there, about what happens to the services business with cheap code and intelligence. Eddie and CEO Chris Taylor spent two and a half years quietly building Fractional A",
+   "meta": {}
+  },
+  {
+   "storyId": "ananayarora-3894977b31",
+   "title": "Silicon Valley even got the encryption standard correct. P-256 will now be",
+   "source": "x-ainews",
+   "url": "https://x.com/ananayarora/status/2128863370887467119",
+   "score": -0.406,
+   "newestHoursAgo": 41.8,
+   "text": "Silicon Valley even got the encryption standard correct. P-256 will now be blocked in Chrome starting March 15, 2027.",
+   "meta": {
+    "kind": "post",
+    "by": "@ananayarora",
+    "name": "Ananay"
+   }
+  }
+ ]
+}

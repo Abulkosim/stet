@@ -1,0 +1,13 @@
+{
+  "startedAt": "2026-12-06T06:40:00Z",
+  "finishedAt": "2026-12-06T06:52:31Z",
+  "ok": false,
+  "date": "2026-12-06",
+  "error": "writer-timeout",
+  "runId": "20261206T064000Z-b81e07",
+  "attempts": 3,
+  "gaveUp": true,
+  "warnings": [
+    "settings-invalid"
+  ]
+}

@@ -1,0 +1,69 @@
+/* The rest: the deeper layer of an edition, by kind. A row (rest-item.css) takes the
+   column's full width: its title the link to the original, then one quiet line with Save
+   at its end. The notes column, on a wide screen, holds what belongs to the page: the
+   paste box. */
+
+.rest { padding-bottom: 48px; }
+.rest-head { padding: 24px 0 0; }
+.rest-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
+.rest-sub { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
+
+/* the contents: each kind with its count, a 44px target; two to a row on a phone */
+.rest-toc > ul { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); column-gap: 32px; margin-top: 2px; }
+/* at large text the pair shares the width, and a name wraps rather than push the page sideways */
+.rest-toc > ul > li { min-width: 0; overflow-wrap: anywhere; }
+.rest-toc li > a { display: inline-flex; align-items: center; min-height: 44px; font: 400 0.875rem/1 var(--sans); color: var(--ink); text-decoration: none; }
+/* jumps within the page: no standing underline (the strong one is the current tab's); one under the pointer or the keys */
+.rest-toc li > a:is(:hover, :focus-visible) .rest-toc-name { text-decoration: underline 1px currentColor; text-underline-offset: 0.25em; }
+.rest-n { margin-left: 0.4em; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.rest-section { padding-top: 40px; }
+/* the first heading close under the head */
+.rest-head + .rest-section { padding-top: 8px; scroll-margin-top: 0; }
+/* the first find starts within about 300px of the top of a phone (app-6, E) */
+/* a jump lands with the heading 16px from the top, and nothing of the section before it above */
+.rest-section { scroll-margin-top: calc(16px - 40px); }
+.rest-section > h2 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+  font: 400 calc(0.75rem + 9px)/1.75rem var(--serif);
+  letter-spacing: -0.005em;
+}
+.rest-section > h2 > .rest-n { font: 400 0.875rem/1 var(--sans); }
+.rest-list { padding-top: 0; }
+/* 30px from row to row: a title's 44px target (16px up) never meets the story link above it */
+.rest-list > li { padding: 15px 0; container: item / inline-size; }
+.rest-list > li:first-child { padding-top: 11px; }
+.rest-empty, .rest-more { margin-top: 16px; font-size: 1rem; line-height: 1.5; color: var(--ink-2); }
+.rest-none { padding: 16px 0 48px; }
+.rest-none > p { color: var(--ink-2); max-width: 32em; }
+.rest-none > .lead { font-size: 1.3125rem; line-height: 1.75rem; color: var(--ink); }
+.rest-none > p + p { margin-top: 12px; }
+
+@container col (max-width: 12em) {
+  .rest-head h1, .rest-sub, .rest-empty, .rest-more, .rest-none > p { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+}
+
+@media (min-width: 720px) {
+  .rest-toc > ul { display: flex; flex-wrap: wrap; column-gap: 24px; }
+  .rest-head + .rest-section { padding-top: 24px; scroll-margin-top: calc(16px - 24px); }
+  /* the tighter head is for a phone; wider, it is as it was */
+  .rest-head { padding-bottom: 8px; }
+  .rest-list { padding-top: 4px; }
+  .rest-list > li:first-child { padding-top: 15px; }
+}
+
+@media (min-width: 1000px) {
+  /* the section rule ends where the list does */
+  .rest-section > h2 { max-width: var(--col); }
+  /* the head: title, line and contents in the column; the paste box in the notes column */
+  .rest-head { display: grid; grid-template-columns: minmax(0, var(--col)) var(--gap) var(--notes); margin-right: 0; align-items: start; }
+  .rest-head > * { grid-column: 1; }
+  .rest-head > .send-fold { grid-column: 3; grid-row: 1 / span 6; margin-top: 4px; }
+  /* in the notes column there is room: the box is open, and its name is the field's label */
+  .rest-head > .send-fold > .send-open { display: none; }
+  .rest-head > .send-fold > .send-body[data-state="closed"] { display: block; }
+  .rest-head > .send-fold .send { margin-top: 0; }
+  .rest-list { max-width: var(--col); }
+  .rest-empty, .rest-more, .rest-none { margin-right: 0; max-width: var(--col); }
+}
