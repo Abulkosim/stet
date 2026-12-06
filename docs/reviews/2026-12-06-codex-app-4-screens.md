@@ -1,0 +1,45 @@
+# Codex critique of the new screens from screenshots
+
+Date: 2026-12-06. Twelve screenshots of The rest, Settings and Share on test data. Verdict: not yet, all three areas.
+
+## The rest
+
+**1. Phone — Give the first item enough width to finish its thought.** The first headline cuts off at “is_error set,…” just before the desktop version explains the consequence for a CI job. The second cuts off at “Cache…” just before the result. Both keep the external-link arrow and a separate Save column while losing the reason to read. Move Save to the metadata line and write short display headlines that lead with the outcome. The first could read “Claude Code now stops the CI job when an auto-mode check fails.” The submission form also pushes Threads more than halfway down the phone. Keep its “Send a link” label visible and expand the field on demand.
+
+**2. Desktop — Put edition context next to the story it qualifies.** “Save” and “In today’s edition” form a detached column far to the right. Every visible item carries both, so the eye crosses the gutter six times to learn the same thing. Put each edition reference below its headline, give it the relevant edition story’s name, and place Save at the end of that row. Keep the wide gutter for page-level material such as the submission form. At the top, shorten the deck to “Other finds from 6 December. Newest first in each section.” The current “What else Stet saw” is hard to reconcile with a whole screen of items also in today’s edition.
+
+**3. Changelogs, phone — Give each release a one-line change summary.** “Claude Code 2.1.338” followed by “anthropics/claude-code releases · 02:30 · 3 releases” spends two lines repeating the product and leaves “3 releases” unexplained. A reader still has to leave Stet to learn what changed. Put the consequential change directly beneath the version. Follow it with one quiet source-and-time line, and say which versions the count covers if it represents a group. Also fix the section jump so the clipped tail of the preceding video doesn’t sit above the Changelogs heading.
+
+**4. Dark, phone — Reduce the number of equally prominent underlines.** The pale rules beneath every line of a long headline, each section jump, Save, Settings and the edition reference compete with the underline for the active tab. The screen reads as a directory of links. Give story links a consistent serif treatment with one trailing arrow, retain underlines on inline utility links, and reserve the strong underline for the current destination. Keep the dark palette restrained. The place for blue pencil is the change from Save to the circled *stet* once a reader has marked an item.
+
+## Settings
+
+**5. Settings top, phone — Bring the edition controls up under the introduction.** Six section links occupy three widely spaced rows, followed by another large gap before “The edition.” The time zone control then stops about 76 px from the right edge, against a 24 px left margin. Replace the three rows with one expandable “Jump to section” control and let long fields use the full content width. Keep time and story count naturally narrow. Make the distinction between story count and editorial depth explicit in the edition controls. “Stories in an edition” clearly controls quantity, while the location of the depth setting is unclear from this screen.
+
+**6. Topics, phone — Make the topic name the first thing a reader sees in each row.** The eye meets “On / Name / Words” twice before it can compare “Agents & coding tools” with “Models.” A large gap separates the instructions from the first checkbox, yet the words themselves are clipped after two lines inside resizable textareas. Show the topic name beside its checkbox, with the matching words as a wrapping line underneath and an “Edit” action. On edit, give the words field enough height to show its contents. This lets a reader scan which topics shape the edition before opening any fields.
+
+**7. Sources, phone — Turn “Needs a look” into a scannable exception list.** Six prose paragraphs run together. A single timeout, four consecutive 404s and a successfully read source that has gone quiet all receive the same weight. Lead each entry with the linked source name and a short diagnosis, such as “Meta AI blog — page missing on 4 runs.” Put the last successful read underneath only where it helps. Separate “Publishing less often” from read failures. Give “Add a source” a heading visibly distinct from its first field label, “Kind.” At present they look like consecutive labels in the same form.
+
+**8. Sources, desktop — Give the source report a consistent alignment.** The summary wraps after roughly half the section width, the failure paragraphs run farther, and the Address field stretches to the full 640 px. The right-hand index gives “Sources” exactly the same treatment as every other destination. Use the main column for a compact, aligned report with source names on the left and diagnoses on the right. Set the current index entry in heavier type and mark it as current. Keep the add form below the report, with its heading and controls aligned to the report’s left edge.
+
+**9. Sending links, phone — Put a usable phone setup ahead of the desktop instructions.** A phone reader encounters “Drag this link to your bookmarks bar” before the five-step iPhone setup. Step three asks them to type a long URL. The address shown is `127.0.0.1`, which points back to the phone when opened there. Show the configured, phone-reachable share address with a Copy action. Put the iPhone instructions first on this layout and tuck the bookmark-bar directions under their own disclosure. Cut the opening paragraph to “Send a link for Stet to read on its next run.”
+
+**10. No owner key, phone — Put the read-only state above the section index.** The introduction promises “Each change is saved as you make it.” Only after six links and a large gap does the reader learn that changes are unavailable. Replace that introduction in this state with “You can read settings on this device. Enter the owner key to make changes or send links.” Put the labelled key field and action immediately below. Move `STET_OWNER_KEY` and the explanation of device storage behind “Where to find the key.” The current “keeps a sign that it has it” makes a simple sign-in step sound mysterious.
+
+**11. After saving, phone — Attach the receipt and Undo to the field that changed.** The time input retains a clear focus ring, but confirmation appears at the opposite end of the screen, where a second full-width bar sits above the navigation and covers the start of the next paragraph. “Saved” also appears twice in that corner, once as feedback and once as a destination. Put “Ready by 06:30 · Undo” directly below the time field in space reserved for feedback. Preserve keyboard focus and announce the change to assistive technology.
+
+## Share
+
+**12. Confirmation, desktop — Make the page being sent the focal point.** “Send to Stet” appears as both the largest text and the button label. The actual object of the decision is a small domain followed by a raw URL that repeats the domain and breaks at “open- / models-december.” The buttons sit well below it. Use the page title as the main heading when available, keep the domain and inspectable URL beneath it, and bring “Send for the next edition” and “Not now” directly under that block. When a title is unavailable, give the URL enough width to read comfortably. The surrounding blank canvas can stay. The awkward space is between the link and the decision.
+
+## Direct answers
+
+**The rest feels like a feed.** Its organizing facts are category, count and recency. The strongest evidence is the first mobile headline cutting off the consequence while leaving the version number intact. The biggest change across the area would be an editorial pass on display headlines so each one delivers a finding, even at phone width.
+
+**Settings feels generic.** The section titles belong to Stet, but the controls make the reader reconstruct the current configuration from a succession of fields. The biggest change across the area would be to lead each section with its current values in plain language, then place editing controls beside the value they affect. Topics is the clearest place to start.
+
+**The single highest-impact change for each screenshot is in bold at the start of its critique.**
+
+The rest — **not yet**. Mobile headlines lose the finding, edition references repeat, and release rows give versions without saying what changed.  
+Settings — **not yet**. Navigation delays the first control, source failures are hard to compare, and the no-key screen promises edits before explaining the restriction.  
+Share — **not yet**. The repeated action title dominates the page being confirmed, and the buttons sit too far from the URL.
