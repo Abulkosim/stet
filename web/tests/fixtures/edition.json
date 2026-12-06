@@ -683,5 +683,713 @@
       "label": "ollama release candidates",
       "count": 1
     }
+  ],
+  "rest": [
+    {
+      "kind": "threads",
+      "items": [
+        {
+          "id": "x-2128621165103186256",
+          "title": "Claude Code 2.1.337 is out. Runs in auto mode that cannot check an action now exit 1 with is_error set, so a CI job stops instead of passing quietly",
+          "source": "Claude Developers",
+          "kind": "thread",
+          "url": "https://x.com/ClaudeDevs/status/2128621165103186256",
+          "published": "2026-12-05T21:48:00Z",
+          "by": "@ClaudeDevs",
+          "storyId": "claude-code-2-1-337"
+        },
+        {
+          "id": "x-2125001984029921636",
+          "title": "Tried the Gemini API change where earlier turns stay cached after you swap the tools mid-session. Cache hits held up on a 40-turn agent run",
+          "source": "Simon Willison",
+          "kind": "post",
+          "url": "https://x.com/simonw/status/2125001984029921636",
+          "published": "2026-12-05T20:31:00Z",
+          "by": "@simonw",
+          "storyId": "gemini-mid-conversation-instructions"
+        },
+        {
+          "id": "x-2128203645791641664",
+          "title": "Codex CLI 0.174.0: start a Cloud chat from your terminal with codex --cloud, then pick it up later with codex resume --cloud. What moved, in four posts",
+          "source": "OpenAI Developers",
+          "kind": "thread",
+          "url": "https://x.com/OpenAIDevs/status/2128203645791641664",
+          "published": "2026-12-05T19:02:00Z",
+          "by": "@OpenAIDevs",
+          "storyId": "codex-cli-0-174-0"
+        },
+        {
+          "id": "x-2128700412268839104",
+          "title": "Prompt caching now keeps the turns before a tool change. No code change is needed; the discount shows on the next call",
+          "source": "Google AI Studio and the Gemini API developer team",
+          "kind": "post",
+          "url": "https://x.com/GoogleAIStudio/status/2128700412268839104",
+          "published": "2026-12-05T18:40:00Z",
+          "by": "@GoogleAIStudio",
+          "storyId": "gemini-mid-conversation-instructions"
+        },
+        {
+          "id": "x-2128766079128473762",
+          "title": "Qwen4-35B-A3B runs at 48 tokens a second on one 24 GB card with 4-bit weights. The exact llama-server command and the numbers I got",
+          "source": "Philipp Schmid",
+          "kind": "thread",
+          "url": "https://x.com/_philschmid/status/2128766079128473762",
+          "published": "2026-12-05T17:15:00Z",
+          "by": "@_philschmid",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "x-2119873095129550880",
+          "title": "Hooks can now block a tool call and hand the model a reason it reads. Three examples below, from a pre-commit check to a path allowlist",
+          "source": "Boris Cherny",
+          "kind": "thread",
+          "url": "https://x.com/bcherny/status/2119873095129550880",
+          "published": "2026-12-05T16:03:00Z",
+          "by": "@bcherny"
+        },
+        {
+          "id": "x-2128344768203927826",
+          "title": "After a week of running three coding agents side by side on the same repository, the one that asks the fewest questions is not the one that ships the fewest bugs. Notes on why",
+          "source": "Theo",
+          "kind": "post",
+          "url": "https://x.com/theo/status/2128344768203927826",
+          "published": "2026-12-05T14:50:00Z",
+          "by": "@theo",
+          "note": "Part of the text read"
+        },
+        {
+          "id": "x-2128932614069444731",
+          "title": "Our joint statement with OpenAI on moving to post-quantum cryptography, and the dates we are holding ourselves to",
+          "source": "Anthropic",
+          "kind": "post",
+          "url": "https://x.com/AnthropicAI/status/2128932614069444731",
+          "published": "2026-12-05T13:22:00Z",
+          "by": "@AnthropicAI",
+          "storyId": "openai-anthropic-cryptography"
+        },
+        {
+          "id": "x-2126352854394790172",
+          "title": "New episode: the team behind the Model Context Protocol on remote servers, auth, and what breaks once a thousand clients connect at once",
+          "source": "swyx",
+          "kind": "post",
+          "url": "https://x.com/swyx/status/2126352854394790172",
+          "published": "2026-12-05T12:09:00Z",
+          "by": "@swyx"
+        },
+        {
+          "id": "x-2122929634916679820",
+          "title": "Codex usage limits reset for everyone today. We also fixed the bug that counted long sessions twice",
+          "source": "Thibault Sottiaux",
+          "kind": "post",
+          "url": "https://x.com/thsottiaux/status/2122929634916679820",
+          "published": "2026-12-05T10:44:00Z",
+          "by": "@thsottiaux",
+          "note": "sent by you"
+        },
+        {
+          "id": "x-2128635493868814523",
+          "title": "Devin can now open a pull request against a fork and keep it in step while review comments arrive",
+          "source": "Cognition",
+          "kind": "thread",
+          "url": "https://x.com/cognition/status/2128635493868814523",
+          "published": "2026-12-05T09:30:00Z",
+          "by": "@cognition"
+        },
+        {
+          "id": "x-2128927958647926911",
+          "title": "A short reading list on mixture-of-experts routing, from the 2017 sparsely gated layer to this week's open releases, with what changed at each step",
+          "source": "Sebastian Raschka",
+          "kind": "thread",
+          "url": "https://x.com/rasbt/status/2128927958647926911",
+          "published": "2026-12-05T08:12:00Z",
+          "by": "@rasbt"
+        },
+        {
+          "id": "x-2119947045595398454",
+          "title": "Small thing I like a lot: drop a file into a Claude project and it is searchable a few seconds later",
+          "source": "Alex Albert",
+          "kind": "post",
+          "url": "https://x.com/alexalbert__/status/2119947045595398454",
+          "published": "2026-12-05T07:01:00Z",
+          "by": "@alexalbert__"
+        },
+        {
+          "id": "x-2123198346802450926",
+          "title": "Background agents are now on every plan, two at a time on the free one",
+          "source": "Cursor",
+          "kind": "post",
+          "url": "https://x.com/cursor_ai/status/2123198346802450926",
+          "published": "2026-12-05T06:20:00Z",
+          "by": "@cursor_ai"
+        },
+        {
+          "id": "x-2128801170094221312",
+          "title": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/1.24.0-rc.2 is the last release candidate before 1.24",
+          "source": "Andrej Karpathy",
+          "kind": "post",
+          "url": "https://x.com/karpathy/status/2128801170094221312",
+          "published": "2026-12-05T04:55:00Z",
+          "by": "@karpathy"
+        },
+        {
+          "id": "x-2128203669837595117",
+          "title": "Responses API: background mode now streams reasoning summaries while the run is still going",
+          "source": "OpenAI Developers",
+          "kind": "post",
+          "url": "https://x.com/OpenAIDevs/status/2128203669837595117",
+          "published": "2026-12-05T02:37:00Z",
+          "by": "@OpenAIDevs"
+        },
+        {
+          "id": "x-2128511920047378944",
+          "title": "The Agent SDK for TypeScript 0.3.2 throws on is_error results by default. If your loop relied on the old behaviour, set throwOnError: false",
+          "source": "Claude Developers",
+          "kind": "post",
+          "url": "https://x.com/ClaudeDevs/status/2128511920047378944",
+          "published": "2026-12-05T01:18:00Z",
+          "by": "@ClaudeDevs",
+          "storyId": "claude-code-2-1-337"
+        },
+        {
+          "id": "x-2128450012983062528",
+          "title": "llm-gemini 0.31 supports the new cached-turns behaviour. Upgrade with llm install -U llm-gemini",
+          "source": "Simon Willison",
+          "kind": "post",
+          "url": "https://x.com/simonw/status/2128450012983062528",
+          "published": "2026-12-04T23:47:00Z",
+          "by": "@simonw"
+        },
+        {
+          "id": "x-2128399871266365440",
+          "title": "Qwen4 is on Ollama: ollama run qwen4:35b-a3b. Tool calling works out of the box",
+          "source": "Ollama",
+          "kind": "post",
+          "url": "https://x.com/ollama/status/2128399871266365440",
+          "published": "2026-12-04T22:15:00Z",
+          "by": "@ollama",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "x-2128331102480715776",
+          "title": "AI SDK 7.1 adds steer(): correct an agent mid-run without waiting for the end of its turn",
+          "source": "Vercel",
+          "kind": "post",
+          "url": "https://x.com/vercel/status/2128331102480715776",
+          "published": "2026-12-04T21:03:00Z",
+          "by": "@vercel",
+          "storyId": "ai-sdk-7-1"
+        },
+        {
+          "id": "x-2128290345761124352",
+          "title": "MedGemma 2 is out, with a 4B model that reads chest X-rays and writes a draft report a radiologist can edit",
+          "source": "Google DeepMind",
+          "kind": "post",
+          "url": "https://x.com/GoogleDeepMind/status/2128290345761124352",
+          "published": "2026-12-04T19:40:00Z",
+          "by": "@GoogleDeepMind"
+        },
+        {
+          "id": "x-2128244410029277184",
+          "title": "Spaces can now mount a persistent bucket, so a demo keeps its files across restarts",
+          "source": "Hugging Face",
+          "kind": "post",
+          "url": "https://x.com/huggingface/status/2128244410029277184",
+          "published": "2026-12-04T18:12:00Z",
+          "by": "@huggingface"
+        },
+        {
+          "id": "x-2128201879012913152",
+          "title": "Devstral 2 Small: open weights, 24B, Apache 2.0. Built for agents that edit real repositories",
+          "source": "Mistral AI",
+          "kind": "thread",
+          "url": "https://x.com/mistralai/status/2128201879012913152",
+          "published": "2026-12-04T16:58:00Z",
+          "by": "@mistralai"
+        },
+        {
+          "id": "x-2128170087236993024",
+          "title": "Zed now speaks the Agent Client Protocol to Codex as well as Claude Code and Gemini CLI",
+          "source": "Zed",
+          "kind": "post",
+          "url": "https://x.com/zeddotdev/status/2128170087236993024",
+          "published": "2026-12-04T15:30:00Z",
+          "by": "@zeddotdev"
+        },
+        {
+          "id": "x-2128129987750563840",
+          "title": "LangGraph Platform cron jobs are generally available. Schedule an agent run the way you would schedule a job",
+          "source": "LangChain",
+          "kind": "post",
+          "url": "https://x.com/LangChainAI/status/2128129987750563840",
+          "published": "2026-12-04T14:05:00Z",
+          "by": "@LangChainAI"
+        },
+        {
+          "id": "x-2128099413227991040",
+          "title": "uv 0.13 can lock and sync a workspace with 400 packages in under a second on a warm cache",
+          "source": "Astral",
+          "kind": "post",
+          "url": "https://x.com/astral_sh/status/2128099413227991040",
+          "published": "2026-12-04T12:49:00Z",
+          "by": "@astral_sh"
+        },
+        {
+          "id": "x-2128068842251096064",
+          "title": "If your evals all pass you are not testing the part that breaks. Write the case you are afraid of first",
+          "source": "Jason Liu",
+          "kind": "post",
+          "url": "https://x.com/jxnlco/status/2128068842251096064",
+          "published": "2026-12-04T11:26:00Z",
+          "by": "@jxnlco"
+        },
+        {
+          "id": "x-2128038271274201088",
+          "title": "Free course notes on error analysis for LLM apps are up. Start with fifty traces and a spreadsheet, not a dashboard",
+          "source": "Hamel Husain",
+          "kind": "thread",
+          "url": "https://x.com/hamelhusain/status/2128038271274201088",
+          "published": "2026-12-04T10:02:00Z",
+          "by": "@hamelhusain"
+        },
+        {
+          "id": "x-2128007700297306112",
+          "title": "Gemini CLI 0.24 adds a plan mode that writes the plan to a file before it touches your code",
+          "source": "Google Gemini",
+          "kind": "post",
+          "url": "https://x.com/GeminiApp/status/2128007700297306112",
+          "published": "2026-12-04T08:41:00Z",
+          "by": "@GeminiApp"
+        },
+        {
+          "id": "x-2127977129320411136",
+          "title": "goose 1.19 runs recipes headless in CI, with a JSON report you can attach to the job",
+          "source": "goose",
+          "kind": "post",
+          "url": "https://x.com/goose_oss/status/2127977129320411136",
+          "published": "2026-12-04T07:15:00Z",
+          "by": "@goose_oss"
+        },
+        {
+          "id": "x-2127946558343516160",
+          "title": "You can now deploy any Hugging Face model with one command and pay by the second",
+          "source": "Replicate",
+          "kind": "post",
+          "url": "https://x.com/replicate/status/2127946558343516160",
+          "published": "2026-12-04T05:50:00Z",
+          "by": "@replicate"
+        },
+        {
+          "id": "x-2127915987366621184",
+          "title": "Qwen4-35B-A3B on Together: 0.20 dollars per million input tokens, 128k context",
+          "source": "Together AI",
+          "kind": "post",
+          "url": "https://x.com/togethercompute/status/2127915987366621184",
+          "published": "2026-12-04T04:33:00Z",
+          "by": "@togethercompute",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "x-2127885416389726208",
+          "title": "Workers AI now runs remote MCP servers with OAuth handled for you",
+          "source": "Cloudflare",
+          "kind": "post",
+          "url": "https://x.com/Cloudflare/status/2127885416389726208",
+          "published": "2026-12-04T03:04:00Z",
+          "by": "@Cloudflare"
+        },
+        {
+          "id": "x-2127854845412831232",
+          "title": "The open model gap is the smallest it has been. A chart and what I think it means for post-training budgets",
+          "source": "Nathan Lambert",
+          "kind": "thread",
+          "url": "https://x.com/nathanlambert/status/2127854845412831232",
+          "published": "2026-12-04T01:47:00Z",
+          "by": "@nathanlambert"
+        },
+        {
+          "id": "x-2127824274435936256",
+          "title": "New episode on AI, jobs and the future of the economy. The part on junior engineers surprised me most",
+          "source": "Dwarkesh Patel",
+          "kind": "post",
+          "url": "https://x.com/dwarkesh_sp/status/2127824274435936256",
+          "published": "2026-12-04T00:20:00Z",
+          "by": "@dwarkesh_sp"
+        },
+        {
+          "id": "x-2127793703459041280",
+          "title": "Testing Qwen4-35B-A3B against three closed models on the same ten coding tasks. Video below",
+          "source": "Matthew Berman",
+          "kind": "post",
+          "url": "https://x.com/MatthewBerman/status/2127793703459041280",
+          "published": "2026-12-03T23:55:00Z",
+          "by": "@MatthewBerman",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "x-2127763132482146304",
+          "title": "The AI Engineer Code Summit talks are up, all 48 of them, with slides",
+          "source": "AI Engineer",
+          "kind": "post",
+          "url": "https://x.com/aiDotEngineer/status/2127763132482146304",
+          "published": "2026-12-03T23:10:00Z",
+          "by": "@aiDotEngineer"
+        },
+        {
+          "id": "x-2127732561505251328",
+          "title": "AINews for 4 December: Codex Cloud from the terminal, Qwen4 open weights, and a quiet day for frontier labs",
+          "source": "Latent Space",
+          "kind": "post",
+          "url": "https://x.com/latentspacepod/status/2127732561505251328",
+          "published": "2026-12-03T22:40:00Z",
+          "by": "@latentspacepod"
+        },
+        {
+          "id": "x-2127701990528356352",
+          "title": "llama.cpp now loads Qwen4 MoE weights with the experts on the CPU and the rest on the GPU",
+          "source": "Georgi Gerganov",
+          "kind": "post",
+          "url": "https://x.com/ggerganov/status/2127701990528356352",
+          "published": "2026-12-03T22:21:00Z",
+          "by": "@ggerganov",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "x-2127671419551461376",
+          "title": "We are moving our own systems to post-quantum key exchange by the first half of 2027",
+          "source": "OpenAI",
+          "kind": "post",
+          "url": "https://x.com/OpenAI/status/2127671419551461376",
+          "published": "2026-12-03T22:08:00Z",
+          "by": "@OpenAI",
+          "storyId": "openai-anthropic-cryptography"
+        }
+      ],
+      "more": 46
+    },
+    {
+      "kind": "videos",
+      "items": [
+        {
+          "id": "yt-sof3vW4mHTs",
+          "title": "The making of Anthropic",
+          "source": "Anthropic",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=sof3vW4mHTs",
+          "published": "2026-12-05T20:00:00Z",
+          "note": "Not transcribed"
+        },
+        {
+          "id": "yt-HyOg_PdrvGg",
+          "title": "How doctors and developers are using MedGemma",
+          "source": "Google for Developers",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=HyOg_PdrvGg",
+          "published": "2026-12-05T17:00:00Z",
+          "note": "Not transcribed"
+        },
+        {
+          "id": "yt-GaPpzKrdoLk",
+          "title": "AI, jobs and the future of the economy",
+          "source": "Dwarkesh Patel",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=GaPpzKrdoLk",
+          "published": "2026-12-05T15:30:00Z",
+          "note": "Not transcribed"
+        },
+        {
+          "id": "yt-q8VnTz0Bf2E",
+          "title": "I ran three coding agents on the same repository for a week and here is what actually happened to the bugs",
+          "source": "Theo - t3.gg",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=q8VnTz0Bf2E",
+          "published": "2026-12-05T11:12:00Z",
+          "note": "Not transcribed"
+        },
+        {
+          "id": "yt-k2RvP7mWx4A",
+          "title": "Remote MCP servers in production: auth, rate limits and the thousand-client problem, with the Model Context Protocol team",
+          "source": "AI Engineer",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=k2RvP7mWx4A",
+          "published": "2026-12-05T09:00:00Z",
+          "note": "Not transcribed"
+        },
+        {
+          "id": "yt-Lm3dQ8sYt1c",
+          "title": "Gemini API: keep the cache when the tools change",
+          "source": "Google DeepMind",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=Lm3dQ8sYt1c",
+          "published": "2026-12-04T18:30:00Z",
+          "note": "Not transcribed",
+          "storyId": "gemini-mid-conversation-instructions"
+        },
+        {
+          "id": "yt-pW6bN9cKe5U",
+          "title": "Qwen4-35B-A3B tested: is open weights finally enough for agents?",
+          "source": "Matthew Berman",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=pW6bN9cKe5U",
+          "published": "2026-12-04T02:45:00Z",
+          "note": "Not transcribed",
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "yt-Zx4fH1jLr8Q",
+          "title": "Live: AINews roundup for the week, with questions from the chat",
+          "source": "Latent Space",
+          "kind": "video",
+          "url": "https://www.youtube.com/watch?v=Zx4fH1jLr8Q",
+          "published": "2026-12-03T23:00:00Z",
+          "note": "Not transcribed, live"
+        }
+      ],
+      "more": 0
+    },
+    {
+      "kind": "changelogs",
+      "items": [
+        {
+          "id": "cl-claude-code",
+          "title": "Claude Code 2.1.338",
+          "source": "anthropics/claude-code releases",
+          "kind": "release",
+          "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.338",
+          "published": "2026-12-05T21:30:00Z",
+          "count": 3,
+          "storyId": "claude-code-2-1-337"
+        },
+        {
+          "id": "cl-codex-cli",
+          "title": "Codex CLI 0.174.0",
+          "source": "openai/codex releases",
+          "kind": "release",
+          "url": "https://github.com/openai/codex/releases/tag/rust-v0.174.0",
+          "published": "2026-12-05T18:02:00Z",
+          "count": 2,
+          "storyId": "codex-cli-0-174-0"
+        },
+        {
+          "id": "cl-ai-sdk",
+          "title": "AI SDK 7.1.4",
+          "source": "vercel/ai releases",
+          "kind": "release",
+          "url": "https://github.com/vercel/ai/releases/tag/ai%407.1.4",
+          "published": "2026-12-05T16:44:00Z",
+          "count": 6,
+          "storyId": "ai-sdk-7-1"
+        },
+        {
+          "id": "cl-gemini-api",
+          "title": "Gemini API changelog, 5 December",
+          "source": "Gemini API changelog",
+          "kind": "changelog",
+          "url": "https://aistudio.google.com/docs/changelog",
+          "published": "2026-12-05T15:00:00Z",
+          "count": 1,
+          "storyId": "gemini-mid-conversation-instructions"
+        },
+        {
+          "id": "cl-claude-agent-sdk-typescript",
+          "title": "Claude Agent SDK for TypeScript 0.3.2",
+          "source": "anthropics/claude-agent-sdk-typescript releases",
+          "kind": "release",
+          "url": "https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.2",
+          "published": "2026-12-05T13:10:00Z",
+          "count": 2
+        },
+        {
+          "id": "cl-ollama",
+          "title": "Ollama 0.14.2",
+          "source": "ollama/ollama releases",
+          "kind": "release",
+          "url": "https://github.com/ollama/ollama/releases/tag/v0.14.2",
+          "published": "2026-12-05T11:00:00Z",
+          "count": 4
+        },
+        {
+          "id": "cl-uv",
+          "title": "uv 0.13.4",
+          "source": "astral-sh/uv releases",
+          "kind": "release",
+          "url": "https://github.com/astral-sh/uv/releases/tag/0.13.4",
+          "published": "2026-12-05T09:30:00Z",
+          "count": 2
+        },
+        {
+          "id": "cl-llama-cpp",
+          "title": "llama.cpp b7342",
+          "source": "ggml-org/llama.cpp releases",
+          "kind": "release",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b7342",
+          "published": "2026-12-05T08:00:00Z",
+          "count": 31
+        },
+        {
+          "id": "cl-openai-api",
+          "title": "OpenAI API changelog, 4 December",
+          "source": "OpenAI API changelog",
+          "kind": "changelog",
+          "url": "https://developers.openai.com/api/docs/changelog",
+          "published": "2026-12-04T23:00:00Z",
+          "count": 2
+        },
+        {
+          "id": "cl-mcp-typescript-sdk",
+          "title": "MCP TypeScript SDK 1.24.0-rc.2",
+          "source": "modelcontextprotocol/typescript-sdk releases",
+          "kind": "release",
+          "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/1.24.0-rc.2",
+          "published": "2026-12-04T20:15:00Z",
+          "count": 2
+        },
+        {
+          "id": "cl-gemini-cli",
+          "title": "Gemini CLI 0.24.0",
+          "source": "google-gemini/gemini-cli releases",
+          "kind": "release",
+          "url": "https://github.com/google-gemini/gemini-cli/releases/tag/v0.24.0",
+          "published": "2026-12-04T18:00:00Z",
+          "count": 9
+        },
+        {
+          "id": "cl-openai-agents-python",
+          "title": "OpenAI Agents SDK for Python 0.9.1",
+          "source": "openai/openai-agents-python releases",
+          "kind": "release",
+          "url": "https://github.com/openai/openai-agents-python/releases/tag/v0.9.1",
+          "published": "2026-12-04T15:20:00Z",
+          "count": 1
+        },
+        {
+          "id": "cl-langgraph",
+          "title": "LangGraph 1.2.0",
+          "source": "langchain-ai/langgraph releases",
+          "kind": "release",
+          "url": "https://github.com/langchain-ai/langgraph/releases/tag/1.2.0",
+          "published": "2026-12-04T12:00:00Z",
+          "count": 3
+        },
+        {
+          "id": "cl-zed",
+          "title": "Zed 0.221.3",
+          "source": "zed-industries/zed releases",
+          "kind": "release",
+          "url": "https://github.com/zed-industries/zed/releases/tag/v0.221.3",
+          "published": "2026-12-04T10:40:00Z",
+          "count": 5
+        },
+        {
+          "id": "cl-goose",
+          "title": "goose 1.19.0",
+          "source": "block/goose releases",
+          "kind": "release",
+          "url": "https://github.com/block/goose/releases/tag/v1.19.0",
+          "published": "2026-12-04T07:00:00Z",
+          "count": 1
+        },
+        {
+          "id": "cl-cursor",
+          "title": "Cursor 2.4",
+          "source": "Cursor changelog",
+          "kind": "changelog",
+          "url": "https://cursor.com/changelog",
+          "published": "2026-12-04T02:00:00Z",
+          "count": 1
+        },
+        {
+          "id": "cl-opencode",
+          "title": "opencode 1.3.11",
+          "source": "sst/opencode releases",
+          "kind": "release",
+          "url": "https://github.com/sst/opencode/releases/tag/v1.3.11",
+          "published": "2026-12-03T23:30:00Z",
+          "count": 7
+        }
+      ],
+      "more": 0
+    },
+    {
+      "kind": "repos",
+      "items": [
+        {
+          "id": "repo-anthropics-claude-code",
+          "title": "anthropics/claude-code",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/anthropics/claude-code",
+          "published": "2026-12-05T21:30:00Z",
+          "count": 6,
+          "storyId": "claude-code-2-1-337"
+        },
+        {
+          "id": "repo-anthropics-claude-agent-sdk-typescript",
+          "title": "anthropics/claude-agent-sdk-typescript",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/anthropics/claude-agent-sdk-typescript",
+          "published": "2026-12-05T13:10:00Z",
+          "count": 3
+        },
+        {
+          "id": "repo-openai-codex",
+          "title": "openai/codex",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/openai/codex",
+          "published": "2026-12-05T18:02:00Z",
+          "count": 4,
+          "storyId": "codex-cli-0-174-0"
+        },
+        {
+          "id": "repo-qwenlm-qwen4",
+          "title": "QwenLM/Qwen4",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/QwenLM/Qwen4",
+          "published": "2026-12-04T20:00:00Z",
+          "count": 5,
+          "storyId": "qwen4-35b-a3b"
+        },
+        {
+          "id": "repo-modelcontextprotocol-typescript-sdk",
+          "title": "modelcontextprotocol/typescript-sdk",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/modelcontextprotocol/typescript-sdk",
+          "published": "2026-12-04T20:15:00Z",
+          "count": 2
+        },
+        {
+          "id": "repo-ggml-org-llama-cpp",
+          "title": "ggml-org/llama.cpp",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "published": "2026-12-05T08:00:00Z",
+          "count": 3
+        },
+        {
+          "id": "repo-huggingface-text-generation-inference-benchmarks-for-mixture-of-experts",
+          "title": "huggingface/text-generation-inference-benchmarks-for-mixture-of-experts",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/huggingface/text-generation-inference-benchmarks-for-mixture-of-experts",
+          "published": "2026-12-04T09:00:00Z",
+          "count": 2
+        },
+        {
+          "id": "repo-vercel-ai",
+          "title": "vercel/ai",
+          "source": "GitHub",
+          "kind": "repo",
+          "url": "https://github.com/vercel/ai",
+          "published": "2026-12-05T16:44:00Z",
+          "count": 2,
+          "storyId": "ai-sdk-7-1"
+        }
+      ],
+      "more": 3
+    }
   ]
 }

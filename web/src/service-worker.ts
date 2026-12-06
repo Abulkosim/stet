@@ -4,12 +4,14 @@
 /// <reference lib="webworker" />
 
 // Offline is a promise: after one visit, Today loads with no network, whichever way the
-// reader comes to it.
+// reader comes to it; so do The rest of the same edition and the last Settings seen.
 // - The shell (scripts, styles, fonts, icons, the prerendered Saved and Offline pages)
 //   is precached per build and served from the cache.
-// - Today is network first, as a page (a full load) and as the data the app's router asks
+// - Today, The rest and Settings are each network first, as a page (a full load) and as the data the app's router asks
 //   for (an in-app visit, /__data.json). Every copy of either that holds an edition is
-//   kept, with the time it was fetched in the data itself. With no network, the kept copy
+//   kept, with the time it was fetched in the data itself. The rest is fetched again with
+//   Today whenever Today brings a new edition, so the two always match. Settings is kept
+//   as last seen and shown read-only offline. With no network, the kept copy
 //   is served: the page marked so it says it is offline, the data with a word to the page
 //   that it came from the device (the layout shows the same notice).
 // - With no network and no kept copy: the Offline page for a full load; for an in-app
@@ -22,15 +24,27 @@ const SHELL = `stet-shell-${version}`;
 const PAGES = 'stet-pages-1';
 const TODAY = '/';
 const DATA = '/__data.json';
+const REST = '/rest';
+const REST_DATA = '/rest/__data.json';
+const SETTINGS = '/settings';
+const SETTINGS_DATA = '/settings/__data.json';
+
+/** The pages kept on the device, and the data the app's router asks for on an in-app visit to each. */
+const KEPT: Record<string, string> = { [TODAY]: DATA, [REST]: REST_DATA, [SETTINGS]: SETTINGS_DATA };
+const KEPT_DATA: Record<string, string> = { [DATA]: TODAY, [REST_DATA]: REST, [SETTINGS_DATA]: SETTINGS };
 const NETWORK_WAIT = 4000;
 
 const shell = [...build, ...files.filter((f) => !f.endsWith('.DS_Store')), ...prerendered];
 const shellSet = new Set(shell);
 
-/** Keeps a Today response (page or data) if it carries an edition, not the "no edition" or "invalid" state. */
+/**
+ * Keeps a response (page or data): Today's and The rest's if it carries an edition, not
+ * the "no edition" or "invalid" state; Settings' if it came whole.
+ */
 async function keep(key: string, res: Response): Promise<void> {
   const state = res.headers.get('x-stet-state');
-  if (!res.ok || (state !== 'ok' && state !== 'stale')) return;
+  const page = KEPT_DATA[key] ?? key;
+  if (!res.ok || (page !== SETTINGS && state !== 'ok' && state !== 'stale')) return;
   const cache = await caches.open(PAGES);
   await cache.put(key, res);
 }
@@ -49,9 +63,16 @@ async function refresh(key: string): Promise<void> {
   }
 }
 
-/** Both copies of Today, so a full load and an in-app visit each have one. */
+/** Both copies of Today and of The rest, so a full load and an in-app visit each have one. */
 async function refreshToday(): Promise<void> {
-  await Promise.all([refresh(TODAY), refresh(DATA)]);
+  await Promise.all([refresh(TODAY), refresh(DATA), refresh(REST), refresh(REST_DATA)]);
+}
+
+/** Settings again, if it was kept: a kept page from an older build points at scripts that are gone. */
+async function refreshSettings(): Promise<void> {
+  const cache = await caches.open(PAGES);
+  if (await cache.match(SETTINGS)) await refresh(SETTINGS);
+  if (await cache.match(SETTINGS_DATA)) await refresh(SETTINGS_DATA);
 }
 
 sw.addEventListener('install', (event) => {
@@ -73,15 +94,16 @@ sw.addEventListener('activate', (event) => {
       }
       // a kept page from an older build points at scripts that are gone now: fetch it again
       await refreshToday();
+      await refreshSettings();
       await sw.clients.claim();
     })(),
   );
 });
 
-/** The kept Today page, marked offline: <html data-offline> shows the notice the server wrote into it. */
-async function keptToday(): Promise<Response | null> {
+/** A kept page, marked offline: <html data-offline> shows the notice the server wrote into it. */
+async function keptPage(path: string): Promise<Response | null> {
   const cache = await caches.open(PAGES);
-  const res = await cache.match(TODAY);
+  const res = await cache.match(path);
   if (!res) return null;
   const html = (await res.text()).replace('<html lang="en"', '<html lang="en" data-offline');
   const headers = new Headers(res.headers);
@@ -118,38 +140,52 @@ function network(request: Request): { soon: Promise<Response | null>; late: Prom
   return { soon: Promise.race([late, timeout]), late };
 }
 
-async function today(event: FetchEvent): Promise<Response> {
+/** A new edition seen: keep the other copies of it too, for the next visit offline. */
+async function follow(res: Response, data: string): Promise<void> {
+  const named = res.headers.get('x-stet-edition');
+  if (!named) return;
+  const stale = await Promise.all([DATA, REST_DATA].map(async (k) => k !== data && named !== (await keptEdition(k))));
+  if (stale.some(Boolean)) await refreshToday();
+}
+
+async function keptNavigate(event: FetchEvent, path: string): Promise<Response> {
   const { soon, late } = network(event.request);
   const res = await soon;
   if (res) {
     event.waitUntil(
       (async () => {
-        await keep(TODAY, res.clone());
-        // a new edition: keep its data too, for the next in-app visit offline
-        const named = res.headers.get('x-stet-edition');
-        if (named && named !== (await keptEdition(DATA))) await refresh(DATA);
+        await keep(path, res.clone());
+        // Settings: its other copy too, so the next visit offline finds one either way
+        if (path === SETTINGS) await refresh(SETTINGS_DATA);
+        else await follow(res, KEPT[path]);
       })().catch(() => {}),
     );
     return res;
   }
-  return (await keptToday()) ?? (await late) ?? (await offlinePage());
+  return (await keptPage(path)) ?? (await late) ?? (path === TODAY ? await offlinePage() : await notKept());
 }
 
 /** Tells the page whether the data it asked for came from the device. */
 async function tell(clientId: string, kept: boolean): Promise<void> {
   const client = clientId ? await sw.clients.get(clientId) : null;
-  client?.postMessage({ stet: 'today', kept });
+  client?.postMessage({ stet: 'kept', kept });
 }
 
-async function todayData(event: FetchEvent): Promise<Response> {
+async function keptData(event: FetchEvent, key: string): Promise<Response> {
   const { soon, late } = network(event.request);
   const res = await soon;
   if (res) {
-    event.waitUntil(keep(DATA, res.clone()).catch(() => {}));
+    event.waitUntil(
+      (async () => {
+        await keep(key, res.clone());
+        if (key === SETTINGS_DATA) await refresh(SETTINGS);
+        else await follow(res, key);
+      })().catch(() => {}),
+    );
     if (res.ok) event.waitUntil(tell(event.clientId, false));
     return res;
   }
-  const kept = await (await caches.open(PAGES)).match(DATA);
+  const kept = await (await caches.open(PAGES)).match(key);
   if (kept) {
     event.waitUntil(tell(event.clientId, true));
     return kept;
@@ -163,12 +199,12 @@ sw.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== sw.location.origin) return;
 
-  if (request.mode === 'navigate' && url.pathname === TODAY) {
-    event.respondWith(today(event));
+  if (request.mode === 'navigate' && KEPT[url.pathname]) {
+    event.respondWith(keptNavigate(event, url.pathname));
     return;
   }
-  if (url.pathname === DATA) {
-    event.respondWith(todayData(event));
+  if (KEPT_DATA[url.pathname]) {
+    event.respondWith(keptData(event, url.pathname));
     return;
   }
   if (shellSet.has(url.pathname)) {

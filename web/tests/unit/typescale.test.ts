@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { allCss } from './stylesheets.ts';
 
-const css = readFileSync(new URL('../../src/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = allCss();
+
 const design = readFileSync(new URL('../../../DESIGN.md', import.meta.url), 'utf8');
 
 const norm = (s: string) => s.trim().replace(/^["']|["']$/g, '').replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')');
@@ -39,7 +41,7 @@ test('the type scale in DESIGN.md is read', () => {
 
 const missing = [...sizes(css)].filter(([s]) => !scale(design).has(s));
 test(
-  'every font size in app.css is a step of the type scale in DESIGN.md',
+  'every font size in the stylesheets (app.css, src/lib/styles, component styles) is a step of the type scale in DESIGN.md',
   () => {
     assert.deepEqual(missing.map(([s, n]) => `${s} (${n}x)`), [], 'sizes missing from DESIGN.md');
   },

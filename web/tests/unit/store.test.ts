@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createStore, memoryBackend, localBackend, pickBackend, storyItem, trimItem, upgrade, isWhole, IDS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
+import { createStore, memoryBackend, localBackend, pickBackend, storyItem, trimItem, upgrade, isWhole, IDS_KEY, TOMBS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
 import type { Edition } from '../../../shared/edition.ts';
 
 const fixture: Edition = JSON.parse(readFileSync(new URL('../fixtures/edition.json', import.meta.url), 'utf8'));
@@ -133,4 +133,39 @@ test('reactive proxies never reach the backend: an item handed back by the page 
   await s.replace([deep({ ...s.list()[0] })]);
   const again = await createStore(cloning);
   assert.deepEqual(again.list().map((i) => i.id).sort(), [story.id, trim.id].sort());
+});
+
+// ------------------------------------------------------------------ saved across devices
+
+test('a removal leaves a tombstone with its time; saving again clears it', async () => {
+  const tombs = new FakeStorage();
+  const s = await createStore(memoryBackend(), undefined, tombs as unknown as Storage);
+  await s.toggle(item('a'), new Date('2026-12-05T08:00:00Z'));
+  assert.deepEqual(s.tombs(), {});
+  await s.toggle(item('a'), new Date('2026-12-05T09:00:00Z'));
+  assert.deepEqual(s.tombs(), { a: '2026-12-05T09:00:00.000Z' });
+  assert.deepEqual(JSON.parse(tombs.getItem(TOMBS_KEY)!), { a: '2026-12-05T09:00:00.000Z' });
+  await s.toggle(item('a'), new Date('2026-12-05T10:00:00Z'));
+  assert.deepEqual(s.tombs(), {});
+});
+
+test('apply: items from another device are put, removals there are removed here, the mirror follows', async () => {
+  const mirror = new FakeStorage();
+  const s = await createStore(memoryBackend(), mirror, new FakeStorage() as unknown as Storage);
+  await s.toggle(item('a'), new Date('2026-12-05T08:00:00Z'));
+  await s.toggle(item('b'), new Date('2026-12-05T08:30:00Z'));
+  // removals are kept 30 days from now, whenever the test runs
+  const recent = new Date(Date.now() - 3_600_000).toISOString();
+  await s.apply([{ ...item('c'), savedAt: '2026-12-05T09:00:00.000Z' }], ['a'], { a: recent, old: '2020-01-01T00:00:00.000Z' });
+  assert.deepEqual(s.list().map((i) => i.id), ['c', 'b']);
+  assert.deepEqual(s.tombs(), { a: recent });
+  assert.deepEqual(JSON.parse(mirror.getItem(IDS_KEY)!), ['c', 'b']);
+});
+
+test('a saved row of the rest is kept whole, like a story', async () => {
+  const s = await createStore(memoryBackend());
+  const rest = { ...item('x-1'), kind: 'rest' as const, rest: { id: 'x-1', title: 'Hello', source: 'S', kind: 'post' as const, url: 'https://x.com/a/status/1', section: 'threads' as const } };
+  await s.toggle(rest);
+  assert.equal(s.list()[0].rest?.section, 'threads');
+  assert.equal(isWhole(s.list()[0]), true);
 });

@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "timezone": "Asia/Tashkent",
+  "time": "07:00",
+  "depth": 6,
+  "topics": [
+    {
+      "name": "Agents & coding tools",
+      "keywords": [
+        "claude code",
+        "codex",
+        "cursor",
+        "agent",
+        "agents",
+        "coding",
+        "cli",
+        "ide",
+        "mcp",
+        "opencode",
+        "goose",
+        "gemini cli",
+        "zed",
+        "subagent",
+        "hooks",
+        "plugin",
+        "terminal",
+        "sandbox"
+      ],
+      "on": true
+    },
+    {
+      "name": "Models",
+      "keywords": [
+        "model",
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable",
+        "gpt",
+        "gemini",
+        "grok",
+        "llama",
+        "qwen",
+        "mistral",
+        "deepseek",
+        "open-weight",
+        "open weights",
+        "weights",
+        "benchmark",
+        "context window",
+        "reasoning"
+      ],
+      "on": true
+    },
+    {
+      "name": "APIs & SDKs",
+      "keywords": [
+        "api",
+        "sdk",
+        "endpoint",
+        "rate limit",
+        "pricing",
+        "caching",
+        "cache",
+        "tool use",
+        "function calling",
+        "structured output",
+        "batch",
+        "deprecat",
+        "ai sdk",
+        "responses api",
+        "messages api"
+      ],
+      "on": true
+    },
+    {
+      "name": "Security",
+      "keywords": [
+        "security",
+        "vulnerability",
+        "cryptography",
+        "post-quantum",
+        "prompt injection",
+        "jailbreak",
+        "cve",
+        "token",
+        "credential",
+        "safeguard"
+      ],
+      "on": true
+    },
+    {
+      "name": "Research",
+      "keywords": [
+        "paper",
+        "research",
+        "interpretability",
+        "alignment",
+        "evaluation",
+        "eval",
+        "study",
+        "training",
+        "pretraining"
+      ],
+      "on": false
+    }
+  ],
+  "sourcesOff": [
+    "together-blog"
+  ],
+  "sourcesAdded": [
+    {
+      "id": "user-buttondown-swyx",
+      "name": "swyx on Buttondown",
+      "type": "feed",
+      "url": "https://buttondown.com/swyx/rss",
+      "addedAt": "2026-12-04T10:00:00Z"
+    },
+    {
+      "id": "user-github-pydantic-pydantic-ai",
+      "name": "pydantic/pydantic-ai",
+      "type": "github",
+      "url": "https://github.com/pydantic/pydantic-ai",
+      "addedAt": "2026-12-05T21:30:00Z"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 // when IndexedDB cannot open (some private modes); memory as the last resort, so the
 // control still works for the session. No framework code here, so it can be tested in Node.
 
-import type { DeltaSegment, Story, Trim } from '$shared/edition.ts';
+import type { DeltaSegment, RestItem, RestKind, Story, Trim } from '$shared/edition.ts';
 
 /** The edition an item was saved from: enough to name it and to show its times. */
 export interface SavedEdition {
@@ -19,7 +19,7 @@ export interface SavedEdition {
  */
 export interface SavedItem {
   id: string;
-  kind: 'story' | 'trim';
+  kind: 'story' | 'trim' | 'rest';
   /** when it was saved, ISO */
   savedAt: string;
   edition: SavedEdition;
@@ -31,6 +31,8 @@ export interface SavedItem {
   story?: Story;
   /** version 2: the whole cut item */
   trim?: Trim;
+  /** a row of the rest, whole, with the section it was in */
+  rest?: RestItem & { section: RestKind };
   /** version 1, stories: the delta sentence only */
   delta?: { kind: string; segments: DeltaSegment[] };
   /** version 1, trims: why it was cut */
@@ -65,7 +67,7 @@ export function trimItem(trim: Trim, edition: SavedEdition): Omit<SavedItem, 'sa
 
 /** True when the item holds its whole text (saved by version 2, or upgraded since). */
 export function isWhole(item: SavedItem): boolean {
-  return item.kind === 'story' ? !!item.story : !!item.trim;
+  return item.kind === 'story' ? !!item.story : item.kind === 'rest' ? !!item.rest : !!item.trim;
 }
 
 /**
@@ -95,6 +97,9 @@ export interface Backend {
 }
 
 export const IDS_KEY = 'stet:saved-ids';
+/** Removals, by id, with when they were made: what another device learns when Saved syncs. */
+export const TOMBS_KEY = 'stet:saved-tombs';
+const TOMB_MS = 30 * 86_400_000;
 const LS_KEY = 'stet:saved';
 const DB = 'stet';
 const STORE = 'saved';
@@ -205,6 +210,10 @@ export interface SaveStore {
   refresh(): Promise<void>;
   /** Replaces saved items in place (an upgrade); unknown ids are ignored. */
   replace(items: SavedItem[]): Promise<void>;
+  /** Removals made on this device, by id, with their time. */
+  tombs(): Record<string, string>;
+  /** Applies a sync: puts the items, removes the ids, keeps the removals given. */
+  apply(put: SavedItem[], del: string[], tombs: Record<string, string>): Promise<void>;
 }
 
 /**
@@ -221,8 +230,23 @@ export function plain<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setItem'>): Promise<SaveStore> {
+export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setItem'>, tombStore?: Pick<Storage, 'getItem' | 'setItem'>): Promise<SaveStore> {
   let items = newestFirst(await backend.all());
+  let tombs: Record<string, string> = {};
+  try {
+    const t = JSON.parse(tombStore?.getItem(TOMBS_KEY) || '{}');
+    if (t && typeof t === 'object' && !Array.isArray(t)) for (const [k, v] of Object.entries(t)) if (typeof v === 'string' && !Number.isNaN(Date.parse(v))) tombs[k] = v;
+  } catch {
+    /* none kept */
+  }
+  const keepTombs = (now = Date.now()) => {
+    tombs = Object.fromEntries(Object.entries(tombs).filter(([, at]) => now - Date.parse(at) < TOMB_MS));
+    try {
+      tombStore?.setItem(TOMBS_KEY, JSON.stringify(tombs));
+    } catch {
+      /* quota: removals sync from this device only while the page lives */
+    }
+  };
   const sync = () => {
     try {
       mirror?.setItem(IDS_KEY, JSON.stringify(items.map((i) => i.id)));
@@ -247,6 +271,8 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
           sync();
           throw e;
         }
+        tombs = { ...tombs, [item.id]: now.toISOString() };
+        keepTombs(now.getTime());
         return false;
       }
       const saved: SavedItem = { ...plain(item), savedAt: now.toISOString() };
@@ -258,6 +284,11 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
         items = prev;
         sync();
         throw e;
+      }
+      if (item.id in tombs) {
+        const { [item.id]: _gone, ...rest } = tombs;
+        tombs = rest;
+        keepTombs(now.getTime());
       }
       return true;
     },
@@ -271,6 +302,20 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
         await backend.put(it);
         items = newestFirst(items.map((i) => (i.id === it.id ? it : i)));
       }
+      sync();
+    },
+    tombs: () => tombs,
+    async apply(put, del, next) {
+      for (const it of plain(put)) {
+        await backend.put(it);
+        items = newestFirst([it, ...items.filter((i) => i.id !== it.id)]);
+      }
+      for (const id of del) {
+        await backend.delete(id);
+        items = items.filter((i) => i.id !== id);
+      }
+      tombs = { ...next };
+      keepTombs();
       sync();
     },
   };

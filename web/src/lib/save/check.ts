@@ -3,9 +3,9 @@
 // validator the edition passed, so no optional part is read without that guarantee.
 // Only the Saved page imports this, so Today does not carry the validator.
 
-import { validateEdition, type Story, type Trim } from '../../../../shared/edition.ts';
+import { validateEdition, type RestItem, type RestKind, type Story, type Trim } from '../../../../shared/edition.ts';
 
-function check(stories: unknown[], trims: unknown[]): boolean {
+function check(stories: unknown[], trims: unknown[], rest?: unknown[]): boolean {
   const n = stories.length + trims.length;
   const e = {
     schemaVersion: 1,
@@ -17,6 +17,7 @@ function check(stories: unknown[], trims: unknown[]): boolean {
     stories,
     trims,
     noise: [],
+    ...(rest ? { rest } : {}),
   };
   return validateEdition(e).length === 0;
 }
@@ -38,4 +39,12 @@ export function checkedStory(s: unknown): Story | null {
 export function checkedTrim(t: unknown): Trim | null {
   if (!t || typeof t !== 'object') return null;
   return check([], [{ kind: 'post', ...(t as object) }]) ? (t as Trim) : null;
+}
+
+/** A saved row of the rest, if it is whole and valid, with the section it was in. Its story link is not shown on Saved. */
+export function checkedRest(r: unknown): { item: RestItem; section: RestKind } | null {
+  if (!r || typeof r !== 'object') return null;
+  const { section, storyId: _s, ...item } = r as Record<string, unknown>;
+  if (typeof section !== 'string' || !['threads', 'videos', 'changelogs', 'repos'].includes(section)) return null;
+  return check([], [], [{ kind: section, items: [item], more: 0 }]) ? { item: item as unknown as RestItem, section: section as RestKind } : null;
 }
