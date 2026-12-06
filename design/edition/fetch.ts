@@ -9,7 +9,7 @@ import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-const require = createRequire('/home/dev/work/stet/spikes/feeds/package.json')
+const require = createRequire(new URL('../../spikes/feeds/package.json', import.meta.url))
 const { parseHTML } = require('linkedom')
 const { Readability } = require('@mozilla/readability')
 
