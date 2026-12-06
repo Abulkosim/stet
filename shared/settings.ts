@@ -123,6 +123,34 @@ export function isPublicHttpUrl(v: unknown): boolean {
   }
 }
 
+/**
+ * Why a source the reader wants to add cannot be followed, as a fixed code, or null when
+ * it can. The app checks this before saving and the pipeline before reading, so a saved
+ * source is always one the pipeline accepts.
+ *  - "bad-url": not a public http(s) address, or not the kind of page its type needs
+ *  - "x-not-followable": X accounts cannot be followed; send single posts as links
+ * A feed is any public URL. A GitHub source is github.com/owner/repo. A YouTube source
+ * is a channel page (/@handle, /channel/UC…, /c/name, /user/name) or a channel feed URL.
+ */
+export function addedSourceProblem(a: { type: unknown; url: unknown }): 'bad-url' | 'x-not-followable' | null {
+  if (!isPublicHttpUrl(a.url)) return 'bad-url';
+  const u = new URL(a.url as string);
+  const host = u.hostname.toLowerCase();
+  if (/(^|\.)(x|twitter)\.com$/.test(host)) return 'x-not-followable';
+  const yt = /(^|\.)youtube\.com$/.test(host);
+  if (a.type === 'youtube' || (a.type === 'feed' && yt && !/^\/feeds\//.test(u.pathname))) {
+    if (!yt) return 'bad-url';
+    return /^\/(?:@[\w.-]{1,100}|channel\/UC[\w-]{22}|c\/[\w.-]{1,100}|user\/[\w.-]{1,100})\/?(?:videos\/?)?$/.test(u.pathname) ? null : 'bad-url';
+  }
+  if (a.type === 'feed' && yt) {
+    const ch = u.searchParams.get('channel_id');
+    return ch && /^UC[\w-]{22}$/.test(ch) ? null : 'bad-url';
+  }
+  if (a.type === 'feed') return null;
+  if (a.type === 'github') return host === 'github.com' && /^\/[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}?(?:\.git)?\/?$/.test(u.pathname) ? null : 'bad-url';
+  return 'bad-url';
+}
+
 /** Returns a list of problems. An empty list means the settings are valid. */
 export function validateSettings(s: any): string[] {
   if (!isObj(s)) return ['settings: not an object'];
@@ -160,6 +188,7 @@ export function validateSettings(s: any): string[] {
       if (!isStr(a.name) || a.name.length > 80) bad(`${p}.name`, 'needs a name of at most 80 characters');
       if (!['feed', 'github', 'youtube'].includes(a.type)) bad(`${p}.type`, 'unknown type');
       if (!isPublicHttpUrl(a.url)) bad(`${p}.url`, 'must be a public http(s) url');
+      else if (['feed', 'github', 'youtube'].includes(a.type) && addedSourceProblem(a)) bad(`${p}.url`, `cannot be followed (${addedSourceProblem(a)})`);
       if (!isStr(a.addedAt) || Number.isNaN(Date.parse(a.addedAt))) bad(`${p}.addedAt`, 'must be an ISO date');
     });
   }
