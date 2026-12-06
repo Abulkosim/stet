@@ -1,7 +1,14 @@
 {
   "name": "stet",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "A daily briefing for people who build with AI. Self-hosted: a pipeline that writes the edition and a web app that shows it.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Abulkosim/stet.git"
+  },
   "engines": { "node": ">=24" },
   "packageManager": "pnpm@12.16.1",
   "scripts": {
