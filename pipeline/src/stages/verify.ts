@@ -11,10 +11,14 @@
 // rewrite must pass the code judge and the verifier again, and otherwise the story is cut as
 // "could not verify". A quote the verifier does not support is dropped; the story stays.
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { VERIFIER_SYSTEM, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, type Verdict, type VerifierSentence } from '../prompts.ts'
+import { VERIFIER_SYSTEM, WRITER_SYSTEM, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, headlineWhyPrompt, headlineWhySchema, type Verdict, type VerifierSentence } from '../prompts.ts'
 import { assembleStory, BindingError } from '../story.ts'
-import { judge, clip, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
-import { storyInputs, writeOnce, type StoryInputs } from './write.ts'
+import { judge, clip, FACTUAL_CODES, inHeadlineOrWhy, touchesDelta, normaliseSegments, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
+import { storyInputs, writeOnce, writeStory, type StoryInputs } from './write.ts'
+import { judgeOne, type JudgedStory } from './judgeStage.ts'
+import { deltaText } from '../../../shared/edition.ts'
+import type { EditOut } from './edit.ts'
+import type { BoundCandidate } from '../story.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { JudgeOut } from './judgeStage.ts'
@@ -34,18 +38,34 @@ export interface VerifyRound {
   verdicts: SentenceVerdict[] // the story's sentences
   quote: SentenceVerdict | null // the quote, read against its context
   whyExplainsHeadline: { verdict: 'yes' | 'no'; reason: string } | null
-  pass: boolean // every sentence supported and why explains the headline
+  whyAddsToHeadline?: { verdict: 'yes' | 'no'; reason: string } | null
+  pass: boolean // every sentence supported, and why explains the headline and adds to it
   model: string | null
   cached: boolean
   ms: number
   evidence?: Evidence // the exact system prompt and message the verifier saw
   error?: string
 }
+export interface EditorialRound {
+  failures: TypedFailure[] // what this rewrite was asked to fix
+  model: string | null
+  cached: boolean
+  evidence?: Evidence
+  headline: string
+  why: string
+  result: 'pass' | 'fact' | 'writing' | 'error'
+  error?: string
+}
 export interface VerifiedStory {
   storyId: string
   pass: boolean
-  reason: 'verified' | 'could not verify'
+  reason: 'verified' | 'could not verify' | 'failed the writing check'
+  cutCode?: 'unverified' | 'writing-check' // the trim reason when not published
+  failures?: TypedFailure[] // what the story failed last, when cut
   rounds: VerifyRound[]
+  editorial?: EditorialRound[] // the headline-and-why rewrites
+  refill?: { replaces: string } // a candidate written in place of a cut pick
+  written?: Pick<JudgedStory, 'attempts' | 'texts' | 'subjects'> // for a refill: what the judge stage records for a pick
   rewrite: { failures: string[]; codes?: TypedFailure[]; codePass: boolean; model: string | null; evidence?: Evidence; error?: string } | null
   draft: StoryDraft | null
   story: Story | null
@@ -54,8 +74,10 @@ export interface VerifiedStory {
 }
 export interface VerifyOut {
   model: string
-  stories: VerifiedStory[]
-  calls: number
+  stories: VerifiedStory[] // picks in edit order, then refills in the order written
+  calls: number // verifier calls
+  writerCalls?: number // rewrites and refills
+  refills?: { storyId: string; replaces: string; published: boolean }[]
 }
 
 /** Ask the verifier about one judged draft. An answer that breaks its contract fails closed. */
@@ -73,9 +95,10 @@ export async function verifyDraft(verifier: Writer, model: string, result: Judge
     const all: SentenceVerdict[] = sents.map((s) => ({ i: s.i, field: s.field, n: nOf.get(s.i), sentence: s.sentence, cites: s.cites, ...got.get(s.i)! }))
     const verdicts = all.filter((v) => v.field !== 'quote')
     const quote = all.find((v) => v.field === 'quote') ?? null
-    const w = r.output.why_explains_headline
-    const why = { verdict: w.verdict as 'yes' | 'no', reason: String(w.reason).trim().slice(0, 300) }
-    return { verdicts, quote, whyExplainsHeadline: why, pass: verdicts.every((v) => v.verdict === 'supported') && why.verdict === 'yes', model: r.model, cached: r.cached, ms: Math.round(performance.now() - t0), evidence: r.evidence }
+    const yn = (w: any) => ({ verdict: w.verdict as 'yes' | 'no', reason: String(w.reason).trim().slice(0, 300) })
+    const why = yn(r.output.why_explains_headline)
+    const adds = yn(r.output.why_adds_to_headline)
+    return { verdicts, quote, whyExplainsHeadline: why, whyAddsToHeadline: adds, pass: verdicts.every((v) => v.verdict === 'supported') && why.verdict === 'yes' && adds.verdict === 'yes', model: r.model, cached: r.cached, ms: Math.round(performance.now() - t0), evidence: r.evidence }
   } catch (e: any) {
     return { verdicts: [], quote: null, whyExplainsHeadline: null, pass: false, model: null, cached: false, ms: Math.round(performance.now() - t0), error: `verifier-${String(e?.code ?? 'error').replace(/[^\w-]/g, '')}` }
   }
@@ -86,6 +109,7 @@ export function verdictFailures(round: VerifyRound): string[] {
   if (round.error) return [`the verifier could not answer (${round.error})`]
   const out = round.verdicts.filter((v) => v.verdict !== 'supported').map((v) => `${v.verdict === 'contradicted' ? 'contradicted by' : 'not stated in'} ${v.cites || 'the texts'}: ${v.field} "${clip(v.sentence, 120)}" (${clip(v.reason, 120)})`)
   if (round.whyExplainsHeadline?.verdict === 'no') out.push(`the first sentence of why does not explain the headline (${clip(round.whyExplainsHeadline.reason, 120)})`)
+  if (round.whyAddsToHeadline?.verdict === 'no') out.push(`the first sentence of why adds nothing to the headline (${clip(round.whyAddsToHeadline.reason, 120)})`)
   return out
 }
 
@@ -95,6 +119,7 @@ export function verdictCodes(round: VerifyRound): TypedFailure[] {
     .filter((v) => v.verdict !== 'supported')
     .map((v) => ({ code: v.verdict === 'contradicted' ? 'contradicted' : 'not-stated', field: v.field as Field, ...(v.n ? { n: v.n } : {}), untrusted: v.reason.slice(0, 200) }))
   if (round.whyExplainsHeadline?.verdict === 'no') out.push({ code: 'why-off-headline', field: 'why', n: 1, untrusted: round.whyExplainsHeadline.reason.slice(0, 200) })
+  if (round.whyAddsToHeadline?.verdict === 'no') out.push({ code: 'why-restates-headline', field: 'why', n: 1, untrusted: round.whyAddsToHeadline.reason.slice(0, 200) })
   return out
 }
 
@@ -108,61 +133,145 @@ function withVerifiedQuote(v: VerifiedStory, round: VerifyRound) {
   }
 }
 
+type Check = { draft: StoryDraft; story: Story; result: JudgeResult; round: VerifyRound | null; kind: 'pass' | 'fact' | 'writing'; codes: TypedFailure[] }
+
+/** The code judge, then (when it passes) the verifier: one verdict on a draft. */
+async function check(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs, draft: StoryDraft, label: string, out: VerifyOut, v: VerifiedStory): Promise<Check> {
+  const story = assembleStory(draft, c, inp.texts, ctx)
+  const result = judge(structuredClone(draft), story, inp.jctx)
+  if (!result.codePass) return { draft, story, result, round: null, kind: result.codes.some((x) => FACTUAL_CODES.has(x.code)) ? 'fact' : 'writing', codes: result.codes }
+  const round = await verifyDraft(ctx.verifier, ctx.cfg.verifierModel, result, inp, label)
+  if (!round.cached) out.calls++
+  v.rounds.push(round)
+  if (round.error) return { draft, story, result, round, kind: 'fact', codes: [] }
+  const codes = verdictCodes(round)
+  const fact = codes.filter((x) => FACTUAL_CODES.has(x.code))
+  if (fact.length) return { draft, story, result, round, kind: 'fact', codes }
+  if (codes.length) return { draft, story, result, round, kind: 'writing', codes }
+  const cleared = judge(structuredClone(draft), story, inp.jctx, new Set(round.verdicts.map((x) => x.i)))
+  return { draft, story, result: cleared, round, kind: cleared.pass ? 'pass' : 'fact', codes: cleared.codes }
+}
+
+/** The headline and why from the editorial rewrite, around the unchanged body. */
+export function withHeadlineWhy(d: StoryDraft, o: any): StoryDraft {
+  const delta = o?.delta && Array.isArray(o.delta.segments) ? { kind: o.delta.kind, segments: normaliseSegments(o.delta.segments) } : null
+  const fields = new Set(delta ? ['headline', 'delta', 'deltaOld', 'why'] : ['headline', 'why'])
+  const claims = (Array.isArray(o?.claims) ? o.claims : [])
+    .filter((x: any) => fields.has(x?.field))
+    .map((x: any) => ({ field: x.field, sentence: String(x.sentence ?? ''), snippet: String(x.snippet ?? ''), text: String(x.text ?? '') }))
+  return { ...d, headline: String(o?.headline ?? '').trim(), why: String(o?.why ?? '').trim(), ...(delta ? { delta } : {}), claims: [...d.claims.filter((x) => !fields.has(x.field)), ...claims] }
+}
+
+/**
+ * Take one written story to its verdict: the verifier, one full rewrite for a failure of fact the
+ * verifier found, then up to three headline-and-why rewrites for writing failures there.
+ */
+export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs, j: Pick<JudgedStory, 'draft' | 'codePass' | 'result'>, v: VerifiedStory, out: VerifyOut) {
+  if (!j.draft) {
+    v.cutCode = 'unverified'
+    return
+  }
+  let s = await check(ctx, c, inp, j.draft, `verify ${c.storyId}`, out, v)
+  // a failure of fact the verifier found: one full rewrite (the write stage already gave the code judge's)
+  if (s.kind === 'fact' && s.round && !s.round.error) {
+    try {
+      const w = await writeOnce(ctx, c, inp, retryPrompt(inp.base, s.draft, s.codes), `write ${c.storyId} (rewrite after verifier)`)
+      if (!w.cached) out.writerCalls = (out.writerCalls ?? 0) + 1
+      v.rewrite = { failures: w.attempt.failures, codes: w.attempt.codes, codePass: w.attempt.failures.length === 0, model: w.attempt.model, evidence: w.attempt.evidence }
+      if (w.attempt.draft) s = await check(ctx, c, inp, w.attempt.draft, `verify ${c.storyId} (after rewrite)`, out, v)
+    } catch (e: any) {
+      v.rewrite = { failures: [], codePass: false, model: null, error: `writer-${e?.code ?? 'error'}` }
+    }
+  }
+  // writing failures in the headline or why: up to three rewrites of those two fields
+  if (s.kind === 'writing' && inHeadlineOrWhy(s.codes)) {
+    v.editorial = []
+    for (let k = 0; k < 3 && s.kind !== 'pass' && inHeadlineOrWhy(s.codes); k++) {
+      const asked = s.codes
+      const withDelta = touchesDelta(asked)
+      const shown = withDelta ? s.draft.delta.segments.map((g) => (g.t === 'del' ? `{-${g.s}-}` : g.t === 'ins' ? `{+${g.s}+}` : g.s)).join('') : deltaText(s.draft.delta)
+      const prompt = headlineWhyPrompt(inp.base, { headline: s.draft.headline, delta: shown, whatChanged: s.draft.whatChanged, why: s.draft.why, details: s.draft.details }, asked, withDelta)
+      try {
+        const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, headlineWhySchema(withDelta), `write ${c.storyId} (headline and why, ${k + 1})`, ctx.cfg.model)
+        if (!r.cached) out.writerCalls = (out.writerCalls ?? 0) + 1
+        const next = await check(ctx, c, inp, withHeadlineWhy(s.draft, r.output), `verify ${c.storyId} (headline and why, ${k + 1})`, out, v)
+        v.editorial.push({ failures: asked, model: r.model, cached: r.cached, evidence: r.evidence, headline: next.draft.headline, why: next.draft.why, result: next.kind })
+        s = next
+      } catch (e: any) {
+        v.editorial.push({ failures: asked, model: null, cached: false, headline: s.draft.headline, why: s.draft.why, result: 'error', error: `writer-${e?.code ?? 'error'}` })
+        break
+      }
+    }
+  }
+  v.draft = s.draft
+  v.story = s.story
+  v.result = s.result
+  if (s.kind === 'pass') {
+    v.pass = true
+    v.reason = 'verified'
+    withVerifiedQuote(v, s.round!)
+  } else {
+    v.pass = false
+    v.cutCode = s.kind === 'fact' ? 'unverified' : 'writing-check'
+    v.reason = s.kind === 'fact' ? 'could not verify' : 'failed the writing check'
+    v.failures = s.codes
+  }
+}
+
+function summary(v: VerifiedStory): string {
+  const rounds = v.rounds.map((r) => (r.error ? r.error : `${r.verdicts.filter((x) => x.verdict === 'supported').length}/${r.verdicts.length} supported, why ${r.whyExplainsHeadline?.verdict ?? '?'}/${r.whyAddsToHeadline?.verdict ?? '?'}${r.quote ? `, quote ${r.quote.verdict}` : ''}${r.cached ? ' cached' : ` ${(r.ms / 1000).toFixed(0)}s`}`)).join('; ')
+  const ed = v.editorial?.length ? `; ${v.editorial.length} headline-and-why rewrite${v.editorial.length > 1 ? 's' : ''}` : ''
+  return `${rounds || (v.failures ?? []).map((f) => f.code).join(', ') || 'no draft'}${ed}${v.pass ? '' : ` -> ${v.reason}`}`
+}
+
 export async function verifyStage(ctx: RunCtx) {
   const ft = loadStage<FullTextOut>(ctx, 'fulltext')
+  const edit = loadStage<EditOut>(ctx, 'edit')
   const judged = loadStage<JudgeOut>(ctx, 'judge')
   const model = ctx.cfg.verifierModel
-  const out: VerifyOut = { model, stories: [], calls: 0 }
-  for (const j of judged.stories) {
-    const v: VerifiedStory = { storyId: j.storyId, pass: false, reason: 'could not verify', rounds: [], rewrite: null, draft: j.draft, story: j.story, result: j.result }
+  const out: VerifyOut = { model, stories: [], calls: 0, writerCalls: 0, refills: [] }
+  const byId = new Map(ft.candidates.map((c) => [c.storyId, c]))
+
+  const one = async (c: BoundCandidate, j: Pick<JudgedStory, 'draft' | 'codePass' | 'result' | 'story'> & { error?: string }, refill?: string) => {
+    const v: VerifiedStory = { storyId: c.storyId, pass: false, reason: 'could not verify', cutCode: 'unverified', rounds: [], rewrite: null, draft: j.draft, story: j.story, result: j.result, ...(refill ? { refill: { replaces: refill } } : {}) }
     out.stories.push(v)
-    if (!j.codePass || !j.draft || !j.result) continue
-    const c = ft.candidates.find((x) => x.storyId === j.storyId)!
-    let inp: StoryInputs
+    let inp: StoryInputs | null = null
     try {
       inp = storyInputs(c, ctx)
     } catch (e) {
-      if (e instanceof BindingError) continue
-      throw e
+      if (!(e instanceof BindingError)) throw e
     }
-    const r1 = await verifyDraft(ctx.verifier, model, j.result, inp, `verify ${j.storyId}`)
-    if (!r1.cached) out.calls++
-    v.rounds.push(r1)
-    if (r1.pass) {
-      v.result = judge(structuredClone(j.draft), j.story!, inp.jctx, new Set(r1.verdicts.map((x) => x.i)))
-      v.pass = v.result.pass
-      if (v.pass) {
-        v.reason = 'verified'
-        withVerifiedQuote(v, r1)
-      }
-    } else if (!r1.error) {
-      // one rewrite with the verifier's failures as typed codes
-      try {
-        const w = await writeOnce(ctx, c, inp, retryPrompt(inp.base, j.draft, verdictCodes(r1)), `write ${j.storyId} (rewrite after verifier)`)
-        v.rewrite = { failures: w.attempt.failures, codes: w.attempt.codes, codePass: w.attempt.failures.length === 0, model: w.attempt.model, evidence: w.attempt.evidence }
-        if (w.attempt.draft && v.rewrite.codePass) {
-          const story = assembleStory(w.attempt.draft, c, inp.texts, ctx)
-          const res = judge(structuredClone(w.attempt.draft), story, inp.jctx)
-          const r2 = await verifyDraft(ctx.verifier, model, res, inp, `verify ${j.storyId} (after rewrite)`)
-          if (!r2.cached) out.calls++
-          v.rounds.push(r2)
-          v.draft = w.attempt.draft
-          v.story = story
-          v.result = r2.pass ? judge(structuredClone(w.attempt.draft), story, inp.jctx, new Set(r2.verdicts.map((x) => x.i))) : res
-          v.pass = r2.pass && v.result.pass
-          if (v.pass) {
-            v.reason = 'verified'
-            withVerifiedQuote(v, r2)
-          }
-        }
-      } catch (e: any) {
-        v.rewrite = { failures: [], codePass: false, model: null, error: `writer-${e?.code ?? 'error'}` }
-      }
-    }
-    const summary = v.rounds.map((r) => (r.error ? r.error : `${r.verdicts.filter((x) => x.verdict === 'supported').length}/${r.verdicts.length} supported, why ${r.whyExplainsHeadline?.verdict ?? '?'}${r.quote ? `, quote ${r.quote.verdict}` : ''}${r.cached ? ' cached' : ` ${(r.ms / 1000).toFixed(0)}s`}`)).join(', rewrite, then ')
-    console.log(`         ${v.pass ? 'ok  ' : 'CUT '} ${j.storyId}: ${summary}`)
+    if (inp && !j.error) await settleStory(ctx, c, inp, j, v, out)
+    console.log(`         ${v.pass ? 'ok  ' : 'CUT '} ${c.storyId}${refill ? ` (refill for ${refill})` : ''}: ${summary(v)}`)
+    return v
   }
+
+  for (const j of judged.stories) await one(byId.get(j.storyId)!, j)
+
+  // refill every cut pick from the ranked candidates the editor did not pick
+  const picked = new Set(edit.picks.map((p) => p.id))
+  const queue = ft.candidates.filter((c) => c.eligible && !picked.has(c.storyId) && !['duplicate', 'roundup', 'unfetched'].includes(edit.cuts[c.storyId]))
+  const tally = { calls: 0, cachedCalls: 0 }
+  const target = Math.min(ctx.cfg.depth, edit.picks.length)
+  for (const cut of out.stories.filter((x) => !x.pass && !x.refill)) {
+    if (out.stories.filter((x) => x.pass).length >= target) break
+    while (queue.length) {
+      const c = queue.shift()!
+      const written = await writeStory(ctx, c, tally)
+      const j = judgeOne(ctx, c, written)
+      const v = await one(c, j, cut.storyId)
+      v.written = { attempts: j.attempts, texts: j.texts, subjects: j.subjects }
+      out.refills!.push({ storyId: c.storyId, replaces: cut.storyId, published: v.pass })
+      if (v.pass) break
+    }
+  }
+  out.writerCalls = (out.writerCalls ?? 0) + tally.calls
+
   const pass = out.stories.filter((s) => s.pass).length
   const sentences = out.stories.reduce((n, s) => n + (s.rounds.at(-1)?.verdicts.length ?? 0), 0)
-  return { out, line: `${pass}/${out.stories.length} stories verified by ${model} (${sentences} sentences in final rounds), ${out.stories.filter((s) => s.rewrite).length} rewritten after the verifier; ${out.calls} verifier calls` }
+  const refilled = out.refills!.filter((r) => r.published).length
+  return {
+    out,
+    line: `${pass}/${out.stories.length} stories verified by ${model} (${sentences} sentences in final rounds), ${out.stories.filter((s) => s.rewrite).length} rewritten after the verifier, ${out.stories.filter((s) => s.editorial?.length).length} through the headline-and-why loop; ${out.refills!.length ? `${out.refills!.length} refill candidate${out.refills!.length > 1 ? 's' : ''} written, ${refilled} published; ` : ''}${out.calls} verifier calls, ${out.writerCalls} writer calls`,
+  }
 }

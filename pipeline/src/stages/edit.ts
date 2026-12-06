@@ -9,12 +9,12 @@
 import { getItem, type ItemRow } from '../items.ts'
 import { readByDigest, dateLabel } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, type CutReason, type EditorCandidate } from '../prompts.ts'
+import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, type CutReason, type EditorCandidate, type RankedOut } from '../prompts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { ROUNDUP, titleTokens, jaccard, titleEntities, linkKeys } from './merge.ts'
 import { canonicalUrl } from '../util.ts'
 import type { FullTextOut } from './fulltext.ts'
-import type { Candidate } from './rank.ts'
+import type { Candidate, RankOut } from './rank.ts'
 import type { Source } from '../types.ts'
 
 export interface EditOut {
@@ -33,8 +33,9 @@ export interface EditOut {
 type Answer = { picks?: { id: string }[]; cuts?: { id: string; reason: string; duplicate_of?: string }[] } | null
 
 /** The editor's answer, checked against the ranked eligible list. Pure, so it can be tested. */
-export function applyEditorAnswer(ranked: string[], depth: number, answer: Answer): Pick<EditOut, 'picks' | 'cuts' | 'filled' | 'fallback' | 'duplicateOf'> {
+export function applyEditorAnswer(ranked: string[], depth: number, answer: Answer, others: string[] = []): Pick<EditOut, 'picks' | 'cuts' | 'filled' | 'fallback' | 'duplicateOf'> {
   const known = new Set(ranked)
+  const cuttable = new Set([...ranked, ...others])
   const picks: EditOut['picks'] = []
   const seen = new Set<string>()
   for (const p of answer?.picks ?? []) {
@@ -46,17 +47,17 @@ export function applyEditorAnswer(ranked: string[], depth: number, answer: Answe
   if (!answer || picks.length < depth) {
     const top = ranked.slice(0, depth)
     const cuts: Record<string, CutReason> = {}
-    for (const id of ranked.slice(depth)) cuts[id] = NEUTRAL_CUT
+    for (const id of [...ranked.slice(depth), ...others]) cuts[id] = NEUTRAL_CUT
     return { picks: top.map((id) => ({ id, by: 'rank' as const })), cuts, filled: top.length, duplicateOf: {}, ...(answer ? { fallback: 'underfilled' } : {}) }
   }
   const cuts: Record<string, CutReason> = {}
   const duplicateOf: Record<string, string> = {}
   for (const c of answer.cuts ?? []) {
-    if (!c || !known.has(c.id) || seen.has(c.id)) continue
+    if (!c || !cuttable.has(c.id) || seen.has(c.id)) continue
     cuts[c.id] = (EDITOR_REASONS as string[]).includes(c.reason) ? (c.reason as CutReason) : NEUTRAL_CUT
     if (cuts[c.id] === 'duplicate') duplicateOf[c.id] = String(c.duplicate_of ?? '')
   }
-  for (const id of ranked) if (!seen.has(id) && !cuts[id]) cuts[id] = NEUTRAL_CUT
+  for (const id of [...ranked, ...others]) if (!seen.has(id) && !cuts[id]) cuts[id] = NEUTRAL_CUT
   return { picks, cuts, filled: 0, duplicateOf }
 }
 
@@ -119,6 +120,18 @@ export async function editStage(ctx: RunCtx) {
       .join(', ')
     return { id: c.storyId, title: c.title, sources: names, published: dateLabel(p.published, p.date_precision), signals, opening }
   })
+  // the ranked-out clusters get a reason code from the same call; they are never picks
+  const rank = loadStage<RankOut>(ctx, 'rank')
+  const rest = rank.rest ?? [] // unfetched candidates get the code-checked 'unfetched' below
+  const others: RankedOut[] = rest
+    .map((c) => {
+      const p = getItem(c.primary)
+      const src = p ? ctx.sourceById.get(p.source_id) : undefined
+      const opening = String(p?.content_text || p?.summary_text || '').replace(/\s+/g, ' ').slice(0, 200)
+      openings.set(c.storyId, opening)
+      return { id: c.storyId, title: c.title, source: src?.name ?? '', kind: src?.kind ?? '', opening }
+    })
+    .sort((a, b) => a.id.localeCompare(b.id))
   // The question lists candidates in a stable order (by id, not by score), so small score changes
   // between runs do not change it; the signals carry the rank information.
   const asked = [...cands].sort((a, b) => a.id.localeCompare(b.id))
@@ -127,7 +140,7 @@ export async function editStage(ctx: RunCtx) {
   let answer: any = null
   if (ranked.length) {
     try {
-      const r = await cachedComplete(ctx.writer, 'edit', EDITOR_SYSTEM, editorPrompt(depth, asked), editorSchema(asked.map((c) => c.id)), 'edit', ctx.cfg.model)
+      const r = await cachedComplete(ctx.writer, 'edit', EDITOR_SYSTEM, editorPrompt(depth, asked, others), editorSchema(asked.map((c) => c.id), others.map((o) => o.id)), 'edit', ctx.cfg.model)
       out.model = r.model
       out.cached = r.cached
       out.evidence = r.evidence
@@ -137,11 +150,11 @@ export async function editStage(ctx: RunCtx) {
       out.fallback = e?.code ?? 'editor-error'
     }
   }
-  const applied = applyEditorAnswer(ranked, depth, answer)
+  const applied = applyEditorAnswer(ranked, depth, answer, others.map((o) => o.id))
   Object.assign(out, applied)
   if (answer && !applied.fallback && answer.closest_cut?.id) out.closestCut = { id: String(answer.closest_cut.id), untrusted_why_it_lost: String(answer.closest_cut.why_it_lost ?? '').slice(0, 300) }
   // factual codes only when code can check them
-  const byId = new Map(ft.candidates.map((c) => [c.storyId, c]))
+  const byId = new Map([...ft.candidates, ...(rank.rest ?? [])].map((c) => [c.storyId, c]))
   const picked = new Set(out.picks.map((p) => p.id))
   out.unchecked = {}
   for (const [id, code] of Object.entries(out.cuts)) {
@@ -157,8 +170,9 @@ export async function editStage(ctx: RunCtx) {
   for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = 'unfetched'
   const call = ctx.writer.calls.at(-1)
   const unchecked = Object.keys(out.unchecked).length
+  const neutral = Object.values(out.cuts).filter((c) => c === NEUTRAL_CUT).length
   return {
     out,
-    line: `${out.picks.length} picked from ${ranked.length} eligible candidates${out.filled ? ` (${out.filled} from rank order)` : ''}, ${Object.keys(out.cuts).length} cut${unchecked ? ` (${unchecked} codes code could not check, made neutral)` : ''}${out.cached ? ', cached answer' : call && out.model ? `, 1 model call ${(call.ms / 1000).toFixed(0)}s` : ''}${out.fallback ? `; EDITOR ANSWER NOT USED (${out.fallback}), rank order used` : ''}`,
+    line: `${out.picks.length} picked from ${ranked.length} eligible candidates, ${others.length} ranked-out items coded${out.filled ? ` (${out.filled} from rank order)` : ''}, ${Object.keys(out.cuts).length} cut (${neutral} neutral)${unchecked ? ` (${unchecked} codes code could not check, made neutral)` : ''}${out.cached ? ', cached answer' : call && out.model ? `, 1 model call ${(call.ms / 1000).toFixed(0)}s` : ''}${out.fallback ? `; EDITOR ANSWER NOT USED (${out.fallback}), rank order used` : ''}`,
   }
 }

@@ -38,7 +38,8 @@ for (const m of cases) {
   const r = judge(structuredClone(m.draft), asStory(m.draft), ctx)
   const v = await verifyDraft(verifier, cfg.verifierModel, r, { texts: texts as any }, m.name)
   const w = v.whyExplainsHeadline
-  const target = m.target === 'why_explains_headline' ? (w ? { verdict: w.verdict === 'yes' ? 'supported' : 'not_stated', reason: w.reason } : undefined) : v.verdicts.find((x) => x.sentence === m.target)
+  const yn = m.target === 'why_explains_headline' ? w : m.target === 'why_adds_to_headline' ? v.whyAddsToHeadline : undefined
+  const target = yn !== undefined ? (yn ? { verdict: yn.verdict === 'yes' ? 'supported' : 'not_stated', reason: yn.reason } : undefined) : v.verdicts.find((x) => x.sentence === m.target)
   const caughtByCode = !r.codePass
   const caughtByVerifier = !!target && target.verdict !== 'supported'
   const c = verifier.calls.at(-1)
@@ -48,7 +49,7 @@ for (const m of cases) {
   } else {
     const bad = v.verdicts.filter((x) => x.verdict !== 'supported')
     if (!v.pass) missed++
-    console.log(`${m.name}: code judge ${r.codePass ? 'passes' : 'REJECTS'}; verifier ${v.pass ? 'supports every sentence' : `rejects ${bad.length}: ${bad.map((b) => `"${b.sentence}" ${b.verdict} (${b.reason})`).join('; ')}${v.error ? ` ${v.error}` : ''}`}; why ${w?.verdict ?? '?'} (${w?.reason ?? ''}); quote "${r.quote?.text ?? ''}" ${v.quote?.verdict ?? 'none'} (${v.quote?.reason ?? ''}) [${c?.model}, ${((c?.ms ?? 0) / 1000).toFixed(0)}s, $${(c?.costUsd ?? 0).toFixed(3)}]`)
+    console.log(`${m.name}: code judge ${r.codePass ? 'passes' : 'REJECTS'}; verifier ${v.pass ? 'supports every sentence' : `rejects ${bad.length}: ${bad.map((b) => `"${b.sentence}" ${b.verdict} (${b.reason})`).join('; ')}${v.error ? ` ${v.error}` : ''}`}; why ${w?.verdict ?? '?'} (${w?.reason ?? ''}); adds ${v.whyAddsToHeadline?.verdict ?? '?'} (${v.whyAddsToHeadline?.reason ?? ''}); quote "${r.quote?.text ?? ''}" ${v.quote?.verdict ?? 'none'} (${v.quote?.reason ?? ''}) [${c?.model}, ${((c?.ms ?? 0) / 1000).toFixed(0)}s, $${(c?.costUsd ?? 0).toFixed(3)}]`)
   }
 }
 if (process.argv.includes('--record')) {

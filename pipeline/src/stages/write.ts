@@ -66,40 +66,47 @@ export async function writeOnce(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs
   return { attempt: { draft, failures: res.failures, codes: res.codes, flags: res.flags.length, cached: r.cached, model: r.model, ms: Math.round(performance.now() - t0), evidence: r.evidence }, raw: r.output, cached: r.cached }
 }
 
+export type WrittenStory = WriteOut['stories'][number]
+
+/** Write one candidate: the first draft, and one rewrite if the code judge fails it. */
+export async function writeStory(ctx: RunCtx, c: BoundCandidate, tally: { calls: number; cachedCalls: number }): Promise<WrittenStory> {
+  const attempts: Attempt[] = []
+  let inp: StoryInputs | null = null
+  try {
+    inp = storyInputs(c, ctx)
+  } catch (e) {
+    if (!(e instanceof BindingError)) throw e
+    attempts.push({ draft: null, failures: ['the primary text bound to this story is missing'], flags: 0, cached: false, model: null, ms: 0, error: 'unbound' })
+  }
+  let prompt = inp?.base ?? ''
+  for (let i = 0; inp && i < 2; i++) {
+    const t0 = performance.now()
+    try {
+      const w = await writeOnce(ctx, c, inp, prompt, `write ${c.storyId}${i ? ' (rewrite)' : ''}`)
+      if (w.cached) tally.cachedCalls++
+      else tally.calls++
+      attempts.push(w.attempt)
+      if (!w.attempt.failures.length) break
+      prompt = retryPrompt(inp.base, w.raw, w.attempt.codes ?? [])
+    } catch (e: any) {
+      tally.calls++
+      attempts.push({ draft: null, failures: [`writer failed: ${e?.code ?? 'error'}`], flags: 0, cached: false, model: null, ms: Math.round(performance.now() - t0), error: `writer-${e?.code ?? 'error'}` })
+      break
+    }
+  }
+  const codePass = !!attempts.at(-1)?.draft && attempts.at(-1)!.failures.length === 0
+  const a = attempts.map((x) => `${x.error ? x.error : x.failures.length ? `fail(${x.failures.length})` : `pass${x.flags ? ` (${x.flags} flagged)` : ''}`}${x.cached ? ' cached' : ` ${(x.ms / 1000).toFixed(0)}s`}`).join(', then ')
+  console.log(`         ${codePass ? 'ok  ' : 'FAIL'} ${c.storyId}: ${a}`)
+  return { storyId: c.storyId, title: c.title, attempts, codePass }
+}
+
 export async function writeStage(ctx: RunCtx) {
   const ft = loadStage<FullTextOut>(ctx, 'fulltext')
   const edit = loadStage<EditOut>(ctx, 'edit')
   const out: WriteOut = { stories: [], calls: 0, cachedCalls: 0 }
   for (const pick of edit.picks) {
     const c = ft.candidates.find((x) => x.storyId === pick.id)!
-    const attempts: Attempt[] = []
-    let inp: StoryInputs | null = null
-    try {
-      inp = storyInputs(c, ctx)
-    } catch (e) {
-      if (!(e instanceof BindingError)) throw e
-      attempts.push({ draft: null, failures: ['the primary text bound to this story is missing'], flags: 0, cached: false, model: null, ms: 0, error: 'unbound' })
-    }
-    let prompt = inp?.base ?? ''
-    for (let i = 0; inp && i < 2; i++) {
-      const t0 = performance.now()
-      try {
-        const w = await writeOnce(ctx, c, inp, prompt, `write ${c.storyId}${i ? ' (rewrite)' : ''}`)
-        if (w.cached) out.cachedCalls++
-        else out.calls++
-        attempts.push(w.attempt)
-        if (!w.attempt.failures.length) break
-        prompt = retryPrompt(inp.base, w.raw, w.attempt.codes ?? [])
-      } catch (e: any) {
-        out.calls++
-        attempts.push({ draft: null, failures: [`writer failed: ${e?.code ?? 'error'}`], flags: 0, cached: false, model: null, ms: Math.round(performance.now() - t0), error: `writer-${e?.code ?? 'error'}` })
-        break
-      }
-    }
-    const codePass = !!attempts.at(-1)?.draft && attempts.at(-1)!.failures.length === 0
-    out.stories.push({ storyId: c.storyId, title: c.title, attempts, codePass })
-    const a = attempts.map((x) => `${x.error ? x.error : x.failures.length ? `fail(${x.failures.length})` : `pass${x.flags ? ` (${x.flags} flagged)` : ''}`}${x.cached ? ' cached' : ` ${(x.ms / 1000).toFixed(0)}s`}`).join(', then ')
-    console.log(`         ${codePass ? 'ok  ' : 'FAIL'} ${c.storyId}: ${a}`)
+    out.stories.push(await writeStory(ctx, c, out))
   }
   const passed = out.stories.filter((s) => s.codePass).length
   return { out, line: `${out.stories.length} stories written, ${passed} passed the code judge, ${out.stories.filter((s) => s.attempts.length > 1).length} needed a rewrite; ${out.calls} model calls, ${out.cachedCalls} answers reused` }

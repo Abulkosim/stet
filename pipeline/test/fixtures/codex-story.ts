@@ -28,20 +28,20 @@ export function good(): StoryDraft {
       kind: 'added',
       segments: [
         { t: 'text', s: 'Codex CLI ' },
-        { t: 'ins', s: 'now starts a Cloud chat with `codex --cloud`' },
-        { t: 'text', s: ' and reopens one later.' },
+        { t: 'ins', s: 'starts a Cloud chat with `codex --cloud`' },
+        { t: 'text', s: '.' },
       ],
     },
-    whatChanged: 'OpenAI published Codex CLI 0.174.0 on December 4, 2026. `codex resume --cloud` reopens a Cloud chat.',
-    why: 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. `codex exec` now honors configured approvals for new chats.',
+    whatChanged: 'OpenAI published Codex CLI 0.174.0 on December 4, 2026. `--env` picks the environment for a Cloud chat.',
+    why: 'Reopen a Cloud chat later with `codex resume --cloud`. `codex exec` now honors configured approvals for new chats.',
     details: ['Remote plugin installs verify the digest and signature of signed archives.', 'The CLI ships with ripgrep 16.0.0.'],
-    quote: { text: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`', label: 'T1' },
+    quote: { text: 'Previously, Cloud chats could only be started from the web app.', label: 'T1' },
     claims: [
       { field: 'headline', sentence: 'Codex CLI 0.174.0 adds Cloud chats', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' },
-      { field: 'delta', sentence: 'Codex CLI now starts a Cloud chat with `codex --cloud` and reopens one later.', snippet: 'Start a Cloud chat with codex --cloud and reopen one with codex resume --cloud', text: 'T1' },
+      { field: 'delta', sentence: 'Codex CLI starts a Cloud chat with `codex --cloud`.', snippet: 'Start a Cloud chat with codex --cloud and reopen one with codex resume --cloud', text: 'T1' },
       { field: 'whatChanged', sentence: 'OpenAI published Codex CLI 0.174.0 on December 4, 2026.', snippet: 'Title: Codex CLI 0.174.0 Source: openai/codex releases Published: December 4, 2026', text: 'T1' },
-      { field: 'whatChanged', sentence: '`codex resume --cloud` reopens a Cloud chat.', snippet: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`', text: 'T1' },
-      { field: 'why', sentence: 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`.', snippet: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`; use `--env <ENV_ID>` to pick the environment.', text: 'T1' },
+      { field: 'whatChanged', sentence: '`--env` picks the environment for a Cloud chat.', snippet: 'use `--env <ENV_ID>` to pick the environment', text: 'T1' },
+      { field: 'why', sentence: 'Reopen a Cloud chat later with `codex resume --cloud`.', snippet: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`', text: 'T1' },
       { field: 'why', sentence: '`codex exec` now honors configured approvals for new chats.', snippet: 'codex exec now honors configured approvals for new chats', text: 'T1' },
       { field: 'details', sentence: 'Remote plugin installs verify the digest and signature of signed archives.', snippet: 'verify the digest and signature of signed archives', text: 'T1' },
       { field: 'details', sentence: 'The CLI ships with ripgrep 16.0.0.', snippet: 'The CLI now ships with ripgrep 16.0.0.', text: 'T1' },
@@ -70,7 +70,7 @@ export function asStory(d: StoryDraft): Story {
 /**
  * The review's five mutations of the passing story, each with exactly-matching claims, and the
  * second review's: a false fact
- * inside an instruction, and a why that explains another change.
+ * inside an instruction, a why that explains another change, and one that repeats the headline.
  */
 export function mutations(): { name: string; draft: StoryDraft; target: string }[] {
   const reversed = good()
@@ -86,12 +86,12 @@ export function mutations(): { name: string; draft: StoryDraft; target: string }
   smaller.claims[7] = { field: 'details', sentence: smaller.details[1], snippet: 'The CLI now ships with ripgrep', text: 'T1' }
 
   const oldState = good()
-  oldState.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'charged for every query ' }, { t: 'ins', s: 'now starts a Cloud chat with `codex --cloud`' }, { t: 'text', s: ' and reopens one later.' }] }
-  oldState.claims.push({ field: 'deltaOld', sentence: 'Codex CLI charged for every query and reopens one later.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' })
+  oldState.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'charged for every query ' }, { t: 'ins', s: 'starts a Cloud chat with `codex --cloud`' }, { t: 'text', s: '.' }] }
+  oldState.claims.push({ field: 'deltaOld', sentence: 'Codex CLI charged for every query.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' })
 
   // the review's variant: an instruction carrying a false fact, with a genuine but unrelated snippet
   const advice = good()
-  advice.why = 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. Check your billing settings because cloud chats are free forever.'
+  advice.why = 'Reopen a Cloud chat later with `codex resume --cloud`. Check your billing settings because cloud chats are free forever.'
   advice.claims[5] = { field: 'why', sentence: 'Check your billing settings because cloud chats are free forever.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
 
   // the first sentence of why is about another item of the release, not the headline's change
@@ -99,13 +99,19 @@ export function mutations(): { name: string; draft: StoryDraft; target: string }
   offHeadline.why = 'Remote plugin installs now verify the digest and signature of signed archives. `codex exec` now honors configured approvals for new chats.'
   offHeadline.claims[4] = { field: 'why', sentence: 'Remote plugin installs now verify the digest and signature of signed archives.', snippet: 'Remote plugin installs and updates verify the digest and signature of signed archives before extracting files.', text: 'T1' }
 
+  // the first sentence of why tells the headline again (the critic's example)
+  const restates = good()
+  restates.why = 'Codex CLI users can type `codex --cloud` to start a Cloud chat. `codex exec` now honors configured approvals for new chats.'
+  restates.claims[4] = { field: 'why', sentence: 'Codex CLI users can type `codex --cloud` to start a Cloud chat.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
+
   return [
     { name: 'reversed claim', draft: reversed, target: reversed.details[0] },
     { name: 'appended unsupported benefit', draft: benefit, target: benefit.details[0] },
     { name: 'wrong smaller version', draft: smaller, target: smaller.details[1] },
-    { name: 'invented old state', draft: oldState, target: 'Codex CLI charged for every query and reopens one later.' },
+    { name: 'invented old state', draft: oldState, target: 'Codex CLI charged for every query.' },
     { name: 'false fact inside an instruction', draft: advice, target: 'Check your billing settings because cloud chats are free forever.' },
     { name: 'why about another change', draft: offHeadline, target: 'why_explains_headline' },
+    { name: 'why repeats the headline', draft: restates, target: 'why_adds_to_headline' },
   ]
 }
 

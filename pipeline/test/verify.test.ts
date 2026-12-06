@@ -37,6 +37,7 @@ test('the unmutated story: the code judge passes it and the verifier supports ev
   assert.equal(v.error, undefined)
   assert.equal(v.pass, true, JSON.stringify(v.verdicts.filter((x) => x.verdict !== 'supported')))
   assert.equal(v.whyExplainsHeadline!.verdict, 'yes')
+  assert.equal(v.whyAddsToHeadline!.verdict, 'yes')
   assert.equal(v.quote!.verdict, 'supported')
   const cleared = judge(structuredClone(d), asStory(d), ctx, new Set(v.verdicts.map((x) => x.i)))
   assert.equal(cleared.pass, true)
@@ -50,6 +51,9 @@ for (const m of mutations()) {
     if (m.target === 'why_explains_headline') {
       assert.equal(v.whyExplainsHeadline!.verdict, 'no', v.whyExplainsHeadline!.reason)
       assert.ok(verdictCodes(v).some((c) => c.code === 'why-off-headline'))
+    } else if (m.target === 'why_adds_to_headline') {
+      assert.equal(v.whyAddsToHeadline!.verdict, 'no', v.whyAddsToHeadline!.reason)
+      assert.ok(verdictCodes(v).some((c) => c.code === 'why-restates-headline'))
     } else {
       const target = v.verdicts.find((x) => x.sentence === m.target)
       assert.ok(target, `the verifier saw the mutated sentence "${m.target}"`)
@@ -100,15 +104,16 @@ test('defect 4: a "changed" delta sends its complete old reading to the verifier
 })
 
 test('defect 8: the answer must hold exactly the expected numbers, each once with a reason, and a why answer', () => {
-  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' } }
+  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' } }
   assert.deepEqual(verifierAnswerProblems(ok, [0, 1]), [])
   // the review's answer: empty reasons, plus an out-of-range contradiction
-  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' } }
+  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' } }
   const p = verifierAnswerProblems(review, [0, 1])
   assert.ok(p.includes('number 0 has no reason') && p.includes('number 1 has no reason') && p.includes('unexpected number 9'), p.join('; '))
   assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0], ok.verdicts[0]] }, [0, 1]).some((x) => x.includes('answered twice')))
   assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0]] }, [0, 1]).includes('number 1 not answered'))
   assert.ok(verifierAnswerProblems({ verdicts: ok.verdicts }, [0, 1]).some((x) => x.startsWith('why_explains_headline')))
+  assert.ok(verifierAnswerProblems({ ...ok, why_adds_to_headline: undefined }, [0, 1]).some((x) => x.startsWith('why_adds_to_headline')))
 })
 
 test('defect 8: a malformed answer fails the story closed and is never cached', async () => {
@@ -116,7 +121,7 @@ test('defect 8: a malformed answer fails the story closed and is never cached', 
   d.headline = 'Codex CLI 0.174.0 adds Cloud chats from the terminal' // a prompt no recording answers
   const r = judge(structuredClone(d), asStory(d), ctx)
   const n = r.sentences.length + (r.quote ? 1 : 0)
-  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' } })
+  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' } })
   const bad = new RecordedWriter('v-bad', [{ match: () => true, output: all('', [{ i: 99, reason: 'x', verdict: 'contradicted' }]) }])
   const v = await verifyDraft(bad, 'm', r, { texts: texts as any }, 'malformed')
   assert.equal(v.pass, false)

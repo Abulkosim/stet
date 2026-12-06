@@ -20,7 +20,18 @@ export class FakeWriter implements Writer {
       return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'below-cut', duplicate_of: '', overlap: '' })), closest_cut: { id: ids[this.depth] ?? ids[0], why_it_lost: 'dry run' } }
     }
     if (schema.properties.verdicts) {
-      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' } }
+      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' }, why_adds_to_headline: { reason: 'dry run', verdict: 'yes' } }
+    }
+    if (!schema.properties.topic && msg.untrusted_story) {
+      // the headline-and-why rewrite: the same two fields again, with their claims
+      const t1: string = msg.texts?.[0]?.untrusted_content ?? ''
+      const title = t1.match(/^Title: (.*)$/m)?.[1] ?? 'Untitled'
+      const st = msg.untrusted_story
+      const subject: string = msg.subject_names?.[0] ?? 'It'
+      const pubLine = t1.match(/^Published: .*$/m)?.[0] ?? ''
+      const delta = schema.properties.delta ? { delta: { kind: 'added', segments: [{ t: 'text', s: `${subject} ` }, { t: 'ins', s: 'published an update' }, { t: 'text', s: '.' }] } } : {}
+      const deltaClaim = schema.properties.delta ? [{ field: 'delta', sentence: `${subject} published an update.`, snippet: pubLine || `Title: ${title}`.slice(0, 200), text: 'T1' }] : []
+      return { headline: st.headline, ...delta, why: st.why, claims: [{ field: 'headline', sentence: st.headline, snippet: `Title: ${title}`.slice(0, 200), text: 'T1' }, ...deltaClaim, ...sentences(st.why).map((x) => ({ field: 'why', sentence: x, snippet: x, text: 'T1' }))] }
     }
     const topics: string[] = schema.properties.topic.enum
     const subject: string = msg.subject_names?.[0] ?? 'It'

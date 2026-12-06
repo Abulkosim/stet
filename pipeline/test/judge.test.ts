@@ -19,7 +19,7 @@ test('a story whose every sentence is supported passes', () => {
   assert.equal(r.pass, true)
   assert.equal(r.sentences.length, 8)
   // the quote is the source's own sentence, found by code from the writer's words
-  assert.deepEqual(r.quote && { text: r.quote.text, label: r.quote.label }, { text: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`; use `--env <ENV_ID>` to pick the environment.', label: 'T1' })
+  assert.deepEqual(r.quote && { text: r.quote.text, label: r.quote.label }, { text: 'Previously, Cloud chats could only be started from the web app.', label: 'T1' })
 })
 
 // ---------- the review's five mutations ----------
@@ -69,12 +69,12 @@ test('finding 2, mutation 4: an invented struck old state has no snippet and fai
   let r = run(d)
   has(r, 'no claim for this deltaOld sentence')
   // a claim with an invented snippet does not help either
-  d.claims.push({ field: 'deltaOld', sentence: 'Codex CLI charged for every query and reopens one later.', snippet: 'Codex CLI charged for every query', text: 'T1' })
+  d.claims.push({ field: 'deltaOld', sentence: 'Codex CLI charged for every query.', snippet: 'Codex CLI charged for every query', text: 'T1' })
   r = run(d)
   has(r, 'snippet not in the fetched text (T1)')
   // a real old state, sourced, with only the change marked, passes the code judge
-  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'now can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud` and reopen one later.' }] }
-  d.claims[1].sentence = 'Codex CLI now can start a Cloud chat with `codex --cloud` and reopen one later.'
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud` and reopen one later.' }] }
+  d.claims[1].sentence = 'Codex CLI can start a Cloud chat with `codex --cloud` and reopen one later.'
   d.claims[d.claims.length - 1] = { field: 'deltaOld', sentence: 'Codex CLI could not start a Cloud chat with `codex --cloud` and reopen one later.', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' }
   r = run(d)
   assert.deepEqual(r.failures, [])
@@ -83,7 +83,7 @@ test('finding 2, mutation 4: an invented struck old state has no snippet and fai
 test('finding 2, mutation 5 and residual row 2: a false fact inside an instruction fails in code; no sentence goes without a snippet', () => {
   // no snippet: fails, whatever the sentence looks like
   const d = good()
-  d.why = 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. Check your billing settings because cloud chats are free forever.'
+  d.why = 'Reopen a Cloud chat later with `codex resume --cloud`. Check your billing settings because cloud chats are free forever.'
   d.claims[5] = { field: 'why', sentence: 'Check your billing settings because cloud chats are free forever.', snippet: '', text: '' }
   let r = run(d)
   assert.equal(r.codePass, false)
@@ -215,6 +215,26 @@ test('an inserted phrase starts with its verb, at a phrase boundary', () => {
   has(r, 'sits inside a phrase')
 })
 
+test('critic: the delta without its strike is a whole sentence; no "now" leading an insert; why adds to the headline; the quote does not repeat it', () => {
+  const d = good()
+  d.delta = { kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'has the old cloud prompt' }, { t: 'text', s: '.' }] }
+  d.claims[1].sentence = 'Codex CLI.'
+  code(run(d), 'delta-no-verb')
+  const e = good()
+  e.delta.segments[1] = { t: 'ins', s: 'now starts a Cloud chat with `codex --cloud`' }
+  e.claims[1].sentence = 'Codex CLI now starts a Cloud chat with `codex --cloud`.'
+  code(run(e), 'ins-now')
+  const f = good()
+  f.why = 'Codex CLI 0.174.0 starts Cloud chats with `codex --cloud`. `codex exec` now honors configured approvals for new chats.'
+  f.claims[4] = { field: 'why', sentence: 'Codex CLI 0.174.0 starts Cloud chats with `codex --cloud`.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
+  code(run(f), 'why-restates-headline')
+  const g = good()
+  g.headline = 'Codex CLI Cloud chats could start only from the web app before'
+  const r = run(g)
+  assert.equal(r.quote, null)
+  assert.match(r.quoteDropped!, /repeats/)
+})
+
 test('the delta: at most 110 characters, a 5-word strike, a 9-word insert, and only the change marked', () => {
   const d = good()
   d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'started Cloud chats only from the web app ' }, { t: 'ins', s: 'now starts Cloud chats from the terminal with `codex --cloud` today' }, { t: 'text', s: ' and reopens one later.' }] }
@@ -242,6 +262,10 @@ test('segments carry their own spaces: normalised in code, valid for the contrac
   assert.equal(segs[1].s.endsWith(' '), true, 'the struck phrase and the inserted phrase never touch')
   const e: any = { schemaVersion: 1, number: 1, date: '2026-12-06', generatedAt: '2026-12-06T00:00:00Z', window: { from: '2026-12-04T00:00:00Z', to: '2026-12-06T00:00:00Z' }, counts: { sourcesRead: 1, itemsSeen: 1, routine: 0, kept: 1, cut: 0, merged: 0 }, stories: [{ ...asStory(good()), delta: { kind: 'changed', segments: segs } }], trims: [], noise: [] }
   assert.deepEqual(validateEdition(e), [])
+  // the post-quantum draft of 2026-12-06: a lone space between the strike and the insert
+  const pq = normaliseSegments([{ t: 'text', s: "Anthropic and OpenAI's own systems migration " }, { t: 'del', s: 'is several years out' }, { t: 'text', s: ' ' }, { t: 'ins', s: 'ends in the first half of 2027' }, { t: 'text', s: '.' }])
+  assert.deepEqual(pq.map((g) => g.t), ['text', 'del', 'ins', 'text'])
+  assert.equal(pq[1].s, 'is several years out ')
   const raw = toDraft({ delta: { kind: 'added', segments: [{ t: 'text', s: 'Codex CLI can now' }, { t: 'ins', s: 'start Cloud chats' }, { t: 'text', s: '.' }] } })
   assert.equal(raw.delta.segments.map((g) => g.s).join(''), 'Codex CLI can now start Cloud chats.')
 })
@@ -255,14 +279,14 @@ test('the first sentence of why stands alone', () => {
 
 test('whatChanged does not restate the delta', () => {
   const d = good()
-  d.whatChanged = 'Codex CLI now starts a Cloud chat with `codex --cloud` and reopens one later. `codex resume --cloud` reopens a Cloud chat, and `--env` picks the environment.'
-  d.claims[2] = { field: 'whatChanged', sentence: 'Codex CLI now starts a Cloud chat with `codex --cloud` and reopens one later.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
+  d.whatChanged = 'Codex CLI starts a Cloud chat with `codex --cloud`. `--env` picks the environment for a Cloud chat.'
+  d.claims[2] = { field: 'whatChanged', sentence: 'Codex CLI starts a Cloud chat with `codex --cloud`.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
   has(run(d), 'whatChanged opens by restating the delta')
 })
 
 test('style: em dashes, selling words and unknown topics fail', () => {
   const d = good()
-  d.why = 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. `codex exec` now honors configured approvals for new chats — a powerful change.'
+  d.why = 'Reopen a Cloud chat later with `codex resume --cloud`. `codex exec` now honors configured approvals for new chats — a powerful change.'
   d.claims[5].sentence = '`codex exec` now honors configured approvals for new chats — a powerful change.'
   d.topic = 'Fun'
   const r = run(d)

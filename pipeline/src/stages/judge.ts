@@ -118,7 +118,11 @@ export const FAILURE_RULES = {
   'delta-long': 'The delta with both marks is longer than 110 characters. Shorten it: subject, then a short struck phrase, then a short inserted phrase.',
   'del-long': 'The struck phrase is longer than 5 words. Strike only the old state itself.',
   'ins-long': 'The inserted phrase is longer than 9 words. Insert only the new state itself.',
-  'ins-verb': 'The inserted phrase must start with its verb ("now supports ...").',
+  'ins-verb': 'The inserted phrase must start with its verb ("supports ...").',
+  'ins-now': 'Do not start the inserted phrase with "now": the mark already says it is new. Start with the verb ("starts a Cloud chat ...").',
+  'delta-no-verb': 'Read without its struck words, the delta must still be a whole sentence: the subject, then a verb. A removal is written as an insertion that says it ("Acme CLI {+drops the old prompt+}.", kind "added").',
+  'why-restates-headline': 'The first sentence of why repeats the headline. Add what the headline does not say: a consequence, a scope, a deadline or the next command.',
+  'quote-repeats': 'The quote repeats what the headline and the delta already say. Quote a sentence that adds something, or none.',
   'ins-boundary': 'The inserted phrase sits inside a phrase. Move the mark to where the verb starts.',
   'marks-share-words': 'The struck and the inserted phrase share words. Keep shared words outside both marks; mark only what changed.',
   'marks-apart': 'A "changed" delta has its struck and inserted phrases next to each other, struck first.',
@@ -139,9 +143,16 @@ export const FAILURE_RULES = {
   'contract': 'The story breaks the edition contract.',
   'not-stated': 'The checking model found this sentence not stated in its cited text. Support it with a snippet that states it, or drop it.',
   'contradicted': 'The checking model found this sentence contradicted by its cited text. Fix it to say what the text says, or drop it.',
-  'why-off-headline': 'The first sentence of why does not explain the headline\'s change. Say what that change lets the reader do or forces them to do, or lead with the change that matters most.',
+  'why-off-headline': 'The first sentence of why does not tell the reader what the headline\'s change means for them. Say what it lets the reader do, forces them to do, or by when; do not restate the headline or explain another change.',
 } as const
 export type FailureCode = keyof typeof FAILURE_RULES
+
+/** Failures of fact: fail closed. Every other code is editorial (writing rules). */
+export const FACTUAL_CODES = new Set<string>(['no-claim', 'stray-claim', 'duplicate-claim', 'no-snippet', 'snippet-short', 'snippet-long', 'bad-label', 'snippet-wrong-text', 'snippet-ellipsis', 'snippet-missing', 'snippet-unrelated', 'token-missing', 'novel-words', 'not-stated', 'contradicted', 'contract'])
+/** Do these failures all sit in the fields the editorial loop rewrites: the headline, the delta (its marks and length) and why? */
+export const LOOP_FIELDS = new Set(['headline', 'delta', 'deltaOld', 'why'])
+export const inHeadlineOrWhy = (codes: TypedFailure[]) => codes.length > 0 && codes.every((c) => !!c.field && LOOP_FIELDS.has(c.field))
+export const touchesDelta = (codes: TypedFailure[]) => codes.some((c) => c.field === 'delta' || c.field === 'deltaOld')
 
 function fail(r: JudgeResult, code: FailureCode, msg: string, at?: { field?: TypedFailure['field']; n?: number; untrusted?: string }) {
   r.failures.push(msg)
@@ -348,7 +359,11 @@ export function storyQuote(d: StoryDraft, texts: Record<string, string>): { quot
   const r = resolveQuote(d.quote, texts)
   if (!r.quote) return r
   const about = contentWords(`${d.headline} ${deltaText(d.delta)} ${d.whatChanged} ${d.why} ${d.details.join(' ')}`)
-  if (![...contentWords(r.quote.text)].some((w) => about.has(w))) return { quote: null, dropped: 'shares no word with the rest of the story' }
+  const qw = [...contentWords(r.quote.text)]
+  if (!qw.some((w) => about.has(w))) return { quote: null, dropped: 'shares no word with the rest of the story' }
+  // a third telling of the same fact: the headline and the delta already say it
+  const told = new Set([...contentWords(`${d.headline} ${deltaText(d.delta)}`)].map(stem))
+  if (qw.length && qw.filter((w) => told.has(stem(w))).length / qw.length >= 0.75) return { quote: null, dropped: 'repeats what the headline and the delta say' }
   return r
 }
 
@@ -424,6 +439,14 @@ const lastWord = (s: string) => (s.trim().match(/[\w'`-]+$/)?.[0] ?? '').toLower
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean)
 
+const AUX = new Set('is are was were be been has have had can could will would must may might should does do did now no not never lets gets'.split(' '))
+/** A crude test that words after a subject start a predicate: a verb form within the first few words. */
+export function looksLikeVerbPhrase(rest: string): boolean {
+  const ws = rest.toLowerCase().replace(/[^a-z0-9'.\s-]/g, ' ').split(/\s+/).filter(Boolean)
+  if (ws.length < 2 && !(ws.length === 1 && /[a-z]+(s|ed)\.?$/.test(ws[0]))) return false
+  return ws.slice(0, 4).some((w) => AUX.has(w.replace(/\.$/, '')) || /^[a-z]{3,}(s|ed)\.?$/.test(w))
+}
+
 export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   const segs = d.delta?.segments ?? []
   const at = { field: 'delta' as Field }
@@ -455,11 +478,16 @@ export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
     const k = segs.findIndex((g) => g.t === 'del')
     if (k < 0 || segs[k + 1]?.t !== 'ins') fail(r, 'marks-apart', 'a "changed" delta has its struck phrase directly before its inserted phrase', at)
   }
+  // the struck words are always gone: what is left is a whole sentence, the subject and then a verb
+  const opener = subjects.filter((x) => norm(line).startsWith(norm(x))).sort((a, b) => b.length - a.length)[0] ?? ''
+  const rest = line.slice(opener.length).trim().replace(/`[^`]*`/g, 'X')
+  if (!looksLikeVerbPhrase(rest)) fail(r, 'delta-no-verb', `read without its struck words, the delta has no verb after the subject: "${clip(line)}"`, at)
   // an insertion is a whole phrase that starts with its verb, at a phrase boundary (amendment 8)
   segs.forEach((g, k) => {
     if (g.t !== 'ins') return
     const fw = firstWord(g.s)
-    if (FUNCTION_WORDS.has(fw)) fail(r, 'ins-verb', `the inserted phrase must start with its verb ("now supports ..."), not "${fw}": "${clip(g.s.trim(), 50)}"`, at)
+    if (fw === 'now') fail(r, 'ins-now', `the inserted phrase starts with "now"; the mark already says it is new: "${clip(g.s.trim(), 50)}"`, at)
+    if (FUNCTION_WORDS.has(fw)) fail(r, 'ins-verb', `the inserted phrase must start with its verb ("supports ..."), not "${fw}": "${clip(g.s.trim(), 50)}"`, at)
     let p = k - 1
     while (p >= 0 && segs[p].t === 'del') p--
     const before = p >= 0 ? segs[p].s : ''
@@ -471,6 +499,14 @@ export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
 /** Readers see the struck words and the inserted words side by side: they never run together. */
 export function normaliseSegments(segs: DeltaSegment[]): DeltaSegment[] {
   const out = segs.filter((g) => g && typeof g.s === 'string' && g.s.length > 0).map((g) => ({ t: g.t, s: g.s.replace(/\s+/g, ' ') }))
+  // a text segment of only a space between two segments is that space, not a segment: it goes
+  // to the segment before it, so a struck phrase stays directly before its inserted phrase
+  for (let k = out.length - 2; k >= 1; k--) {
+    if (out[k].t === 'text' && !out[k].s.trim()) {
+      if (!/\s$/.test(out[k - 1].s)) out[k - 1].s += ' '
+      out.splice(k, 1)
+    }
+  }
   const wordEnd = /[\p{L}\p{N}`)'"’%]$/u
   const wordStart = /^[\p{L}\p{N}`('"‘$]/u
   for (let k = 1; k < out.length; k++) {
@@ -494,8 +530,14 @@ export function checkWriting(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   if (/^(this|these|that|those|it|its|they|their|them|such|both|here|the (change|update|release|move|fix|new))\b/i.test(why0) || /\b(these|those)\b/i.test(why0)) {
     fail(r, 'why-pronoun', `the first sentence of why must stand alone: name the thing, no "this", "these" or "it" without its noun: "${clip(why0)}"`, { field: 'why', n: 1 })
   }
+  // the first sentence of why adds to the headline (the verifier judges this too)
+  {
+    const a = contentWords(why0), b = new Set([...contentWords(d.headline)].map(stem))
+    const covered = [...a].filter((x) => b.has(stem(x))).length
+    if (a.size && covered / a.size >= 0.8) fail(r, 'why-restates-headline', `the first sentence of why repeats the headline: "${clip(why0)}"`, { field: 'why', n: 1 })
+  }
   const w0 = sentences(d.whatChanged)[0] ?? ''
-  const a = contentWords(w0), b = contentWords(deltaText(d.delta))
+  const a = contentWords(w0), b = contentWords(`${d.headline} ${deltaText(d.delta)}`)
   let inter = 0
   for (const x of a) if (b.has(x)) inter++
   const jac = inter / (a.size + b.size - inter || 1)

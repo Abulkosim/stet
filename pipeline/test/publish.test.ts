@@ -165,7 +165,7 @@ function story(id: string, headline = 'OpenAI ships story one') {
 }
 const cand = (storyId: string, primary: string, t: string, extra: string[] = []) => ({ storyId, primary, title: t, members: [primary, ...extra], attached: [], versions: [], keys: [], score: 1, signals: {}, key: primary, eligible: true, binding: { itemId: primary, url: `https://openai.com/a?id=${primary.slice(-1)}`, method: 'readability', digest: 'd'.repeat(64), file: 'x.txt', evidence: 'full', chars: 400 } })
 /** Every stage publish reads, saved in order with lineage, as the CLI would. */
-function stagesFor(ctx: any, o: { headline?: string; title?: string } = {}) {
+function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: boolean } = {}) {
   ctx.reads = {}
   saveStage(ctx, 'fetch', fetchOut())
   loadStage(ctx, 'fetch')
@@ -187,9 +187,14 @@ function stagesFor(ctx: any, o: { headline?: string; title?: string } = {}) {
   saveStage(ctx, 'judge', { stories: [judged('s-one')] })
   loadStage(ctx, 'fulltext')
   loadStage(ctx, 'judge')
-  saveStage(ctx, 'verify', { model: 'sonnet', calls: 1, stories: [
-    { storyId: 's-one', pass: true, reason: 'verified', rounds: [{ verdicts: [{ i: 0, field: 'headline', sentence: 'x', cites: 'T1', verdict: 'supported', reason: 'ok' }], quote: null, whyExplainsHeadline: { verdict: 'yes', reason: 'ok' }, pass: true, model: 'sonnet-x', cached: false, ms: 1 }], rewrite: null, draft: null, story: story('s-one', o.headline), result: null },
-  ] })
+  const round = { verdicts: [{ i: 0, field: 'headline', sentence: 'x', cites: 'T1', verdict: 'supported', reason: 'ok' }], quote: null, whyExplainsHeadline: { verdict: 'yes', reason: 'ok' }, pass: true, model: 'sonnet-x', cached: false, ms: 1 }
+  saveStage(ctx, 'verify', { model: 'sonnet', calls: 1, stories: o.refill
+    ? [
+        { storyId: 's-one', pass: false, reason: 'failed the writing check', cutCode: 'writing-check', rounds: [{ ...round, whyExplainsHeadline: { verdict: 'no', reason: 'restates' }, pass: false }], editorial: [], rewrite: null, draft: null, story: null, result: null },
+        { storyId: 's-two', pass: true, reason: 'verified', refill: { replaces: 's-one' }, written: { attempts: [], texts: [], subjects: ['OpenAI'] }, rounds: [round], rewrite: null, draft: null, story: story('s-two', 'OpenAI ships story two'), result: null },
+      ]
+    : [{ storyId: 's-one', pass: true, reason: 'verified', rounds: [round], rewrite: null, draft: null, story: story('s-one', o.headline), result: null }],
+    refills: o.refill ? [{ storyId: 's-two', replaces: 's-one', published: true }] : [] })
   ctx.reads = {}
 }
 
@@ -359,8 +364,33 @@ test('defect 2: publication refuses picks that are not the judged and verified s
   assert.throws(() => publishStage(c), /built from an earlier "edit" output|not the picks of this edit/)
 })
 
-test('trim titles are shortened at a word boundary, never rewritten', () => {
+test('refill: a cut pick keeps its own true reason; the refill takes its place and leaves the trims', () => {
+  const c = ctxAt('2027-01-20T08:00:00Z')
+  stagesFor(c, { refill: true })
+  publishStage(c)
+  const m = readManifest(ED)!
+  const e = JSON.parse(readFileSync(join(ED, m.edition.file), 'utf8'))
+  assert.deepEqual(e.stories.map((s: any) => s.id), ['s-two'])
+  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-one', "Stet's summary failed its own writing check"], ['trim-s-three', 'below the cut on substance']])
+  assert.equal(e.counts.itemsSeen, e.counts.kept + e.counts.cut + e.counts.merged)
+  const p = JSON.parse(readFileSync(join(ED, m.provenance.file), 'utf8'))
+  assert.deepEqual(p.refills.map((r: any) => [r.storyId, r.replaces, r.published]), [['s-two', 's-one', true]])
+  assert.equal(p.stories.find((s: any) => s.id === 's-one').verdict, 'failed the writing check')
+})
+
+test('trim titles: at most 60 characters, a clean shorter form when there is one, no tag, no site name, no ellipsis', () => {
   assert.equal(shortTitle('Short title'), 'Short title')
+  assert.equal(shortTitle('[AINews] Anthropic joins OpenAI and MAI to show its pretraining curve'), 'Anthropic joins OpenAI and MAI to show its pretraining curve')
+  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography: recent advances in quantum computing and what they mean'), 'Joint statement from Anthropic and OpenAI on cryptography')
+  assert.equal(shortTitle('Notes on prompt caching | Simon Willison’s Weblog'), 'Notes on prompt caching')
+  assert.equal(shortTitle('Claude Code 2.1 - faster hooks'), 'Claude Code 2.1 - faster hooks', 'a dash before real words is kept')
+  // titles from the 2026-12-06 run
+  assert.equal(shortTitle('Commitment tuning: Training reasoning models without annotated rationales'), 'Commitment tuning')
+  assert.equal(shortTitle('Anthropic joins OpenAI and MAI to shows its Pretraining Curve.'), 'Anthropic joins OpenAI and MAI')
+  assert.equal(shortTitle('File checks for Inference hooks are in beta for Claude Enterprise organizations.'), 'File checks for Inference hooks are in beta')
+  assert.equal(shortTitle('Datasette in WebAssembly using Datasette Lite (Datasette Advent Day 4)'), 'Datasette in WebAssembly using Datasette Lite')
+  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography and recent advances in quantum computing'), 'Joint statement from Anthropic and OpenAI on cryptography')
   const t = shortTitle('Story two, with a title that goes on for a long while about many things that do not fit')
-  assert.ok(t.length <= 80 && t.endsWith('…') && 'Story two, with a title that goes on for a long while about many things that do not fit'.startsWith(t.slice(0, -1)))
+  assert.ok(t.length <= 60 && !t.endsWith('…') && !/\s(a|of|for|about|the)$/.test(t), t)
+  assert.ok('Story two, with a title that goes on for a long while about many things that do not fit'.startsWith(t))
 })

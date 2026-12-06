@@ -263,11 +263,35 @@ export function recoverPublication(dir = paths.editions): string[] {
 // ---------- the stage ----------
 
 /** A long source title shortened at a word boundary, never rewritten. */
-export function shortTitle(t: string, max = 80): string {
-  const s = t.replace(/\s+/g, ' ').trim()
+const TAIL_WORDS = /\s+(?:the|a|an|of|to|for|with|in|on|at|by|from|and|or|but|as|via|its|their|our|your|into|about|than|vs\.?)$/i
+/**
+ * A trim title in at most 60 characters, by code, never rewritten: a leading tag ("[AINews]") and
+ * a trailing site name (" | Site", " - Site") go; then the part before a colon or dash when it is
+ * whole and long enough to name the item; else a cut at the last word boundary that does not end
+ * on a small word. No ellipsis: the data holds words only.
+ */
+export function shortTitle(t: string, max = 60): string {
+  let s = t.replace(/\s+/g, ' ').trim()
+  s = s.replace(/^(?:\[[^\]]{1,30}\]\s*)+/, '')
+  s = s.replace(/\s+[|·]\s+[^|·]{2,40}$/, '')
+  s = s.replace(/\s+[-–—]\s+[^\-–—]{2,40}$/, (m) => (/\b(blog|news|newsletter|weblog|substack|medium|changelog)\b|\.(com|ai|dev|io|org)\b/i.test(m) ? '' : m))
+  s = s.trim()
+  s = s.replace(/\.$/, '')
   if (s.length <= max) return s
-  const cut = s.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[\s,;:.\-–]+$/, '')
-  return `${cut || s.slice(0, max - 1)}…`
+  // a trailing parenthetical is an aside
+  const bare = s.replace(/\s*\([^)]*\)?$/, '')
+  if (bare.length <= max && bare.length >= 24) return bare
+  // a clean shorter form: the words before ": ", " - ", " — " or " | ", when they name something
+  const head = s.split(/:\s|\s[-–—|]\s/)[0].trim()
+  if (head.length <= max && head.length >= 12 && head.includes(' ')) return head.replace(/[\s,;:.]+$/, '')
+  // or the sentence before its last phrase that fits: "X are in beta for Claude Enterprise" -> "X are in beta"
+  const phrase = /\s(?:for|in|on|with|at|by|from|to|using|via|without|across|into|and|after|before)\s/gi
+  let best = ''
+  for (const m of s.matchAll(phrase)) if (m.index! <= max && m.index! >= 24) best = s.slice(0, m.index)
+  if (best && !TAIL_WORDS.test(best)) return best.replace(/[\s,;:.]+$/, '')
+  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/[\s,;:.\-–—(]+$/, '')
+  while (TAIL_WORDS.test(cut)) cut = cut.replace(TAIL_WORDS, '').replace(/[\s,;:.\-–—(]+$/, '')
+  return cut || s.slice(0, max)
 }
 
 /** An edition with what only the run changes (its time and window) left out, to compare content. */
@@ -307,24 +331,26 @@ function publish(ctx: RunCtx) {
   // the picks, the judged stories and the verified stories are the same set
   const pickIds = edit.picks.map((p) => p.id)
   const ids = (xs: { storyId: string }[]) => xs.map((x) => x.storyId).sort().join(',')
-  if (ids(judged.stories) !== [...pickIds].sort().join(',') || ids(verified.stories) !== [...pickIds].sort().join(',')) {
+  if (ids(judged.stories) !== [...pickIds].sort().join(',') || ids(verified.stories.filter((v) => !v.refill)) !== [...pickIds].sort().join(',')) {
     throw new Error('the judged and verified stories are not the picks of this edit; rerun from "write"')
   }
 
   // a story is published only when it passed the code judge and the verifier
   const passed = new Map(verified.stories.filter((s) => s.pass && s.story).map((s) => [s.storyId, s.story!]))
-  const stories = pickIds.map((id) => passed.get(id)).filter((s): s is NonNullable<typeof s> => !!s)
+  // a cut pick's place goes to the refill that passed for it
+  const refillFor = new Map(verified.stories.filter((v) => v.refill && v.pass).map((v) => [v.refill!.replaces, v.storyId]))
+  const stories = pickIds.map((id) => passed.get(id) ?? passed.get(refillFor.get(id) ?? '')).filter((s): s is NonNullable<typeof s> => !!s)
   const storyNo = new Map(stories.map((s, i) => [s.id, i + 1]))
 
   // every candidate that is not a story is a trim, in rank order: the editor's, then the rest
   const all: Candidate[] = [...ft.candidates, ...(rank.rest ?? [])]
   const inFulltext = new Map(ft.candidates.map((c) => [c.storyId, c]))
-  const written = new Set(judged.stories.map((s) => s.storyId))
+  const written = new Map(verified.stories.map((v) => [v.storyId, v]))
   const trims: Trim[] = []
   const trimReason: Record<string, { code: CutReason; duplicateOf?: string }> = {}
   for (const c of all) {
     if (storyNo.has(c.storyId)) continue
-    let code: CutReason = written.has(c.storyId) ? 'unverified' : !inFulltext.has(c.storyId) ? NEUTRAL_CUT : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
+    let code: CutReason = written.has(c.storyId) ? (written.get(c.storyId)!.cutCode ?? 'unverified') : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
     let why: string = CUT_REASONS[code]
     // a duplicate names the story it duplicates; one whose story was not published is neutral
     const dup = code === 'duplicate' ? edit.duplicateOf?.[c.storyId] : undefined
@@ -412,12 +438,14 @@ function publish(ctx: RunCtx) {
     editor: { model: edit.model, cached: edit.cached, fallback: edit.fallback ?? null, picks: edit.picks, filledFromRank: edit.filled, evidence: edit.evidence ?? null, closestCut: edit.closestCut ?? null, codesMadeNeutral: edit.unchecked ?? {} },
     counts: { ...edition.counts, distinctUrls: noise.distinctUrls, sourcesRead: 'sources fetched ok in this run (its fetch stage)', itemsSeen: 'items in the window, noise included, from the run\'s snapshot', routine: 'release noise in the window (noise rule)', merged: 'items folded into a story or cut as another report of it (cluster size minus one)' },
     stories: verified.stories.map((v) => {
-      const j = judged.stories.find((s) => s.storyId === v.storyId)!
+      const j = judged.stories.find((s) => s.storyId === v.storyId) ?? { ...v.written!, result: null as any, error: undefined }
       const c = ft.candidates.find((x) => x.storyId === v.storyId)
       return {
         id: v.storyId,
         published: v.pass,
-        verdict: v.pass ? 'pass' : 'could not verify',
+        verdict: v.pass ? 'pass' : v.reason,
+        cutFailures: v.pass ? null : (v.failures ?? null),
+        refill: v.refill ?? null,
         binding: c?.binding ?? null,
         attempts: j.attempts,
         error: j.error ?? null,
@@ -427,11 +455,13 @@ function publish(ctx: RunCtx) {
         quote: v.result?.quote ?? null,
         quoteDropped: v.quoteDropped ?? v.result?.quoteDropped ?? null,
         codeFailures: v.result?.failures ?? j.result?.failures ?? ['no draft'],
-        verifier: v.rounds.map((r) => ({ model: r.model, cached: r.cached, error: r.error ?? null, pass: r.pass, evidence: r.evidence ?? null, whyExplainsHeadline: r.whyExplainsHeadline, quote: r.quote, verdicts: r.verdicts })),
+        verifier: v.rounds.map((r) => ({ model: r.model, cached: r.cached, error: r.error ?? null, pass: r.pass, evidence: r.evidence ?? null, whyExplainsHeadline: r.whyExplainsHeadline, whyAddsToHeadline: r.whyAddsToHeadline ?? null, quote: r.quote, verdicts: r.verdicts })),
         rewriteAfterVerifier: v.rewrite,
+        headlineAndWhyRewrites: v.editorial ?? [],
         delta: v.story ? deltaText(v.story.delta) : null,
       }
     }),
+    refills: (verified.refills ?? []).map((r) => ({ ...r, why: 'a pick was cut; the next-ranked eligible candidate the editor did not pick was written in its place' })),
     trims: trims.map((t) => ({ id: t.id, reason: trimReason[t.id.replace(/^trim-/, '')].code, duplicateOf: trimReason[t.id.replace(/^trim-/, '')].duplicateOf ?? null, why: t.why })),
   }
   const edBody = JSON.stringify(edition, null, 2) + '\n'

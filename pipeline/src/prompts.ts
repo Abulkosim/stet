@@ -9,7 +9,7 @@
 // A retry gets typed failure codes with a fixed rule each and the sentence's number; the draft
 // and anything the verifier wrote come back only in fields named untrusted_*.
 // Bump PROMPT_VERSION when a prompt changes, so cached answers are not reused.
-export const PROMPT_VERSION = 'p6'
+export const PROMPT_VERSION = 'p8'
 
 import { isReleaseId } from './util.ts'
 import { FAILURE_RULES, type TypedFailure } from './stages/judge.ts'
@@ -28,7 +28,7 @@ GROUND RULES
 - Every sentence needs a snippet, an instruction to the reader included: "Check X before Y" asserts that Y happens, and its snippet must say so. If no text supports a sentence, leave the sentence out.
 - Keep the sentence's polarity: if the text says something does not happen, do not write that it does, and the reverse.
 - Never send the reader to the docs, the changelog or the release notes for something the texts answer: state the answer.
-- quote: copy one or two whole sentences from the body of a text (not its Title/Source/Published lines), at most 200 characters, about the story's main change and worth reading on their own, and give the label of the text. A program finds the passage and publishes the source's own sentence, so copy it exactly; if there is none, set text and label to empty strings.
+- quote: copy one or two whole sentences from the body of a text (not its Title/Source/Published lines), at most 200 characters, about the story's main change and worth reading on their own, and give the label of the text. It must add something: never a sentence that says again what the headline and the delta say. A program finds the passage and publishes the source's own sentence, so copy it exactly; if there is none, set text and label to empty strings.
 
 PICKING THE LEAD
 - Rank the changes the texts describe and lead with the one most likely to change a builder's decision or workflow: what they can now type or call, what they must now do, and by when. A rename or an internal API change leads only if it is that change.
@@ -47,8 +47,8 @@ FIELDS
 - topic: one of the topics you are given.
 - headline: a plain title of at most 70 characters that names the product and the change.
 - delta: the one sentence that says what changed, marked up like an editor's proof (rules below).
-- whatChanged: 2 to 4 sentences. Do not repeat the delta sentence: start with the first fact the reader has not been told yet (who shipped it and when, the specifics, the limits).
-- why: 2 or 3 sentences. The first says what the headline's change lets the reader do or forces them to do: what they can now type, what they must now do, or by when. It names the thing it is about, with no "this", "these", "it" or "they" pointing back, and it is about the headline's change, never another item of the same release.
+- whatChanged: 2 to 4 sentences. Do not repeat the headline or the delta: start with the first fact the reader has not been told yet (who shipped it and when, the specifics, the limits). No fact is told three times across the headline, delta, whatChanged, why and quote.
+- why: 2 or 3 sentences. The first says what the headline's change means for the reader and adds something the headline does not say: a consequence, a scope, a deadline, or the next command. It never restates the headline. Bad, after the headline "Codex CLI starts a Cloud chat with \`codex --cloud\`": "Codex CLI users can type \`codex --cloud\` to start a Cloud chat." Good: "Reopen that chat later with \`codex resume --cloud\`." It names the thing it is about, with no "this", "these", "it" or "they" pointing back, and it is about the headline's change, never another item of the same release.
 - details: 2 to 6 items, each one sentence of at most 200 characters: the facts a practitioner wants next (limits, flags, prices, versions, what is not affected). Cut a detail that repeats a fact already given or starts a second story.
 
 THE DELTA SENTENCE
@@ -56,19 +56,20 @@ It is one sentence split into segments: "text" for unchanged words, "del" for th
 - Open with the subject, exactly as one of the subject names you are given: the organisation or product a reader recognises ("Gemini API", not "Interactions API").
 - Short: the whole sentence, struck and inserted words included, at most 110 characters. The struck phrase at most 5 words, the inserted phrase at most 9.
 - Mark only the change. Words that are the same before and after stay outside both marks, in the text before or after them.
-- An inserted phrase is a whole phrase that starts with its verb ("now supports ...", "requires ...", "adds ..."). The words before it end at a natural boundary, never after "to", "the", "of", "a", "for" or "with".
-- Read the sentence twice, once with each side of the edit. Without the struck words it states what is true now; with the struck words and without the inserted ones it states what was true before. Both readings must be true and natural sentences.
+- An inserted phrase is a whole phrase that starts with its verb ("supports ...", "requires ...", "adds ..."). Do not start it with "now": the mark already says it is new. The words before it end at a natural boundary, never after "to", "the", "of", "a", "for" or "with".
+- Read the sentence twice, once with each side of the edit. Without the struck words it states what is true now; with the struck words and without the inserted ones it states what was true before. Both readings must be true, whole and natural sentences. A struck phrase is always gone from the published reading, so the sentence must stand without it.
 - kind "changed": exactly one del directly followed by one ins. Look in the texts for the old state before settling for "added", and strike the shortest old state the texts support. Never invent an old state: use "changed" only when a text states what was true before, and the deltaOld claim's snippet must say so:
-  [text "Acme API tokens "] [del "lasted 30 days "] [ins "now expire after eight hours"] [text "."]
-  (now: "Acme API tokens now expire after eight hours." before: "Acme API tokens lasted 30 days.")
+  [text "Acme API tokens "] [del "lasted 30 days "] [ins "expire after eight hours"] [text "."]
+  (now: "Acme API tokens expire after eight hours." before: "Acme API tokens lasted 30 days.")
 - kind "added": exactly one ins and no del, whenever no text states the old state:
-  [text "Codex CLI "] [ins "now starts a Cloud chat with \`codex --cloud\`"] [text "."]
-- kind "removed": exactly one del and no ins; the struck phrase is the thing that is gone and the sentence is read with it:
-  [text "Gemini API retired "] [del "\`gemini-4-argon\`"] [text "."]
+  [text "Codex CLI "] [ins "starts a Cloud chat with \`codex --cloud\`"] [text "."]
+  A removal is written the same way, as an insertion that says it: [text "Codex CLI 0.174.0 "] [ins "drops the old cloud prompt"] [text "."]
+- kind "removed": exactly one del and no ins, only when the sentence still reads as a whole sentence without the struck words; otherwise write the removal as kind "added", as above:
+  [text "Gemini API serves \`gemini-4\`"] [del " and \`gemini-4-argon\`"] [text "."]
 - kind "stands": one keep, no del or ins, for something confirmed unchanged:
   [text "NIST's post-quantum standards "] [keep "are not affected"] [text "."]
 - End with a full stop.
-- Claims for the delta: one claim (field "delta") whose sentence is the delta read without its del words (for "removed", with them); and for "changed" one claim (field "deltaOld") whose sentence is the old reading (the sentence with the struck words and without the inserted words), with a snippet that states the old state.`
+- Claims for the delta: one claim (field "delta") whose sentence is the delta read without its del words; and for "changed" one claim (field "deltaOld") whose sentence is the old reading (the sentence with the struck words and without the inserted words), with a snippet that states the old state.`
 
 export interface PromptText {
   label: string
@@ -152,6 +153,47 @@ export function writerSchema(topics: string[]) {
   }
 }
 
+/**
+ * The editorial loop's rewrite: only the headline and why, around a story whose other sentences
+ * are verified and stay as they are. Failures go as codes with fixed rules; the checking model's
+ * reason only as untrusted detail.
+ */
+export function headlineWhyPrompt(base: string, story: { headline: string; delta: string; whatChanged: string; why: string; details: string[] }, failures: TypedFailure[], withDelta = false): string {
+  const msg = JSON.parse(base)
+  delete msg.release_train
+  const fields = withDelta ? 'the headline, the delta and why' : 'the headline and why'
+  msg.task =
+    `Rewrite only ${fields} of the story in untrusted_story; every other part of it is checked and stays exactly as it is. Fix every failure in previous_failures. The headline names the product and the thing that changed (not "system" or "update"). The first sentence of why says what the headline's change lets the reader do, forces them to do, or by when; when the news is about someone else's plan, say what the reader can do about it, as the texts state it. Do not restate the headline: add a consequence, a scope, a deadline or the next command.${withDelta ? ' The delta follows the delta rules of the system prompt (subject first, at most 110 characters, a struck phrase of at most 5 words directly before an inserted phrase of at most 9, shared words outside the marks, never an invented old state).' : ''} Return ${fields} and one claim per sentence of them${withDelta ? ' (for a "changed" delta, also the deltaOld claim)' : ''}, each with a snippet copied from the text it cites.`
+  msg.previous_failures = failures.map((f) => ({
+    code: f.code,
+    rule: FAILURE_RULES[f.code] ?? 'Fix this.',
+    ...(f.field ? { field: f.field } : {}),
+    ...(f.n ? { sentence_number: f.n } : {}),
+    ...(f.untrusted ? { untrusted_detail: f.untrusted } : {}),
+  }))
+  msg.untrusted_story = story
+  return JSON.stringify(msg, null, 1)
+}
+
+export function headlineWhySchema(withDelta = false) {
+  const str = { type: 'string' }
+  const w = writerSchema([]).properties as any
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: withDelta ? ['headline', 'delta', 'why', 'claims'] : ['headline', 'why', 'claims'],
+    properties: {
+      headline: str,
+      ...(withDelta ? { delta: w.delta } : {}),
+      why: str,
+      claims: {
+        type: 'array',
+        items: { type: 'object', additionalProperties: false, required: ['field', 'sentence', 'snippet', 'text'], properties: { field: { type: 'string', enum: withDelta ? ['headline', 'delta', 'deltaOld', 'why'] : ['headline', 'why'] }, sentence: str, snippet: str, text: str } },
+      },
+    },
+  }
+}
+
 // ---------- the editor ----------
 
 /**
@@ -162,6 +204,7 @@ export function writerSchema(topics: string[]) {
 export const CUT_REASONS = {
   'patch-release': 'patch release, no behaviour change',
   'fixes-only': 'bug fixes only',
+  'minor-release': 'small release, nothing new to build with',
   preview: 'preview or beta, not generally available',
   'research-paper': 'research paper, nothing to run yet',
   'pricing-only': 'pricing or plan change only',
@@ -174,10 +217,11 @@ export const CUT_REASONS = {
   duplicate: 'covered by a story above',
   'below-cut': 'below the cut on substance',
   unfetched: 'could not fetch the source',
-  unverified: 'could not verify',
+  unverified: 'Stet could not check its summary against the source',
+  'writing-check': "Stet's summary failed its own writing check",
 } as const
 export type CutReason = keyof typeof CUT_REASONS
-export const EDITOR_REASONS: CutReason[] = ['patch-release', 'fixes-only', 'preview', 'research-paper', 'pricing-only', 'enterprise-admin', 'opinion', 'business-news', 'announcement-no-release', 'roundup', 'off-topic', 'duplicate', 'below-cut']
+export const EDITOR_REASONS: CutReason[] = ['patch-release', 'fixes-only', 'minor-release', 'preview', 'research-paper', 'pricing-only', 'enterprise-admin', 'opinion', 'business-news', 'announcement-no-release', 'roundup', 'off-topic', 'duplicate', 'below-cut']
 /** The neutral reason: the last resort, and what an unchecked factual reason becomes. */
 export const NEUTRAL_CUT: CutReason = 'below-cut'
 
@@ -195,6 +239,7 @@ ${UNTRUSTED}
 - For every candidate you do not pick, give the most specific reason code that is true of it. below-cut is the last resort, for a real change that simply matters less than the picks; use it only when no other code is true:
   patch-release: a patch release with no behaviour change
   fixes-only: a release of bug fixes only
+  minor-release: a release of small improvements or options, with no new capability that changes how someone builds
   preview: a preview, beta or experiment, not generally available
   research-paper: a research paper or result with nothing to run yet
   pricing-only: only a pricing or plan change
@@ -205,8 +250,9 @@ ${UNTRUSTED}
   roundup: a roundup or digest of other items
   off-topic: outside the reader's topics
   duplicate: the same news as a story you picked; give that story's id in duplicate_of and the fact they share in overlap
-  below-cut: a real change that matters less than the stories you picked
-- duplicate_of and overlap are empty strings for every other code.`
+  below-cut: a real new capability that lost only to the stories you picked
+- duplicate_of and overlap are empty strings for every other code.
+- The ranked_out items scored lower and are not story candidates: never pick one, but give each a reason code too, from its title, source and opening. below-cut should be rare: most items have a more specific true code.`
 
 export interface EditorCandidate {
   id: string
@@ -217,19 +263,29 @@ export interface EditorCandidate {
   opening: string
 }
 
-export function editorPrompt(depth: number, cands: EditorCandidate[]): string {
+export interface RankedOut {
+  id: string
+  title: string
+  source: string
+  kind: string
+  opening: string // first 200 characters of what the feed carried
+}
+
+export function editorPrompt(depth: number, cands: EditorCandidate[], others: RankedOut[] = []): string {
   return JSON.stringify(
     {
-      task: `Choose exactly ${depth} stories from these ${cands.length} candidates, in reading order. Give every other candidate one reason code, and name the closest cut.`,
+      task: `Choose exactly ${depth} stories from these ${cands.length} candidates, in reading order. Give every other candidate${others.length ? `, and every one of the ${others.length} ranked-out items,` : ''} one reason code, and name the closest cut.`,
       candidates: cands.map((c) => ({ id: c.id, untrusted_title: c.title, sources: c.sources, date: c.published, signals: c.signals, untrusted_opening: c.opening })),
+      ...(others.length ? { ranked_out: others.map((o) => ({ id: o.id, untrusted_title: o.title, source: o.source, kind: o.kind, untrusted_opening: o.opening })) } : {}),
     },
     null,
     1,
   )
 }
 
-export function editorSchema(ids: string[]) {
+export function editorSchema(ids: string[], otherIds: string[] = []) {
   const id = { type: 'string', enum: ids }
+  const any = { type: 'string', enum: [...ids, ...otherIds] }
   return {
     type: 'object',
     additionalProperties: false,
@@ -242,15 +298,13 @@ export function editorSchema(ids: string[]) {
           type: 'object',
           additionalProperties: false,
           required: ['id', 'reason', 'duplicate_of', 'overlap'],
-          properties: { id, reason: { type: 'string', enum: EDITOR_REASONS }, duplicate_of: { type: 'string', enum: ['', ...ids] }, overlap: { type: 'string' } },
+          properties: { id: any, reason: { type: 'string', enum: EDITOR_REASONS }, duplicate_of: { type: 'string', enum: ['', ...ids] }, overlap: { type: 'string' } },
         },
       },
       closest_cut: { type: 'object', additionalProperties: false, required: ['id', 'why_it_lost'], properties: { id, why_it_lost: { type: 'string' } } },
     },
   }
 }
-
-// ---------- the verifier ----------
 
 export const VERIFIER_SYSTEM = `You check one story for Stet before it is published. Your only job is to break it: find every sentence its sources do not support. You did not write it, you do not improve it, and you do not know why the writer wrote what they wrote.
 
@@ -261,12 +315,22 @@ For each numbered sentence, read its snippet inside the text it cites (the whole
 - contradicted: the cited text says otherwise: a negation reversed, a different number or version (6.0.0 is not 16.0.0), a different subject, old and new swapped.
 - not_stated: the sentence asserts anything the cited text does not state, including an added benefit or guarantee, a consequence, a comparison, a recommendation phrased as fact, or a date or number that is not there.
 An instruction to the reader ("Check ...", "Plan ...") is a sentence like the others: supported only if every fact it states or implies is in the cited text.
+Field "delta" is the sentence as it reads now, without the struck words: also answer not_stated if it is not a whole sentence (a subject and a verb) as written.
 Field "deltaOld" is the complete old reading of the story's edit: the sentence as it was before the change, with the struck words in and the inserted words out. Supported only if the cited text says that this whole sentence was true before the change.
 Kind "quote" is a passage quoted from a source, shown with the passage around it (context). Supported only if the quote, read on its own, says what the source says in that context: no qualifier, condition, time ("previously") or scope lost. If it would mislead a reader without its context, answer not_stated.
 A note on a sentence says what a program could not settle (for example "negation differs"): look at that point with extra care.
 When unsure, answer not_stated. Give every numbered entry exactly one verdict, by its number, and nothing else: first the reason (at most 25 words: what the cited text says on this point), then the verdict that reason supports.
 
-Then answer one question about the whole story, why_explains_headline: does the first sentence of why say what the change in the headline and the delta lets the reader do or forces them to do? Answer "no" if it is about a different change (another item of the same release, a rename, a fix) or does not say what the change means for the reader. First the reason, then yes or no.`
+Then answer two questions about the whole story. First, why_explains_headline: does the first sentence of why tell the reader what the headline's news means for them: what they can now do, must now do, or by when? It may be an action the news prompts (the news is about someone else's plan, the sentence says what the reader can do about it). Answer "no" only if it is about a different change (another item of the same release, a rename, a fix), or if it only restates the headline with nothing for the reader. Whether the sentence is supported is judged separately, not here. First the reason, then yes or no.
+Examples (headline, then the first sentence of why):
+- "Acme API tokens now expire after eight hours" / "Scripts that hold an Acme token longer than eight hours must now refresh it." yes: what the reader must now do.
+- "Two cloud providers move their TLS migration to 2027" / "Teams on the same libraries can start their own move now with the steps the standards body published." yes: what the news lets the reader do.
+- "Two cloud providers move their TLS migration to 2027" / "Both providers now plan to finish in 2027." no: it restates the headline.
+- "Widget CLI adds offline mode" / "Widget CLI installs now verify signatures." no: a different change.
+Second, why_adds_to_headline: does that first sentence of why add something the headline does not already say (a consequence, a scope, a deadline, the next command)? "no" if a reader who read the headline learns nothing new from it.
+- "Codex CLI starts a Cloud chat with \`codex --cloud\`" / "Codex CLI users can type \`codex --cloud\` to start a Cloud chat." no: the headline again.
+- "Codex CLI starts a Cloud chat with \`codex --cloud\`" / "Reopen that chat later with \`codex resume --cloud\`." yes: the next command.
+For each question, first the reason, then yes or no.`
 
 export interface VerifierSentence {
   i: number
@@ -281,7 +345,7 @@ export interface VerifierSentence {
 export function verifierPrompt(sentences: VerifierSentence[], texts: PromptText[]): string {
   return JSON.stringify(
     {
-      task: `Give a verdict for each of the ${sentences.length} numbered entries (numbers ${sentences.map((s) => s.i).join(', ')}), and answer why_explains_headline.`,
+      task: `Give a verdict for each of the ${sentences.length} numbered entries (numbers ${sentences.map((s) => s.i).join(', ')}), and answer why_explains_headline and why_adds_to_headline.`,
       sentences: sentences.map((s) =>
         s.field === 'quote'
           ? { i: s.i, field: 'quote', kind: 'quote', untrusted_quote: s.sentence, cites: s.cites, untrusted_context: s.context ?? '' }
@@ -309,7 +373,7 @@ export function verifierSchema() {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['verdicts', 'why_explains_headline'],
+    required: ['verdicts', 'why_explains_headline', 'why_adds_to_headline'],
     properties: {
       verdicts: {
         type: 'array',
@@ -321,6 +385,12 @@ export function verifierSchema() {
         },
       },
       why_explains_headline: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['reason', 'verdict'],
+        properties: { reason: { type: 'string' }, verdict: { type: 'string', enum: ['yes', 'no'] } },
+      },
+      why_adds_to_headline: {
         type: 'object',
         additionalProperties: false,
         required: ['reason', 'verdict'],
@@ -347,7 +417,9 @@ export function verifierAnswerProblems(out: any, expected: number[]): string[] {
     if (!(VERDICTS as readonly string[]).includes(v?.verdict)) p.push(`number ${v?.i} has no valid verdict`)
   }
   for (const i of want) if (!seen.has(i)) p.push(`number ${i} not answered`)
-  const w = out?.why_explains_headline
-  if (!w || typeof w.reason !== 'string' || !w.reason.trim() || !['yes', 'no'].includes(w.verdict)) p.push('why_explains_headline needs a reason and yes or no')
+  for (const k of ['why_explains_headline', 'why_adds_to_headline']) {
+    const w = out?.[k]
+    if (!w || typeof w.reason !== 'string' || !w.reason.trim() || !['yes', 'no'].includes(w.verdict)) p.push(`${k} needs a reason and yes or no`)
+  }
   return p
 }

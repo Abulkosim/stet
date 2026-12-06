@@ -252,7 +252,7 @@ test('defect 7: a factual cut reason is kept only when code can check it; otherw
   assert.equal(checkCut('roundup', C, '', sources, undefined), 'below-cut')
   assert.equal(checkCut('patch-release', C, '', sources, undefined), 'below-cut', 'no version, no patch release')
   assert.equal(checkCut('research-paper', C, 'We propose a new index structure.', sources, undefined), 'research-paper')
-  assert.equal(checkCut('research-paper', C, '', new Map([['blog-c', { id: 'google-research', name: 'Google Research', role: 'primary', kind: 'blog' }]]), undefined), 'research-paper', 'a research lab\'s blog')
+  assert.equal(checkCut('research-paper', C, '', new Map<string, any>([['blog-c', { id: 'google-research', name: 'Google Research', role: 'primary', kind: 'blog' }]]), undefined), 'research-paper', 'a research lab\'s blog')
   assert.equal(checkCut('research-paper', C, '', sources, undefined), 'below-cut')
   assert.equal(checkCut('off-topic', C, '', sources, undefined), 'off-topic', 'a judgement, not a fact about other items')
 })
@@ -291,3 +291,13 @@ test('row 19: a markdown entry with an explicit anchor takes its id from the anc
   assert.equal(a[0].id, b[0].id, 'the anchor, not the heading, names the entry')
 })
 
+
+test('ranked-out items get the editor\'s reason code, are never picks, and fall back to the neutral code', () => {
+  const r = applyEditorAnswer(['a', 'b'], 1, { picks: [{ id: 'a' }, { id: 'x' }], cuts: [{ id: 'b', reason: 'opinion' }, { id: 'x', reason: 'minor-release' }] } as any, ['x', 'y'])
+  assert.deepEqual(r.picks.map((p) => p.id), ['a'])
+  assert.equal(r.cuts.x, 'minor-release')
+  assert.equal(r.cuts.y, 'below-cut')
+  assert.equal(r.cuts.b, 'opinion')
+  const f = applyEditorAnswer(['a', 'b'], 1, null, ['x'])
+  assert.equal(f.cuts.x, 'below-cut')
+})
