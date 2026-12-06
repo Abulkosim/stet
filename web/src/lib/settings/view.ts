@@ -46,6 +46,8 @@ export interface SettingsView {
 	keyTooShort?: boolean;
 	/** another live Stet process writes to this data folder: this one only reads */
 	readOnlyLock?: boolean;
+	/** which Stet this is (not a secret); links kept on a device are bound to it */
+	installation?: string | null;
 }
 
 const GROUPS: [string, string, string[]][] = [
@@ -88,3 +90,28 @@ export function zoneList(current: string, now = new Date(), label: (z: string, n
 }
 
 export type { Catalog };
+
+/** Zones most readers look for, shown with the current one before anything is typed (N2). */
+export const COMMON_ZONES = ['UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'];
+
+/**
+ * What the zone picker shows (N2): before anything is typed, the current zone and the common
+ * ones; then the zones whose name holds what was typed ("york" finds New York; an underscore
+ * and a space are the same), at most `limit` of them, the current one first when it matches.
+ */
+export function zoneMatches<Z extends { id: string; label: string }>(zones: Z[], current: string, query: string, limit = 50): Z[] {
+	const q = query.trim().toLowerCase().replace(/_/g, ' ');
+	if (!q) {
+		const want = [current, ...COMMON_ZONES.filter((z) => z !== current)];
+		return want.map((id) => zones.find((z) => z.id === id)).filter((z): z is Z => !!z);
+	}
+	const out: Z[] = [];
+	const cur = zones.find((z) => z.id === current);
+	const hit = (z: Z) => `${z.label} ${z.id}`.toLowerCase().replace(/_/g, ' ').includes(q);
+	if (cur && hit(cur)) out.push(cur);
+	for (const z of zones) {
+		if (out.length >= limit) break;
+		if (z !== cur && hit(z)) out.push(z);
+	}
+	return out;
+}

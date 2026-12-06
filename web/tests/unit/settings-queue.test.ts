@@ -63,7 +63,7 @@ test('two waiting edits across a conflict: nothing the other device changed is u
   assert.equal(q.view.depth, 8);
   assert.equal(q.view.time, base.time);
   // made again, they go on top of the phone's change
-  q.reapply(dropped as never);
+  q.reapply();
   await q.idle();
   assert.equal(srv.file.depth, 8);
   assert.equal(srv.file.time, '06:30');
@@ -105,4 +105,51 @@ test('review 4, F7: an error is said at the field that was changed, whatever key
   q.push({ field: 'on-1', apply: (s) => setTopicOn(s, 1, !s.topics[1].on), said: () => '' });
   await q.idle();
   assert.deepEqual(fields, ['on-1']);
+});
+
+test('C: a reset has a generation: an old completion never removes a newer edit', async () => {
+  let release!: () => void;
+  const puts: Settings[] = [];
+  let rev = 1;
+  const q = new SettingsQueue({ settings: structuredClone(base), revision: '1' }, async (n, r) => {
+    puts.push(structuredClone(n));
+    if (puts.length === 1) await new Promise<void>((res) => (release = res));
+    rev++;
+    return { ok: true, settings: structuredClone(n), revision: String(rev) };
+  }, { ack() {}, error() {}, conflict() {} });
+  q.push({ field: 'depth', apply: (s) => setDepth(s, 4), said: () => '' });
+  await new Promise((r) => setTimeout(r, 5));
+  // new page data arrives while the first is on its way, then the reader changes the time
+  q.reset({ settings: { ...structuredClone(base), depth: 4 }, revision: '2' });
+  q.push({ field: 'time', apply: (s) => setTime(s, '05:15'), said: () => '' });
+  assert.equal(q.view.time, '05:15');
+  release();
+  await q.idle();
+  assert.equal(q.view.time, '05:15', 'the newer edit is still there');
+  assert.ok(puts.some((p) => p.time === '05:15'), 'and it was sent');
+  assert.equal(q.acked.settings.time, '05:15');
+});
+
+test('C: edits a conflict set aside stay until made again or dismissed, through a reset and a new edit', async () => {
+  const srv = server(base);
+  const q = new SettingsQueue({ settings: structuredClone(base), revision: '1' }, (n, r) => srv.put(n, r), { ack() {}, error() {}, conflict() {} });
+  srv.phone((s) => ({ ...s, depth: 8 }));
+  q.push({ field: 'time', apply: (s) => setTime(s, '06:30'), said: () => '' });
+  await q.idle();
+  assert.equal(q.setAside.length, 1);
+  q.reset({ settings: srv.file, revision: '2' });
+  q.push({ field: 'depth', apply: (s) => setDepth(s, 5), said: () => '' });
+  await q.idle();
+  assert.equal(q.setAside.length, 1, 'still there');
+  q.reapply();
+  await q.idle();
+  assert.equal(q.setAside.length, 0);
+  assert.equal(srv.file.time, '06:30');
+  srv.phone((s) => ({ ...s, depth: 3 }));
+  q.push({ field: 'time', apply: (s) => setTime(s, '07:45'), said: () => '' });
+  await q.idle();
+  assert.equal(q.setAside.length, 1);
+  q.dismiss();
+  assert.equal(q.setAside.length, 0);
+  assert.equal(srv.file.time, '06:30', 'dismissed: not made');
 });

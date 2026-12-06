@@ -1,62 +1,36 @@
 // Checks every write makes before anything else: it comes from Stet's own pages, it is
-// JSON, and it is small.
+// JSON, and it is small. Which origins are Stet's own is origins.ts.
+
+import { hostOf, matchOrigin } from './origins.ts';
 
 type Env = Record<string, string | undefined>;
 
-/** The host the request was made to: the configured HOST_HEADER (a proxy sets it), else Host. */
-function hostOf(headers: Headers, env: Env): string | null {
-  const name = env.HOST_HEADER?.trim().toLowerCase();
-  return (name ? headers.get(name) : headers.get('host'))?.trim().toLowerCase() || null;
+/** The allowed origin this request was made to (origins.ts), or null. */
+export function originOf(headers: Headers, env: Env = process.env): string | null {
+  return matchOrigin(hostOf(headers, env), env);
 }
 
 /**
- * True when a write was made by a page of this origin (review 4, finding 3). Not what the
- * server guesses its own origin is: the Origin header must be there and name the host the
- * request was made to; Sec-Fetch-Site, when sent, must say same-origin; and when
- * STET_ORIGIN is set, the Origin must be exactly it.
+ * True when a write was made by a page of this Stet: the request was made to an allowed
+ * origin, its Origin header is exactly that origin, and Sec-Fetch-Site, when sent, says
+ * same-origin.
  */
 export function sameOrigin(headers: Headers, env: Env = process.env): boolean {
   const from = headers.get('origin');
-  if (!from || from === 'null') return false;
-  let o: URL;
-  try {
-    o = new URL(from);
-  } catch {
-    return false;
-  }
-  if (o.origin !== from) return false;
   const site = headers.get('sec-fetch-site');
   if (site !== null && site !== 'same-origin') return false;
-  const host = hostOf(headers, env);
-  if (!host || o.host !== host) return false;
-  if (env.STET_ORIGIN) {
-    try {
-      if (from !== new URL(env.STET_ORIGIN).origin) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
+  const mine = originOf(headers, env);
+  return !!from && !!mine && from === mine;
 }
 
-/** The request came over https: STET_ORIGIN says so, or the configured PROTOCOL_HEADER does. */
+/** The request was made to an https origin: the session cookie is Secure exactly then. */
 export function secureRequest(headers: Headers, env: Env = process.env): boolean {
-  if (env.STET_ORIGIN) return env.STET_ORIGIN.trim().toLowerCase().startsWith('https:');
-  const name = env.PROTOCOL_HEADER?.trim().toLowerCase();
-  return !!name && headers.get(name)?.split(',')[0].trim().toLowerCase() === 'https';
+  return originOf(headers, env)?.startsWith('https:') ?? false;
 }
 
-/** Where the reader reached this server: STET_ORIGIN, or the scheme and host the request carried. */
+/** Where the reader reached this Stet: the allowed origin the request was made to. */
 export function publicOrigin(headers: Headers, env: Env = process.env): string {
-  if (env.STET_ORIGIN) {
-    try {
-      return new URL(env.STET_ORIGIN).origin;
-    } catch {
-      /* fall through */
-    }
-  }
-  const host = hostOf(headers, env) ?? 'localhost';
-  return `${secureRequest(headers, env) ? 'https' : 'http'}://${host}`;
+  return originOf(headers, env) ?? `http://${hostOf(headers, env) ?? 'localhost'}`;
 }
 
 export type Body = { ok: true; value: unknown } | { ok: false; status: 400 | 413 | 415; error: string };

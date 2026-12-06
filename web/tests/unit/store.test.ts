@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createStore, memoryBackend, localBackend, pickBackend, storyItem, trimItem, upgrade, isWhole, IDS_KEY, TOMBS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
+import { createStore, memoryBackend, localBackend, pickBackend, storyItem, trimItem, upgrade, isWhole, IDS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
 import type { Edition } from '../../../shared/edition.ts';
 
 const fixture: Edition = JSON.parse(readFileSync(new URL('../fixtures/edition.json', import.meta.url), 'utf8'));
@@ -62,13 +62,6 @@ test('pickBackend falls back: IndexedDB that fails to open, then localStorage, t
   const throwing = { setItem() { throw new Error('private'); }, removeItem() {} } as unknown as Storage;
   assert.equal((await pickBackend({ indexedDB: failing, localStorage: throwing })).name, 'memory');
   assert.equal((await pickBackend({})).name, 'memory');
-});
-
-test('a corrupt localStorage entry reads as empty, not as an error', async () => {
-  const ls = new FakeStorage();
-  ls.setItem('stet:saved', '{not json');
-  const s = await createStore(localBackend(ls as unknown as Storage));
-  assert.deepEqual(s.list(), []);
 });
 
 test('a story is saved whole, so it reads later without the edition', async () => {
@@ -135,31 +128,72 @@ test('reactive proxies never reach the backend: an item handed back by the page 
   assert.deepEqual(again.list().map((i) => i.id).sort(), [story.id, trim.id].sort());
 });
 
-// ------------------------------------------------------------------ saved across devices
+// ------------------------------------------------------------------ what earlier versions stored
 
-test('a removal leaves a tombstone with its time; saving again clears it', async () => {
-  const tombs = new FakeStorage();
-  const s = await createStore(memoryBackend(), undefined, tombs as unknown as Storage);
-  await s.toggle(item('a'), new Date('2026-12-05T08:00:00Z'));
-  assert.deepEqual(s.tombs(), {});
-  await s.toggle(item('a'), new Date('2026-12-05T09:00:00Z'));
-  assert.deepEqual(s.tombs(), { a: '2026-12-05T09:00:00.000Z' });
-  assert.deepEqual(JSON.parse(tombs.getItem(TOMBS_KEY)!), { a: '2026-12-05T09:00:00.000Z' });
-  await s.toggle(item('a'), new Date('2026-12-05T10:00:00Z'));
-  assert.deepEqual(s.tombs(), {});
+/** A backend over records as they were stored, whatever their shape; puts and deletes are logged. */
+function storedBackend(records: unknown[]) {
+  const m = new Map<string, unknown>(records.map((r, i) => [typeof (r as { id?: unknown })?.id === 'string' ? (r as { id: string }).id : `#${i}`, r]));
+  const log: string[] = [];
+  const b: Backend = {
+    name: 'memory',
+    all: async () => [...m.values()] as SavedItem[],
+    put: async (it) => { log.push(`put ${it.id}`); m.set(it.id, it); },
+    delete: async (id) => { log.push(`delete ${id}`); m.delete(id); },
+  };
+  return { b, m, log };
+}
+
+test('Saved opens what the first slice stored (451d87b) and what e7acb82 stored', async () => {
+  const story = fixture.stories[0];
+  const trim = fixture.trims[0];
+  // 451d87b: a whole story and a whole cut item, and a version-1 item that kept the headline only
+  const first = [
+    { id: story.id, kind: 'story', savedAt: '2026-12-01T08:00:00.000Z', edition: { number: 1, date: '2026-12-01' }, title: story.headline, source: story.primary.name, url: story.primary.url, story },
+    { id: trim.id, kind: 'trim', savedAt: '2026-12-01T08:01:00.000Z', edition: { number: 1, date: '2026-12-01', timezone: 'Asia/Tashkent' }, title: trim.title, source: trim.source, url: trim.url, trim },
+    { id: 'v1-story', kind: 'story', savedAt: '2026-11-30T08:00:00.000Z', edition: { number: 0, date: '2026-11-30' }, title: 'An old headline', source: 'S', url: 'https://example.com/v1', delta: { kind: 'lead', segments: [] } },
+  ];
+  // e7acb82: the same, a row of the rest, and items that came from another device's sync
+  const second = [
+    ...first,
+    { id: 'r-1', kind: 'rest', savedAt: '2026-12-06T08:00:00.000Z', edition: { number: 2, date: '2026-12-06' }, title: 'A thread', source: 'S', url: 'https://x.com/a/status/1', rest: { id: 'r-1', title: 'A thread', source: 'S', kind: 'post', url: 'https://x.com/a/status/1', section: 'threads' } },
+  ];
+  for (const [name, recs] of [['451d87b', first], ['e7acb82', second]] as const) {
+    const ls = new FakeStorage();
+    ls.setItem('stet:saved', JSON.stringify(Object.fromEntries(recs.map((r) => [r.id, r]))));
+    const s = await createStore(localBackend(ls as unknown as Storage));
+    assert.deepEqual(s.list().map((i) => i.id).sort(), recs.map((r) => r.id).sort(), `${name}: every item is listed`);
+    assert.deepEqual(s.unknown(), 0, `${name}: nothing unread`);
+  }
 });
 
-test('apply: items from another device are put, removals there are removed here, the mirror follows', async () => {
-  const mirror = new FakeStorage();
-  const s = await createStore(memoryBackend(), mirror, new FakeStorage() as unknown as Storage);
-  await s.toggle(item('a'), new Date('2026-12-05T08:00:00Z'));
-  await s.toggle(item('b'), new Date('2026-12-05T08:30:00Z'));
-  // removals are kept 30 days from now, whenever the test runs
-  const recent = new Date(Date.now() - 3_600_000).toISOString();
-  await s.apply([{ ...item('c'), savedAt: '2026-12-05T09:00:00.000Z' }], ['a'], { a: recent, old: '2020-01-01T00:00:00.000Z' });
-  assert.deepEqual(s.list().map((i) => i.id), ['c', 'b']);
-  assert.deepEqual(s.tombs(), { a: recent });
-  assert.deepEqual(JSON.parse(mirror.getItem(IDS_KEY)!), ['c', 'b']);
+test('a stored record Saved cannot understand is kept: not listed, never dropped or rewritten', async () => {
+  const odd = [
+    { id: 'from-the-future', kind: 'podcast', savedAt: '2027-01-01T00:00:00.000Z', title: 'A later kind' },
+    { id: 'half', kind: 'story' },
+    { id: 'no-time', kind: 'trim', savedAt: 'yesterday', edition: { number: 1, date: '2026-12-01' }, title: 't', source: 's', url: 'https://example.com/t' },
+  ];
+  const { b, m, log } = storedBackend([...odd, { ...item('ok'), savedAt: '2026-12-05T08:00:00.000Z' }]);
+  const before = JSON.stringify([...m.entries()].filter(([k]) => k !== 'ok'));
+  const s = await createStore(b);
+  assert.deepEqual(s.list().map((i) => i.id), ['ok']);
+  assert.equal(s.unknown(), 3);
+  // saving, unsaving and an upgrade leave them alone
+  await s.toggle(item('new'));
+  await s.toggle(item('ok'));
+  await s.replace(odd as unknown as SavedItem[]);
+  // an item with the same id as one it cannot read is not saved over it
+  await assert.rejects(s.toggle({ ...item('from-the-future') }), /kept/);
+  assert.equal(JSON.stringify([...m.entries()].filter(([k]) => odd.some((o) => o.id === k))), JSON.stringify(JSON.parse(before).filter(([k]: [string]) => odd.some((o) => o.id === k))));
+  assert.ok(!log.some((l) => odd.some((o) => l.endsWith(` ${o.id}`))), log.join(', '));
+});
+
+test('a localStorage entry that does not read is left as it is: nothing is written over it', async () => {
+  const ls = new FakeStorage();
+  ls.setItem('stet:saved', '{not json');
+  const s = await createStore(localBackend(ls as unknown as Storage));
+  assert.deepEqual(s.list(), []);
+  await assert.rejects(s.toggle(item('a')));
+  assert.equal(ls.getItem('stet:saved'), '{not json');
 });
 
 test('a saved row of the rest is kept whole, like a story', async () => {

@@ -877,8 +877,8 @@ html:not([data-offline]) .notice--offline { display: none; }
 .saved-head > p { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
 .saved-wait { padding: 24px 0; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
 .saved-list { padding-bottom: 16px; }
-.saved-sync { padding-bottom: 48px; margin-right: var(--margin); font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); max-width: 34em; }
-.saved-empty > .saved-sync { margin-top: 12px; padding-bottom: 0; }
+.saved-kept { padding-bottom: 48px; margin-right: var(--margin); font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); max-width: 34em; }
+.saved-empty > .saved-kept { margin-top: 12px; padding-bottom: 0; }
 .saved-item { padding: 24px 0; border-bottom: 1px solid var(--rule); }
 .saved-item .delta { font-size: calc(0.75rem + 9px); }
 .saved-item--off .delta, .saved-item--off .trim-title { color: var(--ink-3); }

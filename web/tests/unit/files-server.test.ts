@@ -175,3 +175,19 @@ test('review 4, finding 8: reader/ is made private and must be this process\'s o
   assert.equal(statSync(join(d, 'reader')).mode & 0o777, 0o700);
   rmSync(d, { recursive: true });
 });
+
+test('F: a read target that is a pipe is refused at once, before anything waits on it', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'stet-files-'));
+  const { execFileSync, spawn } = await import('node:child_process');
+  const fifo = join(d, 'settings.json');
+  execFileSync('mkfifo', [fifo]);
+  // in a child process, so a read that blocks shows as a timeout here, not a hung test run
+  const kid = spawn(process.execPath, ['--input-type=module', '-e', `import { readJsonFile } from ${JSON.stringify(new URL('../../src/lib/server/files.ts', import.meta.url).pathname)}; console.log(JSON.stringify(readJsonFile(${JSON.stringify(fifo)})));`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  kid.stdout.on('data', (b) => (out += b));
+  const done = await Promise.race([new Promise((r) => kid.once('exit', () => r('exited'))), new Promise((r) => setTimeout(() => r('blocked'), 3000))]);
+  kid.kill('SIGKILL');
+  assert.equal(done, 'exited', 'the open did not wait for a writer');
+  assert.equal(JSON.parse(out).state, 'damaged');
+  rmSync(d, { recursive: true });
+});

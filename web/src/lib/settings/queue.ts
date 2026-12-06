@@ -4,6 +4,9 @@
 // with that revision. When the server says another device changed the file first, the
 // queue stops: the page takes the server's settings, says what changed there, and keeps
 // the reader's waiting changes so they can be made again on top (review 4, finding 5).
+// Those set-aside changes stay until the reader makes them again or dismisses them, through
+// new page data and new edits (C). A reset starts a new generation: an answer to a request
+// sent before it changes nothing after it.
 // No DOM here; the page and the tests share it.
 
 import type { Settings } from '../../../../shared/settings.ts';
@@ -15,6 +18,8 @@ export interface Edit {
   apply: (s: Settings) => Change;
   /** the receipt, from the settings it made */
   said: (next: Settings) => string;
+  /** it takes a change back: its receipt offers no Undo of its own */
+  isUndo?: boolean;
 }
 
 export interface Acked {
@@ -41,6 +46,8 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 export class SettingsQueue {
   #acked: Acked;
   #waiting: Edit[] = [];
+  #setAside: Edit[] = [];
+  #gen = 0;
   #running: Promise<void> | null = null;
   #put: (next: Settings, base: string) => Promise<PutResult>;
   #on: Events;
@@ -79,11 +86,26 @@ export class SettingsQueue {
     return s;
   }
 
-  /** Starts again from new page data (a reload, the key entered). */
+  /** The edits a conflict set aside, until made again or dismissed. */
+  get setAside(): Edit[] {
+    return this.#setAside;
+  }
+
+  /** Starts again from new page data (a reload, the key entered); what a conflict set aside stays. */
   reset(acked: Acked) {
+    this.#gen++;
     this.#acked = { settings: structuredClone(acked.settings), revision: acked.revision };
     this.#waiting = [];
+    this.#running = null;
     this.#changed();
+  }
+
+  #start() {
+    if (this.#running) return;
+    const run: Promise<void> = this.#run(this.#gen).finally(() => {
+      if (this.#running === run) this.#running = null;
+    });
+    this.#running = run;
   }
 
   /** Makes a change: refused at once (with why) when it does not fit what the page shows; else queued. */
@@ -93,16 +115,25 @@ export class SettingsQueue {
     if (same(c.settings, this.view)) return c;
     this.#waiting.push(e);
     this.#changed();
-    this.#running ??= this.#run().finally(() => (this.#running = null));
+    this.#start();
     return c;
   }
 
   /** The edits a conflict set aside, made again on top of what the server has now. */
-  reapply(edits: Edit[]) {
+  reapply() {
+    const edits = this.#setAside;
+    this.#setAside = [];
+    this.#changed();
     for (const e of edits) {
       const c = this.push(e);
       if (c.error !== undefined) this.#on.error(e, c.error, e.field);
     }
+  }
+
+  /** The reader leaves the set-aside edits unmade. */
+  dismiss() {
+    this.#setAside = [];
+    this.#changed();
   }
 
   /** Resolves when nothing is waiting. */
@@ -110,8 +141,8 @@ export class SettingsQueue {
     while (this.#running) await this.#running;
   }
 
-  async #run() {
-    while (this.#waiting.length) {
+  async #run(gen: number) {
+    while (this.#waiting.length && gen === this.#gen) {
       const e = this.#waiting[0];
       const before = this.#acked.settings;
       const c = e.apply(before);
@@ -127,6 +158,8 @@ export class SettingsQueue {
         continue;
       }
       const r = await this.#put(c.settings, this.#acked.revision);
+      // reset while this was on its way: its answer belongs to the page data before
+      if (gen !== this.#gen) return;
       if (r.ok) {
         this.#acked = { settings: r.settings, revision: r.revision };
         this.#waiting.shift();
@@ -135,7 +168,8 @@ export class SettingsQueue {
       } else if (r.conflict) {
         this.#acked = { settings: r.conflict.settings, revision: r.conflict.revision };
         const waiting = this.#waiting.splice(0);
-        this.#on.conflict(settingsDiff(before, r.conflict.settings), waiting);
+        this.#setAside = [...this.#setAside, ...waiting];
+        this.#on.conflict(settingsDiff(before, r.conflict.settings), this.#setAside);
         this.#changed();
         return;
       } else {

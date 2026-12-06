@@ -7,6 +7,7 @@
 	// reported by the owner of the control, in the text column (see `failed`).
 	import { saved } from '$lib/save/saved.svelte.ts';
 	import type { SavedItem } from '$lib/save/store.ts';
+	import { Button } from '$lib/components/ui/button/index.js';
 
 	let {
 		item,
@@ -26,10 +27,9 @@
 	}
 </script>
 
-<button
-	class="save"
-	class:just-saved={just}
-	type="button"
+<Button
+	variant="bare"
+	class={['save', just && 'just-saved']}
 	aria-pressed={on}
 	aria-label={on ? `Saved. Remove: ${name}` : `Save: ${name}`}
 	data-save-id={item.id}
@@ -38,4 +38,4 @@
 >
 	<span class="save-word" aria-hidden="true">Save</span>
 	<span class="stet-mark" aria-hidden="true"><span class="stet-word">stet</span><svg viewBox="0 0 48 28"><path pathLength="1" d="M40.6 6.4C34.8 1.9 12.6 1.6 6.3 8.1 1.9 12.7 5.1 22.6 20.4 23.6c12.8.8 22.4-2.9 22.2-10.1C42.4 8.3 35.7 4.6 27.4 4.4" /></svg></span>
-</button>
+</Button>

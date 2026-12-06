@@ -1,11 +1,11 @@
 // The owner key: checked in constant time, never kept in the cookie, wrong guesses slowed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { keyMatches, Limiter, serverKey, keyTooShort, ownerOf } from '../../src/lib/server/owner.ts';
-import { newSession, endSession, endAllSessions, endDevice, listSessions } from '../../src/lib/server/sessions.ts';
+import { newSession, endSession, endAllSessions, endDevice, listSessions, hasSession, touchSession, SESSION_MAX_AGE_S } from '../../src/lib/server/sessions.ts';
 
 // a made-up key, for tests only
 const KEY = 'test-owner-key-not-a-secret-7f3a';
@@ -92,6 +92,75 @@ test('review 4, finding 10: at most 20 devices, the one used longest ago goes fi
   await endDevice(p, list.find((d) => !d.current)!.id);
   assert.equal(listSessions(p, KEY, ids[20]).length, 19);
   assert.equal(ownerOf(ids[20], envFor(p, KEY + '-rotated')), 'none', 'a new key on the server ends every session');
+  rmSync(p.data, { recursive: true });
+});
+
+test('B2: a session ends on the server when its cookie would: an older record is not a session', async () => {
+  const p = folder();
+  const t0 = new Date('2026-01-01T00:00:00Z');
+  const id = await newSession(p, KEY, t0);
+  assert.equal(hasSession(p, KEY, id, new Date(t0.getTime() + (SESSION_MAX_AGE_S - 60) * 1000)), true);
+  assert.equal(hasSession(p, KEY, id, new Date(t0.getTime() + (SESSION_MAX_AGE_S + 60) * 1000)), false, 'past the cookie\'s lifetime');
+  rmSync(p.data, { recursive: true });
+});
+
+test('B2: checking a session never writes; last-used moves only when the writer touches it', async () => {
+  const p = folder();
+  const t0 = new Date('2026-12-01T00:00:00Z');
+  const id = await newSession(p, KEY, t0);
+  const file = join(p.data, 'reader/sessions.json');
+  const before = readFileSync(file, 'utf8');
+  const m = statSync(file).mtimeMs;
+  const days = new Date(t0.getTime() + 3 * 86_400_000);
+  for (let i = 0; i < 3; i++) assert.equal(hasSession(p, KEY, id, days), true);
+  assert.equal(ownerOf(id, envFor(p), days), 'ok');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(readFileSync(file, 'utf8'), before, 'a check wrote nothing');
+  assert.equal(statSync(file).mtimeMs, m);
+  await touchSession(p, KEY, id, days);
+  assert.equal(listSessions(p, KEY, id)[0].lastUsed, days.toISOString());
+  rmSync(p.data, { recursive: true });
+});
+
+test('B2: the 21st sign-in always keeps the new session, even when every time is the same', async () => {
+  const p = folder();
+  const at = new Date('2026-12-01T00:00:00Z');
+  const ids: string[] = [];
+  for (let i = 0; i < 21; i++) ids.push(await newSession(p, KEY, at));
+  assert.equal(listSessions(p, KEY, ids[20]).length, 20);
+  assert.equal(hasSession(p, KEY, ids[20], at), true, 'the new one is kept');
+  assert.equal(ids.slice(0, 20).filter((id) => hasSession(p, KEY, id, at)).length, 19, 'one older one goes');
+  rmSync(p.data, { recursive: true });
+});
+
+test('B2: the sessions file holds no fast tag of the key: an scrypt verifier with a random salt kept in the file', async () => {
+  const p = folder();
+  await newSession(p, KEY);
+  const f = JSON.parse(readFileSync(join(p.data, 'reader/sessions.json'), 'utf8'));
+  assert.equal(f.schema, 2);
+  assert.equal('keyTag' in f, false);
+  assert.match(f.salt, /^[0-9a-f]{32}$/);
+  assert.match(f.verifier, /^[0-9a-f]{64}$/);
+  const { scryptSync, createHash } = await import('node:crypto');
+  assert.equal(f.verifier, scryptSync(KEY, Buffer.from(f.salt, 'hex'), 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString('hex'));
+  assert.ok(!readFileSync(join(p.data, 'reader/sessions.json'), 'utf8').includes(createHash('sha256').update(`stet-sessions-v1\0${KEY}`).digest('hex').slice(0, 32)));
+  // a second folder gets another salt
+  const q = folder();
+  await newSession(q, KEY);
+  assert.notEqual(JSON.parse(readFileSync(join(q.data, 'reader/sessions.json'), 'utf8')).salt, f.salt);
+  rmSync(p.data, { recursive: true });
+  rmSync(q.data, { recursive: true });
+});
+
+test('B2: sessions kept by e7acb82 (a fast key tag) end: the device signs in again', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  const { createHash } = await import('node:crypto');
+  const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+  const id = 'A'.repeat(43);
+  const at = new Date().toISOString();
+  writeFileSync(join(p.data, 'reader/sessions.json'), JSON.stringify({ schema: 1, keyTag: sha(`stet-sessions-v1\0${KEY}`).slice(0, 32), sessions: [{ hash: sha(id), createdAt: at, lastUsedAt: at }] }));
+  assert.equal(hasSession(p, KEY, id), false);
   rmSync(p.data, { recursive: true });
 });
 

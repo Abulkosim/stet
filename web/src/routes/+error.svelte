@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '$lib/components/ui/button/index.js';
 	// A page that did not load, or no page there. Offline, the service worker answers a visit
 	// to Today with the copy this device kept, so a Today that did not load is one with no
 	// connection (or no answer) and no copy on the device yet.
@@ -33,7 +34,7 @@
 		{:else}
 		<p>{#if today}Stet could not be reached, and there is no copy of today's edition on this device yet. Check the connection and try again.{:else if section === 'rest'}Stet could not be reached, and there is no copy of the rest of today's edition on this device yet. Check the connection and try again.{:else if section === 'settings'}Stet could not be reached, and Settings has not been opened on this device before, so there is no copy to show. Check the connection and try again.{:else}Stet could not be reached. Check the connection and try again.{/if}</p>
 		{/if}
-		<p><button class="retry" type="button" onclick={retry} disabled={trying}>{trying ? 'Trying again' : 'Try again'}</button></p>
+		<p><Button variant="bare" class="retry" onclick={retry} disabled={trying}>{trying ? 'Trying again' : 'Try again'}</Button></p>
 		<p>What you saved reads without a connection: <a href="/saved">Saved</a>.</p>
 	{/if}
 </main>

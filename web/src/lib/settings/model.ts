@@ -104,7 +104,11 @@ export function sourceUrl(type: AddedType, raw: string): { url: string; name: st
   if (why) return { error: why === 'Paste a link first.' ? 'Give the address first.' : why };
   const u = new URL(text);
   const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
-  if (type === 'feed') return { url: u.href, name: host };
+  if (type === 'feed') {
+    // a GitHub feed (releases, commits, tags) is named for its repository, as a GitHub source is (J)
+    const repo = host === 'github.com' ? /^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/.*)?$/.exec(u.pathname) : null;
+    return { url: u.href, name: repo ? `${repo[1]}/${repo[2]}` : host };
+  }
   if (type === 'github') {
     if (host !== 'github.com') return { error: KIND_WRONG.github };
     const m = /^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/.exec(u.pathname);
@@ -270,6 +274,17 @@ export function nextReady(s: Pick<Settings, 'time' | 'timezone'>, now = new Date
   return `${longDate(day).replace(/ (\d+) /, ' $1 ')}, ${zonedTime(t, s.timezone)}`;
 }
 
+/** A zone's name in the pieces it may break between: after "/" and "_", never inside a word (J). */
+export function zoneParts(label: string): string[] {
+  return label.split(/(?<=[/_])/);
+}
+
+/** The edition, in one sentence (H): "Next edition Monday 7 December at 07:00 GMT+5, up to 6 stories." */
+export function editionSummary(s: Pick<Settings, 'time' | 'timezone' | 'depth'>, now = new Date()): string {
+  const [day, time] = nextReady(s, now).split(', ');
+  return `Next edition ${day} at ${time}, up to ${s.depth} stories.`;
+}
+
 /** "Asia/Tashkent, GMT+5" for the time zone list; UTC is just "UTC". */
 export function zoneLabel(zone: string, now = new Date()): string {
   const n = zoneName(now.toISOString(), zone);
@@ -370,7 +385,8 @@ export function diagnosis(src: SourceStatus, zone: string, _now = new Date()): {
   if (!src.on) return null;
   const day = (iso: string) => dayMonthOf(iso, zone).replace(' ', '\u00a0');
   const quiet = src.health === 'quiet' || src.lastError === 'quiet-7-days';
-  if (quiet) return { kind: 'quiet', line: 'nothing new for a week', last: src.lastOk ? `Last new item ${day(src.lastOk)}.` : 'Nothing read yet.' };
+  // lastOk is the last run that read it without trouble, not when it last published
+  if (quiet) return { kind: 'quiet', line: 'nothing new for over a week', last: src.lastOk ? `Read without trouble on ${day(src.lastOk)}.` : 'Nothing read yet.' };
   const failing = src.health === 'failing' || !!src.lastError;
   if (!failing) return null;
   const n = src.failures ?? (src.lastError === 'failed-3-runs' ? 3 : 1);

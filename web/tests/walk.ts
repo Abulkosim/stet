@@ -2616,7 +2616,7 @@ try {
     }
   }
   // The rest, Settings, sending links, the owner key, Saved across devices (walk-widen.ts)
-  if (['rest', 'settings', 'share', 'flow', 'real'].some((g) => want(g) || only.some((o) => o.startsWith(g))))
+  if (['rest', 'settings', 'share', 'flow', 'perf', 'real'].some((g) => want(g) || only.some((o) => o.startsWith(g))))
     await widen({ browser, BASE, PORT, web, tmp, shots, WIDTHS, want, only, serve, context, watch, check, shot, claim, swReady, scrollTo, dataDir, fresh, yesterday, broken, hoursAgo, metrics, WORDS, realDir, realEdition: () => realEdition });
 } finally {
   await browser.close();

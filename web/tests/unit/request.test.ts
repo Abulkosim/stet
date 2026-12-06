@@ -2,47 +2,61 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sameOrigin, secureRequest, publicOrigin, readJson } from '../../src/lib/server/request.ts';
+import { allowedOrigins, matchOrigin } from '../../src/lib/server/origins.ts';
 
 const ORIGIN = 'https://stet.example.org';
 const h = (o: Record<string, string>) => new Headers(o);
 const at = (o: Record<string, string>, host = 'stet.example.org') => h({ host, ...o });
+const SET = { STET_ORIGIN: ORIGIN };
 
-test('same origin: an Origin whose host is the request\'s Host, and Sec-Fetch-Site same-origin when sent', () => {
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-origin', origin: ORIGIN }), {}), true);
-  assert.equal(sameOrigin(at({ origin: ORIGIN }), {}), true);
-  // review 4, finding 3: plain http on the loopback, no ORIGIN set anywhere
+test('B1: the allowed origins are STET_ORIGIN (comma-separated) and the adapter\'s ORIGIN; a bad one is said', () => {
+  assert.deepEqual(allowedOrigins({ STET_ORIGIN: 'https://a.example.org, https://b.example.org/' }).origins, ['https://a.example.org', 'https://b.example.org']);
+  assert.deepEqual(allowedOrigins({ ORIGIN: 'https://reader.example.org' }).origins, ['https://reader.example.org']);
+  assert.deepEqual(allowedOrigins({ STET_ORIGIN: 'https://a.example.org', ORIGIN: 'https://a.example.org' }).origins, ['https://a.example.org']);
+  assert.deepEqual(allowedOrigins({}).origins, []);
+  assert.equal(allowedOrigins({ STET_ORIGIN: 'ftp://a.example.org' }).problems.length, 1);
+  assert.equal(allowedOrigins({ STET_ORIGIN: 'https://a.example.org/path' }).problems.length, 1);
+});
+
+test('B1: a request is answered only at an allowed host; with none set, only at loopback names', () => {
+  assert.equal(matchOrigin('127.0.0.1:5311', {}), 'http://127.0.0.1:5311');
+  assert.equal(matchOrigin('localhost:5310', {}), 'http://localhost:5310');
+  assert.equal(matchOrigin('[::1]:5311', {}), 'http://[::1]:5311');
+  assert.equal(matchOrigin('stet.example.org', {}), null, 'an unknown name, no origin set: refused');
+  assert.equal(matchOrigin('rebind.attacker.example', {}), null);
+  assert.equal(matchOrigin('stet.example.org', SET), ORIGIN);
+  assert.equal(matchOrigin('stet.example.org:443', SET), ORIGIN);
+  assert.equal(matchOrigin('127.0.0.1:5311', SET), null, 'with an origin set, the loopback is not another way in');
+  assert.equal(matchOrigin('evil.example.com', SET), null);
+  assert.equal(matchOrigin(null, {}), null);
+  assert.equal(matchOrigin('reader.example.org', { ORIGIN: 'https://reader.example.org' }), 'https://reader.example.org');
+});
+
+test('B1: a write\'s Origin must be the allowed origin the request was made to; Sec-Fetch-Site same-origin when sent', () => {
+  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-origin', origin: ORIGIN }), SET), true);
+  assert.equal(sameOrigin(at({ origin: ORIGIN }), SET), true);
   assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1:5311' }, '127.0.0.1:5311'), {}), true);
-  // with STET_ORIGIN set, the origin must be exactly it
-  assert.equal(sameOrigin(at({ origin: ORIGIN }), { STET_ORIGIN: ORIGIN }), true);
-  assert.equal(sameOrigin(at({ origin: 'http://stet.example.org' }), { STET_ORIGIN: ORIGIN }), false);
-  // behind a proxy that names the host in its own header
-  assert.equal(sameOrigin(h({ host: '127.0.0.1:5311', 'x-forwarded-host': 'stet.example.org', origin: ORIGIN }), { HOST_HEADER: 'x-forwarded-host' }), true);
-  assert.equal(sameOrigin(h({ host: 'stet.example.org', origin: ORIGIN }), { HOST_HEADER: 'x-forwarded-host' }), false);
+  assert.equal(sameOrigin(at({ origin: ORIGIN }), {}), false, 'no origin set: stet.example.org is not loopback');
+  assert.equal(sameOrigin(at({ origin: 'http://stet.example.org' }), SET), false, 'the scheme counts');
+  assert.equal(sameOrigin(h({ host: '127.0.0.1:5311', 'x-forwarded-host': 'stet.example.org', origin: ORIGIN }), { ...SET, HOST_HEADER: 'x-forwarded-host' }), true);
+  assert.equal(sameOrigin(h({ host: 'stet.example.org', origin: ORIGIN }), { ...SET, HOST_HEADER: 'x-forwarded-host' }), false);
+  for (const [o, site] of [['https://evil.example.com', 'cross-site'], ['https://other.example.org', 'same-site'], ['null', ''], [ORIGIN + '.evil.example.com', '']] as const)
+    assert.equal(sameOrigin(at({ origin: o, ...(site ? { 'sec-fetch-site': site } : {}) }), SET), false, o);
+  assert.equal(sameOrigin(at({}), SET), false, 'no Origin');
+  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'none', origin: ORIGIN }), SET), false, 'typed in the address bar');
+  assert.equal(sameOrigin(h({ origin: ORIGIN }), SET), false, 'no Host');
 });
 
-test('not the same origin: another site, a sibling, no Origin, or a host that differs', () => {
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'cross-site', origin: 'https://evil.example.com' }), {}), false);
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-site', origin: 'https://other.example.org' }), {}), false);
-  assert.equal(sameOrigin(at({ origin: 'https://evil.example.com' }), {}), false);
-  assert.equal(sameOrigin(at({ origin: 'null' }), {}), false);
-  assert.equal(sameOrigin(at({}), {}), false, 'a write that says nothing of where it came from');
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-origin' }), {}), false, 'no Origin: refused');
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'none', origin: ORIGIN }), {}), false, 'typed in the address bar: not a write from a page');
-  assert.equal(sameOrigin(at({ 'sec-fetch-site': 'same-origin', origin: 'https://evil.example.com' }), {}), false);
-  assert.equal(sameOrigin(at({ origin: ORIGIN + '.evil.example.com' }), {}), false);
-  assert.equal(sameOrigin(h({ origin: ORIGIN }), {}), false, 'no Host');
-});
-
-test('review 4, finding 3: the cookie is Secure when the request came over https, as STET_ORIGIN or the protocol header says', () => {
-  assert.equal(secureRequest(at({}), {}), false);
-  assert.equal(secureRequest(at({}), { STET_ORIGIN: ORIGIN }), true);
-  assert.equal(secureRequest(at({}), { STET_ORIGIN: 'http://127.0.0.1:5311' }), false);
-  assert.equal(secureRequest(at({ 'x-forwarded-proto': 'https' }), { PROTOCOL_HEADER: 'x-forwarded-proto' }), true);
-  assert.equal(secureRequest(at({ 'x-forwarded-proto': 'http' }), { PROTOCOL_HEADER: 'x-forwarded-proto' }), false);
-  // a header no proxy was configured to set is not believed
-  assert.equal(secureRequest(at({ 'x-forwarded-proto': 'https' }), {}), false);
+test('B1: the cookie is Secure exactly when the matched origin is https; the public origin is the matched one', () => {
+  assert.equal(secureRequest(at({}), SET), true);
+  assert.equal(secureRequest(at({}, 'reader.example.org'), { ORIGIN: 'https://reader.example.org' }), true, 'the adapter\'s ORIGIN alone (Codex P1 8)');
+  assert.equal(secureRequest(at({}, '127.0.0.1:5311'), {}), false);
+  assert.equal(secureRequest(at({}, 'a.example.org'), { STET_ORIGIN: 'http://a.example.org,https://b.example.org' }), false);
+  assert.equal(secureRequest(at({}, 'b.example.org'), { STET_ORIGIN: 'http://a.example.org,https://b.example.org' }), true);
+  // a protocol header nobody set up is not believed
+  assert.equal(secureRequest(at({ 'x-forwarded-proto': 'https' }, '127.0.0.1:5311'), {}), false);
   assert.equal(publicOrigin(at({}, '127.0.0.1:5311'), {}), 'http://127.0.0.1:5311');
-  assert.equal(publicOrigin(at({}, '127.0.0.1:5311'), { STET_ORIGIN: ORIGIN }), ORIGIN);
+  assert.equal(publicOrigin(at({}), SET), ORIGIN);
 });
 
 const req = (body: string, headers: Record<string, string> = { 'content-type': 'application/json' }) =>

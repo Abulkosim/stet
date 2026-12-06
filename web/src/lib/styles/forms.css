@@ -3,6 +3,13 @@
    src/lib/components/ui, drawn in DESIGN.md's tokens. Errors and receipts are said in ink
    beside the field, in a line that is always there, so nothing moves when it speaks. */
 
+/* one ring per field: the focus ring is drawn on the field's own edge, not around it (H) */
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="command-input"]):focus-visible { outline-offset: -1px; }
+.time-input:focus-within { outline: 2px solid var(--ink); outline-offset: -1px; }
+.time-input [data-segment]:focus-visible { outline: none; }
+/* behind a dialog, the page quietly dimmed */
+.dialog-scrim { position: fixed; inset: 0; z-index: 50; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+
 .field-said { min-height: 1.45em; margin-top: 4px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink); }
 
 /* a disclosure: the same + and - mark as the cut list's, words in second ink */
@@ -34,6 +41,9 @@
 /* folded (The rest, on a narrow screen): only "Send a link" until it is opened; without
    JavaScript it cannot be opened, so it is open */
 .send-fold > .send-body[data-state="closed"] { display: none; }
+.send-setup { font: 400 0.875rem/1.45 var(--sans); }
+.send-setup > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-2); text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em; }
+.send-setup > a:hover { color: var(--ink); text-decoration-color: currentColor; }
 .send-fold > .send-body > .send { margin-top: 4px; }
 :root:not([data-js]) .send-fold > .send-body { display: block; }
 :root:not([data-js]) .send-fold > .send-open { display: none; }

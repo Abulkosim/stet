@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { restSections, sectionName, rowMeta, when, emptyLine, moreLine, restSummary, restItem, orderWords, REST_ORDER } from '../../src/lib/rest/rest.ts';
+import { restSections, sectionName, rowMeta, when, emptyLine, moreLine, restSummary, restItem, REST_ORDER } from '../../src/lib/rest/rest.ts';
 import { validateEdition, type Edition, type RestItem } from '../../../shared/edition.ts';
 
 const fixture: Edition = JSON.parse(readFileSync(new URL('../fixtures/edition.json', import.meta.url), 'utf8'));
@@ -92,15 +92,9 @@ test('a changelog row: what the count covers, and its product named once', () =>
   assert.equal(rowMeta(rel, 'changelogs', 'UTC', '2026-12-05').who, 'anthropics/claude-code releases');
 });
 
-test('the deck says how each section is ordered, as it is', () => {
-  const at = (h: number) => `2026-12-05T${String(h).padStart(2, '0')}:00:00Z`;
-  const newest = [{ kind: 'threads' as const, name: 'Threads', more: 0, total: 2, items: [{ ...post, published: at(20) }, { ...post, published: at(10) }] }];
-  assert.equal(orderWords(newest), 'newest first');
-  const ranked = [{ ...newest[0], items: [{ ...post, published: at(10) }, { ...post, published: at(20) }] }];
-  assert.equal(orderWords(ranked), 'in the order the run ranked them');
-  // the pipeline puts rows already in today's edition last; when that is so, it is said
-  const lastIn = [{ ...newest[0], items: [{ ...post, published: at(10) }, { ...post, published: at(20) }, { ...post, published: at(5), storyId: 's1' }] }];
-  assert.equal(orderWords(lastIn), "in the order the run ranked them, with those already in today's edition last");
-  const mixed = [{ ...newest[0], items: [{ ...post, published: at(10), storyId: 's1' }, { ...post, published: at(20) }] }];
-  assert.equal(orderWords(mixed), 'in the order the run ranked them');
+test('H: a changelog row is never only a date: with no count to say, it names its source', () => {
+  const log = { id: 'l', url: 'https://example.org/log', kind: 'changelog' as const, title: 'Gemini API changelog, 5 December', source: 'Gemini API changelog', published: '2026-12-05T15:00:00Z' };
+  const m = rowMeta(log, 'changelogs', 'UTC', '2026-12-05');
+  assert.equal(m.who, 'Gemini API changelog');
+  assert.equal(rowMeta({ ...log, count: 2 }, 'changelogs', 'UTC', '2026-12-05').who, '', 'with a count to say, the title already names it');
 });

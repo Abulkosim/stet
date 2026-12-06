@@ -3,7 +3,8 @@
 	// public web address, then appended to the inbox; Stet never fetches it from the app.
 	// What happened is said in the line under the box, which is always there (no shift).
 	// `fold`: on a narrow screen the box is only its name, "Send a link", which opens the
-	// field in place; on a wide screen (and without JavaScript) it is always open.
+	// field in place; on a wide screen (and without JavaScript) it is always open. Folded on
+	// a device without the key, it is one link to where the key is entered.
 	import '$lib/styles/forms.css';
 	import { onMount } from 'svelte';
 	import { linkProblem } from '$lib/settings/model.ts';
@@ -14,7 +15,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
 
-	let { owner, id = 'send', fold = false, label = 'Send a link for the next edition' }: { owner: Owner; id?: string; fold?: boolean; label?: string } = $props();
+	let { owner, installation = null, id = 'send', fold = false, label = 'Send a link for the next edition' }: { owner: Owner; installation?: string | null; id?: string; fold?: boolean; label?: string } = $props();
 	let url = $state('');
 	let phase = $state<'idle' | 'sending' | 'done' | 'invalid' | 'refused'>('idle');
 	let said = $state('');
@@ -24,7 +25,7 @@
 	// what was kept on this device while there was no connection goes when there is one
 	onMount(() => {
 		const go = async () => {
-			const r = await flushOutbox();
+			const r = await flushOutbox(installation);
 			if (r?.sent) said = r.sent === 1 ? 'The link kept on this device is sent.' : `The ${r.sent} links kept on this device are sent.`;
 			else if (r?.refused.length) said = r.refused[0].why;
 		};
@@ -46,7 +47,7 @@
 		}
 		phase = 'sending';
 		said = 'Sending.';
-		const r = await sendLink(text);
+		const r = await sendLink(text, installation);
 		said = r.said;
 		if (r.kind === 'refused') {
 			phase = r.field === 'url' ? 'invalid' : 'refused';
@@ -73,7 +74,10 @@
 	</form>
 {/snippet}
 
-{#if fold}
+{#if fold && owner === 'none'}
+	<!-- no key on this device: one link to where it is entered, not a form that cannot send (H) -->
+	<p class="send-fold send-setup"><a href="/settings#key">Set up link sending</a></p>
+{:else if fold}
 	<Collapsible.Root bind:open class="send-fold">
 		<Collapsible.Trigger class="disclose send-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Send a link</span></Collapsible.Trigger>
 		<Collapsible.Content forceMount class="send-body">{@render box()}</Collapsible.Content>

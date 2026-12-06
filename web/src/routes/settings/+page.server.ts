@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
 import { loadView } from '$lib/edition/source.server.ts';
 import type { Shown } from '$lib/settings/model.ts';
-import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults } from '$lib/server/data.ts';
+import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults, readInstallation } from '$lib/server/data.ts';
 import { ownerOf, COOKIE, serverKey, keyTooShort } from '$lib/server/owner.ts';
 import { listSessions } from '$lib/server/sessions.ts';
-import { lockHolder, takeWriter } from '$lib/server/lock.ts';
+import { lockHolder } from '$lib/server/lock.ts';
 import { publicOrigin } from '$lib/server/request.ts';
 import { groupSources, zoneList, type SettingsView } from '$lib/settings/view.ts';
 import { zoneLabel } from '$lib/settings/model.ts';
@@ -57,8 +57,9 @@ export const load: PageServerLoad = ({ cookies, setHeaders, request }) => {
 		origin,
 		now: now.toISOString(),
 		...(short ? { keyTooShort: true } : {}),
-		// with writes on, this process is the folder's writer, or another live one is
-		...(serverKey() && (lockHolder(p.data) === 'other' || takeWriter(p.data) === 'other') ? { readOnlyLock: true } : {}),
+		// with writes on, another live process may hold the folder's writer lock (asked, not taken: a GET writes nothing)
+		...(serverKey() && ['other', 'unsafe'].includes(lockHolder(p.data)) ? { readOnlyLock: true } : {}),
+		installation: readInstallation(p),
 		...(owner === 'ok' ? { devices: listSessions(p, serverKey(), cookie) } : {}),
 	};
 	return { view };

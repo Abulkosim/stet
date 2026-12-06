@@ -78,7 +78,8 @@ export function rowMeta(item: RestItem, kind: RestKind, zone: string, editionDat
           ? `${plural(item.count, 'release', 'releases')}${item.versions?.trim() ? `, ${item.versions.trim()}` : ''}`
           : '';
   // a changelog whose title already names it ("Gemini API changelog, 5 December") is not named twice
-  const named = kind === 'changelogs' && !by && item.title.toLowerCase().includes(name.toLowerCase());
+  // (but a row with nothing else to say keeps its source: never a row of only a date)
+  const named = kind === 'changelogs' && !by && !!count && item.title.toLowerCase().includes(name.toLowerCase());
   return {
     what: kind === 'threads' ? (item.kind === 'thread' ? 'Thread' : 'Post') : '',
     who: named ? '' : who,
@@ -86,19 +87,6 @@ export function rowMeta(item: RestItem, kind: RestKind, zone: string, editionDat
     count,
     note: item.note?.trim() ?? '',
   };
-}
-
-/**
- * How the sections are ordered, in words that are true of this edition: newest first when
- * every section runs from the newest down, else in the order the run ranked them.
- */
-export function orderWords(sections: { items: RestItem[] }[]): string {
-  const t = (i: RestItem) => (i.published ? Date.parse(i.published) : NaN);
-  const newest = sections.every((s) => s.items.every((it, i) => i === 0 || !(t(it) > t(s.items[i - 1]))));
-  if (newest) return 'newest first';
-  // rows already in today's edition come last in every section that has any
-  const linkedLast = sections.some((s) => s.items.some((i) => i.storyId)) && sections.every((s) => s.items.every((it, i) => !s.items[i - 1]?.storyId || !!it.storyId));
-  return linkedLast ? "in the order the run ranked them, with those already in today's edition last" : 'in the order the run ranked them';
 }
 
 /** What an empty section says. */

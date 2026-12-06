@@ -1,6 +1,6 @@
 <script lang="ts">
 	// A question that must be answered before going on: the ground, a 1px ink rule, the 2px
-	// corner, over the page dimmed. Its title in the serif, its text in second ink.
+	// corner, over the page quietly dimmed (forms.css, .dialog-scrim). Its title in the serif, its text in second ink.
 	import { AlertDialog as AlertDialogPrimitive } from 'bits-ui';
 	import { cn, type WithoutChild } from '$lib/utils.js';
 
@@ -8,7 +8,7 @@
 </script>
 
 <AlertDialogPrimitive.Portal>
-	<AlertDialogPrimitive.Overlay class="tw:fixed tw:inset-0 tw:z-50 tw:bg-[rgb(0_0_0/0.45)]" />
+	<AlertDialogPrimitive.Overlay class="dialog-scrim" />
 	<AlertDialogPrimitive.Content
 		bind:ref
 		data-slot="alert-dialog-content"

@@ -11,25 +11,27 @@
 // cannot all slip past the fifth wrong key (review 4, finding 6).
 import type { RequestEvent } from '@sveltejs/kit';
 import { sameOrigin, readJson, readForm } from '../request.ts';
-import { COOKIE, HINT, SESSION_MAX_AGE_S, keyMatches, keyTooShort, limiter, serverKey, ownerOf } from '../owner.ts';
+import { COOKIE, SESSION_MAX_AGE_S, keyMatches, keyTooShort, limiter, serverKey, ownerOf } from '../owner.ts';
 import { newSession, endSession, endAllSessions, endDevice } from '../sessions.ts';
 import { takeWriter } from '../lock.ts';
 import { paths } from '../data.ts';
-import { json, SAY, cookieOpts } from '../guard.ts';
+import { json, SAY, cookieOpts, notWriter } from '../guard.ts';
+import { linkFrom } from '../../share.ts';
 
 const minutes = (s: number) => (s <= 60 ? 'a minute' : `${Math.ceil(s / 60)} minutes`);
 
 type Ev = Pick<RequestEvent, 'request' | 'url' | 'cookies' | 'getClientAddress'>;
 
-/** A same-origin path to go back to after a form post; Settings when the one given is not. */
+/**
+ * Where a form post goes back to (B4): one of the pages that hold the key form, never a
+ * path made from what was sent. Settings by default; the share page with its link, when
+ * the link is still one Stet takes.
+ */
 export function backPath(v: unknown): string {
-	if (typeof v !== 'string' || v.length > 200 || !v.startsWith('/') || v.startsWith('//') || v.startsWith('/\\') || /[\u0000-\u001f]/.test(v)) return '/settings';
-	try {
-		const u = new URL(v, 'http://stet.invalid');
-		return u.origin === 'http://stet.invalid' ? u.pathname : '/settings';
-	} catch {
-		return '/settings';
-	}
+	if (typeof v !== 'string' || v.length > 2400 || !/^\/(settings|share)(\?|$)/.test(v)) return '/settings';
+	if (v === '/settings' || v.startsWith('/settings?')) return '/settings';
+	const { url } = linkFrom(new URLSearchParams(v.slice('/share'.length)));
+	return url ? `/share?url=${encodeURIComponent(url)}` : '/share';
 }
 
 const isForm = (req: Request) => /^application\/x-www-form-urlencoded\b/i.test(req.headers.get('content-type') ?? '');
@@ -40,6 +42,7 @@ type Outcome =
 	| { kind: 'too-short' }
 	| { kind: 'no-data' }
 	| { kind: 'read-only' }
+	| { kind: 'unsafe' }
 	| { kind: 'wrong'; left: number }
 	| { kind: 'limited'; wait: number; fifth: boolean }
 	| { kind: 'bad'; status: 400 | 413 | 415; error: string };
@@ -55,7 +58,9 @@ function asJson(o: Outcome): Response {
 		case 'no-data':
 			return json({ error: 'no-data', message: SAY.noData }, 503);
 		case 'read-only':
-			return json({ error: 'read-only', message: SAY.readOnly }, 503);
+			return notWriter('other');
+		case 'unsafe':
+			return notWriter('unsafe');
 		case 'wrong':
 			return json({ error: 'wrong-key', left: o.left, message: `That key is not right. ${o.left === 1 ? 'One more try' : `${o.left} more tries`} this minute.` }, 403);
 		case 'limited':
@@ -78,8 +83,9 @@ function asRedirect(o: Outcome, back: string): Response {
 		: o.kind === 'too-short' ? 'key=too-short'
 		: o.kind === 'no-data' ? 'key=no-data'
 		: o.kind === 'read-only' ? 'key=read-only'
+		: o.kind === 'unsafe' ? 'key=unsafe'
 		: 'key=bad';
-	return new Response(null, { status: 303, headers: { location: `${back}?${q}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+	return new Response(null, { status: 303, headers: { location: `${back}${back.includes('?') ? '&' : '?'}${q}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }
 
 export async function POST(event: Ev): Promise<Response> {
@@ -118,11 +124,11 @@ export async function POST(event: Ev): Promise<Response> {
 		return out(f.retryAfter ? { kind: 'limited', wait: f.retryAfter, fifth: true } : { kind: 'wrong', left: f.left });
 	}
 	limiter.succeed(addr);
-	if (takeWriter(p.data) !== 'mine') return out({ kind: 'read-only' });
+	const w = takeWriter(p.data);
+	if (w !== 'mine') return out({ kind: w === 'unsafe' ? 'unsafe' : 'read-only' });
 	const id = await newSession(p, key);
 	const opts = { ...cookieOpts(event), maxAge: SESSION_MAX_AGE_S };
 	event.cookies.set(COOKIE, id, { ...opts, httpOnly: true });
-	event.cookies.set(HINT, '1', { ...opts, httpOnly: false });
 	return out({ kind: 'ok' });
 }
 
@@ -132,18 +138,18 @@ export async function DELETE(event: Ev): Promise<Response> {
 	const mine = event.cookies.get(COOKIE);
 	const all = event.url.searchParams.get('all') === '1';
 	const device = event.url.searchParams.get('device');
-	if (p && (all || device)) {
+	if (device !== null && !/^[0-9a-f]{12}$/.test(device)) return json({ error: 'invalid', message: 'Stet could not tell which device.' }, 400);
+	if (p) {
 		// signing out other devices takes a device that is signed in
-		if (ownerOf(mine) !== 'ok') return json({ error: 'no-key', message: SAY.noKey }, 401);
-		if (takeWriter(p.data) !== 'mine') return json({ error: 'read-only', message: SAY.readOnly }, 503);
+		if ((all || device) && ownerOf(mine) !== 'ok') return json({ error: 'no-key', message: SAY.noKey }, 401);
+		// a session is ended only by the writer, and the answer says so only once it is gone (B2)
+		const w = takeWriter(p.data);
+		if (w !== 'mine') return notWriter(w);
 		if (all) await endAllSessions(p);
-		else if (device && /^[0-9a-f]{12}$/.test(device)) await endDevice(p, device);
-		else return json({ error: 'invalid', message: 'Stet could not tell which device.' }, 400);
-	} else if (p && takeWriter(p.data) === 'mine') await endSession(p, mine);
-	const signedOut = all || !device || ownerOf(mine) !== 'ok';
-	if (signedOut) {
-		event.cookies.delete(COOKIE, { ...cookieOpts(event), httpOnly: true });
-		event.cookies.delete(HINT, { ...cookieOpts(event), httpOnly: false });
+		else if (device) await endDevice(p, device);
+		else await endSession(p, mine);
 	}
+	const signedOut = all || !device || ownerOf(mine) !== 'ok';
+	if (signedOut) event.cookies.delete(COOKIE, { ...cookieOpts(event), httpOnly: true });
 	return json({ ok: true });
 }

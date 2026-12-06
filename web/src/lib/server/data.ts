@@ -4,7 +4,7 @@
 //
 //   reader/settings.json  app writes, pipeline reads      validated, atomic, never half-applied
 //   reader/links.jsonl    app appends, pipeline reads     links the reader sent, one per line
-//   reader/saved.json     app writes, app reads           saved items merged across devices
+//   reader/install.json   app writes, app reads           which Stet this is (not a secret)
 //   catalog.json          pipeline writes, app reads      every source and its health
 //   status.json           pipeline writes, app reads      the last run
 //   inbox/state.json      pipeline writes, app reads      what became of each link
@@ -12,13 +12,12 @@
 // Every read treats a missing or damaged file as "not there yet" and says which. With no
 // settings.json the reader sees the defaults the pipeline uses, from config/.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { validateSettings, validateInboxLink, isPublicHttpUrl, SETTINGS_SCHEMA, type Settings, type Catalog, type RunStatus, type InboxState, type InboxLink, type SourceStatus } from '../../../../shared/settings.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../settings/files.ts';
 import { linkRows, type LinkRow, type Shown } from '../settings/model.ts';
-import { applyChanges, changesSince, emptyFile, fileText, readFile, MAX_SAVED_BYTES, type Entry, type SavedFile, type Stored } from '../save/sync.ts';
-import { writeAtomic, appendLine, readJsonFile, scanLines, serial } from './files.ts';
+import { writeAtomic, appendLine, readJsonFile, scanLines, serial, fileBytes } from './files.ts';
 import { dataDir } from '../edition/source.server.ts';
 
 const SETTINGS = (p: Paths) => join(p.data, 'reader', 'settings.json');
@@ -97,7 +96,12 @@ export interface SettingsRead {
   revision: string;
 }
 
-const MAX_SETTINGS_BYTES = 64 * 1024;
+/**
+ * The most settings.json may hold, for what is read and for what is written (C): one
+ * number, so nothing is acknowledged that the next read would refuse. The largest settings
+ * the validator takes fit in it (data-server.test.ts); the adapter's body limit is the same.
+ */
+export const MAX_SETTINGS_BYTES = 512 * 1024;
 
 export function readSettings(p: Paths): SettingsRead {
   // one bounded read: the revision is of the bytes that were read, damaged or not
@@ -122,9 +126,9 @@ function pick(s: Settings): Settings {
   };
 }
 
-export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409; problems: string[]; current?: SettingsRead };
+export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409 | 413; problems: string[]; current?: SettingsRead };
 
-export function writeSettings(p: Paths, next: Settings, base: string): Promise<SettingsWrite> {
+export function writeSettings(p: Paths, next: Settings, base: string, maxBytes = MAX_SETTINGS_BYTES): Promise<SettingsWrite> {
   const file = SETTINGS(p);
   return serial(file, async () => {
     const problems = validateSettings(next);
@@ -134,6 +138,8 @@ export function writeSettings(p: Paths, next: Settings, base: string): Promise<S
     const clean = pick(next);
     if (validateSettings(clean).length) return { ok: false, status: 400, problems: validateSettings(clean) };
     const text = JSON.stringify(clean, null, 2) + '\n';
+    // refused before anything is written: the file there now stays as it is
+    if (Buffer.byteLength(text) > maxBytes) return { ok: false, status: 413, problems: ['too-big'] };
     await writeAtomic(file, text);
     return { ok: true, settings: clean, revision: revisionOf(text) };
   });
@@ -161,7 +167,7 @@ const LINKS = (p: Paths) => join(p.data, 'reader', 'links.jsonl');
 export const MAX_LINKS = 5000;
 /** the file is scanned within these, damaged lines included (review 4, finding 9) */
 const LINKS_MAX_LINES = 6000;
-const LINKS_MAX_BYTES = 8 * 1024 * 1024;
+export const LINKS_MAX_BYTES = 8 * 1024 * 1024;
 
 function readLinks(p: Paths): { links: InboxLink[]; damaged: number; full: boolean } {
   const scan = scanLines(LINKS(p), { maxBytes: LINKS_MAX_BYTES, maxLines: LINKS_MAX_LINES });
@@ -207,47 +213,38 @@ export function appendLink(p: Paths, given: { url: unknown; note?: unknown }, no
     const { links, full } = readLinks(p);
     if (links.some((l) => l.url === link.url)) return { ok: true, duplicate: true };
     if (full) return { ok: false, full: true, problems: ['inbox: full'] };
-    await appendLine(file, JSON.stringify(link));
+    // the file with this line added must still be read back whole (F): checked here, in the same turn as the append
+    const line = JSON.stringify(link);
+    if (fileBytes(file) + Buffer.byteLength(line) + 2 > LINKS_MAX_BYTES) return { ok: false, full: true, problems: ['inbox: full'] };
+    await appendLine(file, line);
     return { ok: true, duplicate: false };
   });
 }
 
-// ------------------------------------------------------------------ saved, across devices
+// ------------------------------------------------------------------ which Stet this is
 
-const SAVED = (p: Paths) => join(p.data, 'reader', 'saved.json');
-
-export type SavedRead = { state: 'missing'; file: SavedFile } | { state: 'damaged'; problems: string[] } | { state: 'ok'; file: SavedFile };
-
-/** The server's saved list: missing (empty), damaged (left alone), or the file. */
-export function readSaved(p: Paths, now = new Date()): SavedRead {
-  const r = readJsonFile(SAVED(p), MAX_SAVED_BYTES);
-  if (r.state === 'missing') return { state: 'missing', file: emptyFile() };
-  if (r.state === 'damaged') return { state: 'damaged', problems: r.problems };
-  const file = readFile(r.value, now);
-  return file ? { state: 'ok', file } : { state: 'damaged', problems: ['saved.json: not a saved list'] };
-}
-
-export type SavedSync =
-  | { ok: true; rev: number; full: boolean; entries: Stored[] }
-  | { ok: false; status: 400 | 503 | 507; error: 'invalid' | 'clock' | 'full' | 'damaged' };
+const INSTALL = (p: Paths) => join(p.data, 'reader', 'install.json');
+const INSTALL_ID = /^[a-z0-9]{16}$/;
 
 /**
- * A device's changes since the revision it last saw, applied in order (sync.ts), and what
- * it has not seen yet. A damaged or unreadable file is a failed sync that leaves the file
- * as it is; a change that would take the file past its limits is refused whole.
+ * This installation's id: random, not a secret. A link kept on a device to send later is
+ * bound to it, so it is never sent to another Stet at the same address without asking
+ * (D). Reading never makes it; the writer does, at start and at the first write.
  */
-export function syncSaved(p: Paths, since: unknown, changes: Entry[], now = new Date()): Promise<SavedSync> {
-  const file = SAVED(p);
-  return serial(file, async () => {
-    if (!Number.isSafeInteger(since) || (since as number) < 0) return { ok: false, status: 400, error: 'invalid' };
-    const r = readSaved(p, now);
-    if (r.state === 'damaged') return { ok: false, status: 503, error: 'damaged' };
-    const a = applyChanges(r.file, changes, now);
-    if (!a.ok) return { ok: false, status: a.error === 'clock' ? 400 : 507, error: a.error };
-    const text = fileText(a.file);
-    if (Buffer.byteLength(text) > MAX_SAVED_BYTES) return { ok: false, status: 507, error: 'full' };
-    // written when something changed, or to move a version 1 file to version 2
-    if (changes.length || a.file.floor !== r.file.floor || a.file.entries.length !== r.file.entries.length) await writeAtomic(file, text);
-    return { ok: true, ...changesSince(a.file, since as number) };
+export function readInstallation(p: Paths): string | null {
+  const r = readJsonFile(INSTALL(p), 1024);
+  const id = r.state === 'ok' ? (r.value as { id?: unknown } | null)?.id : null;
+  return typeof id === 'string' && INSTALL_ID.test(id) ? id : null;
+}
+
+/** This installation's id, made once by the writer. */
+export function ensureInstallation(p: Paths, now = new Date()): Promise<string> {
+  return serial(INSTALL(p), async () => {
+    const had = readInstallation(p);
+    if (had) return had;
+    const a = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const id = [...randomBytes(16)].map((b) => a[b % 36]).join('');
+    await writeAtomic(INSTALL(p), JSON.stringify({ id, createdAt: now.toISOString() }) + '\n');
+    return id;
   });
 }

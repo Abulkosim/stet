@@ -1,6 +1,7 @@
 /* A row of The rest (RestItem.svelte): the title in the full width of the column, then its
-   summary, the story it belongs to, and one quiet line with Save at its end. Only the title
-   leaves Stet; it is ink, underlined only under the pointer or the keys, with one arrow. */
+   summary (and a release's range), one quiet line with Save at its end, and last, quieter,
+   the story it belongs to. Only the title leaves Stet; it is ink, underlined only under the
+   pointer or the keys, with one arrow. */
 
 .ri-title {
   font: 400 calc(0.5rem + 8px)/1.5rem var(--serif);
@@ -20,10 +21,14 @@
 .ri-title > a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
 .ri-title .ext { margin-left: 0.25em; }
 .ri-summary { margin-top: 4px; font: 400 1rem/1.5 var(--serif); color: var(--ink-2); overflow-wrap: break-word; }
-.ri-story { margin-top: 4px; font: 400 0.8125rem/1.45 var(--sans); }
-/* a utility link: underlined, quietly */
+.ri-range { overflow-wrap: anywhere; margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* the story it is part of: one quiet line, only the story's name a link, cut short with an ellipsis */
+.ri-story { display: flex; align-items: baseline; gap: 0.3em; margin-top: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); white-space: nowrap; }
 .ri-story > a {
-  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* a 44px target on one line of room */
   padding-block: calc((44px - 1.45em) / 2);
   margin-block: calc((44px - 1.45em) / -2);
   color: var(--ink-2);
@@ -31,11 +36,11 @@
   text-underline-offset: 0.25em;
 }
 .ri-story > a:hover { color: var(--ink); text-decoration-color: currentColor; }
-.ri-story-h { color: var(--ink); }
+.ri-story > a:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 2px; }
 
 /* the quiet line, and Save at its end */
 .ri-foot { display: flex; align-items: center; gap: 16px; margin-top: 2px; }
-.ri-meta { flex: 1; min-width: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+.ri-meta { flex: 1; min-width: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
 /* the dot ends the line it follows, never starts the next */
 .ri-meta > span:not(:last-child)::after { content: "\00A0\00B7"; margin-right: 0.2em; }
 .ri-note { color: var(--ink-2); }

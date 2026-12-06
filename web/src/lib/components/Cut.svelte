@@ -10,6 +10,7 @@
 	import Trim from './Trim.svelte';
 	import DeleMark from './DeleMark.svelte';
 	import Name from './Name.svelte';
+	import { Button } from '$lib/components/ui/button/index.js';
 
 	let { edition }: { edition: Edition } = $props();
 	const c = $derived(edition.counts);
@@ -90,7 +91,7 @@
 							<ol>
 								{#each all ? b.trims : b.trims.slice(0, SHOW_FIRST) as trim (trim.id)}<li id="trim-{trim.id}"><Trim {trim} edition={ed} reason={false} mark={false} /></li>{/each}
 							</ol>
-							{#if !all}<button class="show-more" type="button" onclick={(e) => showAll(e, b.key)}>Show {b.trims.length - SHOW_FIRST}&nbsp;more</button>{/if}
+							{#if !all}<Button variant="bare" class="show-more" onclick={(e) => showAll(e, b.key)}>Show {b.trims.length - SHOW_FIRST}&nbsp;more</Button>{/if}
 						</li>
 					{:else}
 						<li id="trim-{b.trims[0].id}"><Trim trim={b.trims[0]} edition={ed} /></li>

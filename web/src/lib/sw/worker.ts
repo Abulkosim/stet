@@ -18,6 +18,12 @@
 //   the data with a word to the page that it came from the device, and when it was kept.
 // - With no network and no kept copy: the Offline page for a full load; for an in-app
 //   visit, the error page says the device has no copy yet.
+// - An older build's shell stays while a tab that loaded with it is open (its lazy scripts),
+//   and goes at the first visit after the last such tab closed (Codex app-5, E).
+// - The first slice's page cache (stet-pages-1, 0103da9) kept Settings and The rest as the
+//   signed-in reader saw them: those copies are deleted on activate and never served (E).
+// - The word to the page that its data came from the device or fresh names its route, so
+//   one page's fresh data cannot clear another's snapshot (E).
 
 /** What the worker uses of its global scope and events (typed here: this file is checked with the page's libraries). */
 interface Waits {
@@ -33,7 +39,11 @@ export interface WorkerScope {
 	addEventListener(type: 'install' | 'activate', h: (e: Waits) => void): void;
 	addEventListener(type: 'fetch', h: (e: Fetching) => void): void;
 	skipWaiting(): Promise<void>;
-	clients: { claim(): Promise<void>; get(id: string): Promise<{ postMessage(m: unknown): void } | null | undefined> };
+	clients: {
+		claim(): Promise<void>;
+		get(id: string): Promise<{ postMessage(m: unknown): void } | null | undefined>;
+		matchAll(o?: { type?: 'window'; includeUncontrolled?: boolean }): Promise<readonly { id: string }[]>;
+	};
 }
 
 export interface Manifest {
@@ -56,6 +66,12 @@ const KEPT_DATA: Record<string, string> = { [DATA]: TODAY, [REST_DATA]: REST, [S
 const SHARE = '/share';
 const ALL_KEPT = [TODAY, DATA, REST, REST_DATA, SETTINGS, SETTINGS_DATA, SHARE];
 const NETWORK_WAIT = 4000;
+/** The first slice's page cache, and what it kept as one signed-in reader saw it. */
+const LEGACY = 'stet-pages-1';
+const LEGACY_PERSONAL = new Set([SETTINGS, SETTINGS_DATA, REST, REST_DATA, SHARE]);
+/** Shells of older builds waiting for the tabs that loaded with them to close. */
+const META = 'stet-meta';
+const RETIRED = '/__stet/retired';
 
 export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } = {}) {
 	const SHELL = `stet-shell-${m.version}`;
@@ -91,6 +107,7 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 	/** The newest kept copy of `key`, from this build's cache or an older one. */
 	async function kept(key: string): Promise<Response | null> {
 		for (const name of await pageCaches()) {
+			if (name === LEGACY && LEGACY_PERSONAL.has(key)) continue;
 			if (!(await caches.has(name))) continue;
 			const hit = await (await caches.open(name)).match(key);
 			if (hit) return hit;
@@ -118,9 +135,39 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 		);
 	});
 
+	type Retired = { shells: string[]; tabs: string[] };
+	async function retired(): Promise<Retired> {
+		if (!(await caches.has(META))) return { shells: [], tabs: [] };
+		const r = await (await caches.open(META)).match(RETIRED);
+		const v = r ? ((await r.json().catch(() => null)) as Retired | null) : null;
+		return v && Array.isArray(v.shells) && Array.isArray(v.tabs) ? v : { shells: [], tabs: [] };
+	}
+	const openTabs = async () => new Set((await sw.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((c) => c.id));
+
+	/** An older build's shell goes, but only once no tab open when it was retired is open still. */
+	async function retire(shells: string[]): Promise<void> {
+		if (!shells.length) return;
+		const r = await retired();
+		const next: Retired = { shells: [...new Set([...r.shells, ...shells])], tabs: [...new Set([...r.tabs, ...(await openTabs())])] };
+		await (await caches.open(META)).put(RETIRED, new Response(JSON.stringify(next), { headers: { 'content-type': 'application/json' } }));
+	}
+	async function sweep(): Promise<void> {
+		const r = await retired();
+		if (!r.shells.length) return;
+		const open = await openTabs();
+		if (r.tabs.some((id) => open.has(id))) return;
+		for (const name of r.shells) if (name !== SHELL) await caches.delete(name);
+		await caches.delete(META);
+	}
+
 	sw.addEventListener('activate', (event) => {
 		event.waitUntil(
 			(async () => {
+				// the first slice's signed-in copies: gone (lookups skip them already)
+				if (await caches.has(LEGACY)) {
+					const legacy = await caches.open(LEGACY);
+					for (const k of LEGACY_PERSONAL) await legacy.delete(k);
+				}
 				const mine = await caches.open(PAGES);
 				const have = new Set((await mine.keys()).map((r) => new URL(r.url).pathname));
 				for (const name of await caches.keys()) {
@@ -129,16 +176,19 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 					// complete: every page the old build kept is kept by this one
 					if (old.every((r) => have.has(new URL(r.url).pathname))) {
 						await caches.delete(name);
-						await caches.delete(name.replace('stet-pages-', 'stet-shell-'));
+						await retire([name.replace('stet-pages-', 'stet-shell-')]);
 					}
 				}
 				// shells with no pages left to serve (a page cache from before pages were kept per
 				// build, stet-pages-1, does not say which shell it needs: they stay while it does)
-				const legacy = await caches.has('stet-pages-1');
+				const legacy = await caches.has(LEGACY);
+				const unused: string[] = [];
 				for (const name of await caches.keys()) {
 					if (legacy || !name.startsWith('stet-shell-') || name === SHELL) continue;
-					if (!(await caches.has(name.replace('stet-shell-', 'stet-pages-')))) await caches.delete(name);
+					if (!(await caches.has(name.replace('stet-shell-', 'stet-pages-')))) unused.push(name);
 				}
+				await retire(unused);
+				await sweep();
 				await sw.clients.claim();
 			})(),
 		);
@@ -223,9 +273,9 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 	}
 
 	/** Tells the page whether the data it asked for came from the device, and when it was kept. */
-	async function tell(clientId: string, isKept: boolean, at: string | null = null): Promise<void> {
+	async function tell(clientId: string, route: string, isKept: boolean, at: string | null = null): Promise<void> {
 		const client = clientId ? await sw.clients.get(clientId) : null;
-		client?.postMessage({ stet: 'kept', kept: isKept, at });
+		client?.postMessage({ stet: 'kept', kept: isKept, at, route });
 	}
 
 	async function keptData(event: Fetching, key: string): Promise<Response> {
@@ -234,14 +284,14 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 		if (res) {
 			if (res.ok) {
 				event.waitUntil(afterOnline(KEPT_DATA[key], res, key).catch(() => {}));
-				event.waitUntil(tell(event.clientId, false));
+				event.waitUntil(tell(event.clientId, KEPT_DATA[key], false));
 			}
 			return res;
 		}
 		const copy = await kept(key);
 		if (copy) {
 			const date = copy.headers.get('date');
-			event.waitUntil(tell(event.clientId, true, date ? new Date(date).toISOString() : null));
+			event.waitUntil(tell(event.clientId, KEPT_DATA[key], true, date ? new Date(date).toISOString() : null));
 			return copy;
 		}
 		return (await late) ?? Response.error();
@@ -252,6 +302,8 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 		if (request.method !== 'GET') return;
 		const url = new URL(request.url);
 		if (url.origin !== sw.location.origin) return;
+		// a visit: an older build's shell may go now, if its last tab has closed
+		if (request.mode === 'navigate') event.waitUntil(sweep().catch(() => {}));
 		if (request.mode === 'navigate' && url.pathname === SHARE) {
 			event.respondWith(shareNavigate(event));
 			return;

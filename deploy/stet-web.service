@@ -7,7 +7,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=%h/work/stet/web
-# STET_DATA_DIR and STET_OWNER_KEY only (no GitHub token); outside git
+# STET_DATA_DIR, STET_OWNER_KEY and where the app is reached (no GitHub token); outside git
 EnvironmentFile=%h/.config/stet/web.env
 Environment=HOST=127.0.0.1
 Environment=PORT=5311
@@ -17,7 +17,7 @@ ExecStart=%h/work/stet/deploy/node.sh server.js
 Restart=on-failure
 RestartSec=5
 MemoryMax=400M
-# the app writes only data/reader/ (settings.json, links.jsonl, saved.json); the editions, the
+# the app writes only data/reader/ (settings, sent links, sessions, its lock); the editions, the
 # manifest, the database and the status files are read-only to it. The folder must exist before
 # the unit starts (deploy/README.md). If the repository or STET_DATA_DIR is elsewhere, change
 # this path, WorkingDirectory and ExecStart to match.

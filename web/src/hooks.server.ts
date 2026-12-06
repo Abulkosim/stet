@@ -1,16 +1,26 @@
 import type { Handle, ServerInit } from '@sveltejs/kit';
+import { building } from '$app/environment';
 import boot from 'virtual:stet-boot';
 import { keyTooShort, serverKey } from '$lib/server/owner.ts';
-import { paths } from '$lib/server/data.ts';
+import { paths, ensureInstallation } from '$lib/server/data.ts';
 import { takeWriter } from '$lib/server/lock.ts';
+import { originOf } from '$lib/server/request.ts';
+import { MISDIRECTED } from '$lib/server/origins.ts';
 
 // At start: one line when the owner key is too short to trust (never the key), and, with
 // writes on, this process takes the data folder's writer lock; another live process
 // holding it leaves this one read-only, and Settings says so (review 4, findings 10, 18).
+// The lock is an exclusive SQLite transaction the kernel drops with the process (lock.ts).
 export const init: ServerInit = () => {
+	if (building) return;
 	if (keyTooShort()) console.warn('stet: STET_OWNER_KEY is shorter than 24 characters, so changes are off. Set a longer key and start Stet again.');
 	const p = paths();
-	if (p && serverKey() && takeWriter(p.data) === 'other') console.warn('stet: another Stet process is writing to this data folder, so this one only reads.');
+	if (!p || !serverKey()) return;
+	const w = takeWriter(p.data);
+	if (w === 'other') console.warn('stet: another Stet process is writing to this data folder, so this one only reads.');
+	else if (w === 'unsafe') console.warn(`stet: ${p.data}/reader is a link, not a folder, or belongs to another user, so this Stet does not write there.`);
+	// which Stet this is, made once by the writer (links kept on a device are bound to it)
+	else return ensureInstallation(p).then(() => {});
 };
 
 // Every page carries the marks engine inline, right after its content (see app.html and
@@ -22,6 +32,9 @@ const script = `<script id="stet-marks">${boot}</script>`;
 const PERSONAL = /^\/(rest|settings|share)(\/__data\.json)?$/;
 
 export const handle: Handle = async ({ event, resolve }) => {
+	// a host this Stet does not answer at (a rebound name, a mistyped proxy): refused, reads too
+	// (pages made at build time are made by SvelteKit itself, at no address)
+	if (!building && !originOf(event.request.headers)) return new Response(MISDIRECTED, { status: 421, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 	const res = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('<!--stet-marks-->', script),
 	});

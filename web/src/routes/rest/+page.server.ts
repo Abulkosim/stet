@@ -1,6 +1,7 @@
 import { loadView } from '$lib/edition/source.server.ts';
 import { restSections } from '$lib/rest/rest.ts';
 import { ownerOf, COOKIE } from '$lib/server/owner.ts';
+import { paths, readInstallation } from '$lib/server/data.ts';
 import type { PageServerLoad } from './$types';
 
 // The rest is read from the same edition file as Today, and is not part of Today's page
@@ -18,5 +19,9 @@ export const load: PageServerLoad = ({ setHeaders, cookies }) => {
 		edition: edition && { number: edition.number, date: edition.date, timezone: edition.timezone, window: edition.window, stories: edition.stories.map((s) => ({ id: s.id, headline: s.headline })) },
 		sections: edition ? restSections(edition) : null,
 		owner: ownerOf(cookies.get(COOKIE)),
+		installation: (() => {
+			const p = paths();
+			return p ? readInstallation(p) : null;
+		})(),
 	};
 };

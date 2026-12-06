@@ -22,12 +22,12 @@ const load = (q: string, cookie?: string) => {
 	return { r, headers };
 };
 
-test('finding 7: a keyed device opening /share writes nothing; the title comes back as text', async () => {
+test('finding 7: a keyed device opening /share writes nothing; the title comes back as plain text', async () => {
 	const id = await newSession({ data }, KEY);
 	const { r, headers } = load('url=https%3A%2F%2Fexample.org%2Farticle&title=%3Cb%3EAn%20article%3C%2Fb%3E', id);
 	assert.equal(r.owner, 'ok');
 	assert.equal(r.sent, null);
-	assert.equal(r.title, '<b>An article</b>');
+	assert.equal(r.title, 'An article', 'D: plain text, tags out');
 	assert.equal(existsSync(join(data, 'reader/links.jsonl')), false);
 	assert.equal(headers['cache-control'], 'private, no-store');
 	assert.deepEqual([r.noData, r.keyTooShort, r.readOnly], [false, false, false]);

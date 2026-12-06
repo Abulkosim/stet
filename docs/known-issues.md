@@ -22,15 +22,27 @@ State on 2026-12-06, after the thin slice. Newest findings first within each par
 
 ## Pipeline
 
-- Editorial quality varies by run. The checks stop false and unsupported sentences; they do not make a headline good. On 2026-12-06 the lead read "Anthropic targets the first half of 2027 for migrating its own systems" and did not name post-quantum cryptography.
-- Opening a story can repeat a fact the headline and summary already gave before adding the next one.
-- Strict checks cost stories. In the last run two picks were cut after a rewrite failed the fact check, and their slots were refilled from lower-ranked candidates.
-- A prompt change invalidates cached drafts, so the next run pays for every story again (about $3 at list price; a normal day is about $1 to $2, a rerun is free).
-- Thirteen of thirty cut reasons say "below the cut on substance". A more specific reason is shown only when a check confirms it from the item's own text.
-- From the third code review, not done: texts fetched through a page fragment before the rule changed are reused; old rows with a date and no precision are treated as exact; an unanchored changelog heading corrected together with its body gets a new id; the resume check covers dated items only.
+Codex's final read of the edition published on 2026-12-06 said "not yet" (`docs/reviews/2026-12-06-codex-pipeline-7-final-read.md`). No rewrite round followed it. What it and the builder's own read found:
+
+- Order by consequence is only as good as the editor's tier. Code proposes a tier from keywords; the editor may lower it with one of four reasons, and nothing checks the reason fits. On 2026-12-06 the editor lowered Claude Code's new exit code from "must act" to "minor option", so the change most likely to break an unattended job ran fifth. The editor can never raise a tier the keywords under-rate.
+- The keyword tiers read a whole changelog entry or release. One requirement or cost word on any line lifts the whole release; only the editor lowering it guards against that.
+- Four of six marked lines had no struck words. A strike appears only when the source states the old state, so most releases get an insertion alone.
+- Wording faults that passed every check: "until now" beside "from January 5, 2027" in one story; "earlier than the first half of 2027" twice in another; a headline ("keeps MCP server tools available") wider than its body ("tools stay listed"); a why that opens with the opt-out before saying what breaks.
+- A sentence that leans on another field ("the weaknesses", "the feature") or talks about the story itself is caught by pattern lists. Phrasings outside the lists pass, and the exception words can hide a real one. The verifier's own reading check missed them in three runs.
+- Release-train stories can still say "the changelog covers VS Code v1.145…". The prompt asks for the versions; code cuts the worst forms, which can shrink a story into a brief.
+- AI SDK release stories fail the code judge on every run (words not in the source, a missing token) and are cut as "Stet could not finish its summary".
+- Selection varies between runs. The same day's pool produced different fourth to sixth stories in consecutive runs, and a story can pass or fail on the wording the writer happens to choose.
+- Cut reasons: a reader cannot always see why. "Research with new data" and "opinion or interview" sit on rows whose title shows neither; cost and access items (a GPU rental price drop, a model's availability on two platforms) were cut as "below the cut on substance" with no ranking shown.
+- The rest: a post that opens mid-thought leads its row with that fragment ("on coding, knowledge work…"); changelog summaries keep prefixes such as `feat(ai):`; a paper reached through a post is credited to its authors only when the page carries scholarly author tags, else to the site.
+- A post that relays someone else's work is followed to the page it links only when that page is a paper, a repository or a blog post the pipeline can fetch in full. Otherwise the post is ranked as commentary.
+- X posts come from one recap feed's links plus links the reader sends; there is no timeline. A post is read through FxTwitter, then vxTwitter, then X's embed endpoint; if all three change, posts stop.
+- YouTube videos are listed, never summarised: transcripts cannot be fetched from this server.
+- If `data/reader/links.jsonl` is ever replaced by a different file at least as long, the scan resumes from the old byte offset and can skip links at its start. The app only appends, so this needs a hand edit to happen.
+- A prompt change invalidates cached drafts, so the next run pays for every story again (about $2 to $5 at list price; a normal day is about $1 to $2; a rerun with cached drafts is under $0.50). Round three of the widening and the passes after it cost about $14 in live runs.
+- The schedule (`pipeline/scripts/tick.ts`, `deploy/`) is tested with injected clocks, including daylight-saving gaps and folds. The systemd units are not installed, so no edition has been built by the timer.
 - The address rules for fetching are a fixed list copied from the IANA registries.
-- Video transcripts cannot be fetched from this server, so a video would be listed as "not transcribed".
 - The writer depends on an undocumented environment variable of the `claude` CLI to keep the account's email out of the model's context. `pipeline/scripts/probe-writer.ts` checks it.
+- From the third code review of the slice, still not done: texts fetched through a page fragment before the rule changed are reused; old rows with a date and no precision are treated as exact; an unanchored changelog heading corrected together with its body gets a new id; the resume check covers dated items only.
 
 ## App
 

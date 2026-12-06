@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
-import { COOKIE, HINT } from '../src/lib/server/owner.ts';
+import { COOKIE } from '../src/lib/server/owner.ts';
 import { newSession } from '../src/lib/server/sessions.ts';
 import { validateSettings, validateInboxLink, type Settings } from '../../shared/settings.ts';
 
@@ -115,7 +115,6 @@ export async function widen(k: Kit) {
 	async function keyed(ctx: BrowserContext) {
 		await ctx.addCookies([
 			{ name: COOKIE, value: await session(), url: BASE, httpOnly: true, sameSite: 'Strict' },
-			{ name: HINT, value: '1', url: BASE, sameSite: 'Strict' },
 		]);
 	}
 	async function open(w: number, s: Scheme, path: string, where: string, fn: (p: Page, ctx: BrowserContext) => Promise<void>, opts: { key?: boolean; forced?: boolean } = {}) {
@@ -236,12 +235,17 @@ export async function widen(k: Kit) {
 					// titles are never cut or clipped: each is whole in the page and inside its column (review 4, F10, F13)
 					clipped: [...document.querySelectorAll('.ri-title')].filter((h) => h.scrollWidth > h.clientWidth + 1 || /…$/.test(h.textContent ?? '')).map((h) => h.textContent?.slice(0, 40)),
 					underlined: [...document.querySelectorAll('.ri-title a')].filter((a) => getComputedStyle(a).textDecorationLine.includes('underline')).length,
-					storyUnder: [...document.querySelectorAll('.ri-story')].every((st) => st.previousElementSibling?.matches('.ri-title, .ri-summary')),
+					// N1: inline code is set as code, as on Today; no backtick shows
+					ticks: [...document.querySelectorAll('.rest')].flatMap((m) => { const w = document.createTreeWalker(m, NodeFilter.SHOW_TEXT); const out: string[] = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent?.includes('`')) out.push(n.textContent.slice(0, 60)); return out; }),
+					// H: the story line is last, one line: "In No. 1:" and only the name a link
+					storyLine: [...document.querySelectorAll('.ri-story')].every((st) => !st.nextElementSibling && /^In No\.\s1:/.test((st as HTMLElement).innerText) && st.querySelectorAll('a').length === 1 && (st as HTMLElement).getBoundingClientRect().height < 30),
 					current: document.querySelector('.tabs a[aria-current="page"]:not(.tabs--foot a)')?.textContent ?? document.querySelector('.tabs a[aria-current="page"]')?.textContent,
 				}));
 				const want4 = fresh.rest.map((x: Ed) => `${{ threads: 'Threads', videos: 'Videos', changelogs: 'Changelogs', repos: 'Repositories' }[x.kind as string]} ${x.items.length + x.more}`);
 				claim('the rest: four kinds, in order, each with its count', JSON.stringify(r.h2) === JSON.stringify(want4), where, `${r.h2} vs ${want4}`);
 				claim('the rest: the contents name each kind and its count', JSON.stringify(r.toc) === JSON.stringify(want4), where, String(r.toc));
+				claim('N1: no Markdown backtick shows on The rest', r.ticks.length === 0, where, r.ticks.slice(0, 3).join(' | '));
+				claim('H: a row\'s story line comes last, on one line, only the story\'s name a link', r.storyLine, where);
 				claim('the rest: every video says "Not transcribed" in plain sight', r.videos.length === 8 && r.videos.every((v) => /Not transcribed/.test(v)), where, String(r.videos.length));
 				const ids = new Set(fresh.stories.map((x: Ed) => `/#${x.id}`));
 				const linked = fresh.rest.flatMap((x: Ed) => x.items).filter((i: Ed) => i.storyId).length;
@@ -250,7 +254,6 @@ export async function widen(k: Kit) {
 				claim('the rest: every row\'s title is its original, one tap away, with Save on its line of facts', r.rows.length === urls.length && r.rows.every((x, i) => x.href === urls[i] && x.save), where, `${r.rows.length} rows`);
 				claim('the rest: no title is clipped or cut short', !r.clipped.length, where, r.clipped.join('; '));
 				claim('the rest: titles carry no standing underline (review 4, f)', r.underlined === 0, where, String(r.underlined));
-				claim('the rest: "In today\'s edition: <story>" sits under the title', r.storyUnder, where);
 				if (w === 390 || w === 1280) {
 					for (const at of ['#videos', '#changelogs', '#repos']) {
 						await k.scrollTo(p, at, -8);
@@ -267,6 +270,9 @@ export async function widen(k: Kit) {
 				await p.waitForTimeout(400);
 				const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 				claim('200%: no horizontal overflow (new pages)', o <= 0, where, `${o}px`);
+				// N10: no line in a row is wider than the row (the meta line, the release range)
+				const wide = await p.evaluate(() => [...document.querySelectorAll('.ri-meta, .ri-range, .ri-story')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map((e) => `${e.className} ${e.scrollWidth - e.clientWidth}px`));
+				claim('N10: at 200% no meta or range line overflows its row', !wide.length, where, wide.slice(0, 3).join('; '));
 				// a web address wider than the column may break anywhere (it is set as code)
 				const words = (await p.evaluate(k.WORDS)).filter((x) => !/\/|\.\w/.test(x.split('"')[1] ?? ''));
 				claim('200%: no word broken mid-word (new pages)', !words.length, where, words.slice(0, 4).join('; '));
@@ -340,12 +346,13 @@ export async function widen(k: Kit) {
 	if (want('settings')) {
 		const states: [string, string, boolean, string | undefined, (p: Page, where: string) => Promise<void>][] = [
 			['nokey', dirs.fresh, false, WALK_KEY, async (p, where) => {
-				const r = await p.evaluate(() => ({ key: !!document.querySelector('#owner-key'), disabled: (document.querySelector('#depth') as HTMLButtonElement).disabled && (document.querySelector('#on-0') as HTMLButtonElement).disabled, lead: document.querySelector('.settings-sub--lead')?.textContent, first: document.querySelector('.settings-head h1 + p')?.className }));
+				const r = await p.evaluate(() => ({ key: !!document.querySelector('#owner-key'), disabled: !document.querySelector('#depth, #on-0, #add-url, [data-slot="checkbox"]') && document.querySelectorAll('.set-values dt').length === 3, promise: /Each change is saved/.test(document.querySelector('main')!.textContent ?? ''), lead: document.querySelector('.settings-sub--lead')?.textContent, first: document.querySelector('.settings-head h1 + p')?.className }));
+				claim('H: without the key, values are labelled text, not controls; nothing promises saving', r.disabled && !r.promise, where, JSON.stringify(r));
 				claim('settings: without the key, it says so first, then the key field, and the rest is read-only', r.key && r.disabled && r.lead === 'You can read settings on this device. Enter the owner key to make changes or send links.' && /settings-sub--lead/.test(r.first ?? ''), where, JSON.stringify(r));
 			}],
 			['', dirs.fresh, true, WALK_KEY, async (p, where) => {
 				const r = await p.evaluate(() => ({
-					disabled: (document.querySelector('#depth') as HTMLButtonElement).disabled,
+					disabled: !document.querySelector('#depth') || (document.querySelector('#depth') as HTMLButtonElement).disabled,
 					look: [...document.querySelectorAll('.set-look li')].map((l) => (l as HTMLElement).innerText),
 					sent: [...document.querySelectorAll('.sent-h')].map((l) => (l as HTMLElement).innerText),
 					places: [...document.querySelectorAll('.sent-place a')].map((a) => `${a.textContent} ${a.getAttribute('href')}`),
@@ -353,8 +360,19 @@ export async function widen(k: Kit) {
 					zone: (document.querySelector('#timezone') as HTMLElement).textContent ?? '',
 				}));
 				claim('settings: with the key, the controls can be used', !r.disabled, where);
-				claim('settings: failing and quiet sources are listed first, one line each, with the last good read', r.look.length >= 4 && r.look.some((l) => /page missing on 4\sruns\s*Last good read/.test(l)) && r.look.some((l) => /nothing new for a week/.test(l)) && r.look.some((l) => /network failed on 2\sruns/.test(l)), where, r.look.join(' | '));
-				claim('settings: "Publishing less often" is apart from what is failing', (await p.locator('.set-look--quiet li').count()) >= 1 && !(await p.locator('.set-look:not(.set-look--quiet)').innerText()).includes('nothing new for a week'), where);
+				claim('settings: failing and quiet sources are listed first, one line each, with the last good read', r.look.length >= 4 && r.look.some((l) => /page missing on 4\sruns\s*Last good read/.test(l)) && r.look.some((l) => /nothing new for over a week/.test(l)) && r.look.some((l) => /network failed on 2\sruns/.test(l)), where, r.look.join(' | '));
+				claim('settings: "Publishing less often" is apart from what is failing', (await p.locator('.set-look--quiet li').count()) >= 1 && !(await p.locator('.set-look:not(.set-look--quiet)').innerText()).includes('nothing new for over a week'), where);
+				// N7: an 80-character unbroken name in the needs-a-look list never pushes the page sideways
+				const sideways = await p.evaluate(() => {
+					const a = document.querySelector<HTMLElement>('.set-look li > a');
+					if (!a) return -1;
+					const was = a.textContent;
+					a.textContent = 'x'.repeat(80);
+					const over = document.documentElement.scrollWidth - innerWidth;
+					a.textContent = was;
+					return over;
+				});
+				claim('N7: an 80-character source name in the failing list does not scroll the page sideways', sideways === 0, where, String(sideways));
 				claim('settings: each section leads with what is set now, in words', (await p.locator('.set-now').count()) >= 4, where);
 				claim('settings: each sent link says what became of it', r.sent.some((x) => /^Waiting for the next edition\./.test(x)) && r.sent.some((x) => /^Read for the edition of/.test(x)) && r.sent.some((x) => /^Could not be read: the site refused \(403\)/.test(x)), where, r.sent.join(' | '));
 				claim('settings: a link read for the edition shown links to where it ended; an older one says it in words', /^In The rest \/rest(#ri-[\w-]+)? \| In the cut list \/#(cut|trim-[\w-]+) \| In today's edition \/#claude-code-2-1-337$/.test(r.places.join(' | ')) && r.sent.some((x) => /^Read for the edition of 5\u00a0December, as a story\./.test(x)), where, `${r.places.join(' | ')} || ${r.sent.join(' | ')}`);
@@ -397,7 +415,7 @@ export async function widen(k: Kit) {
 			}],
 			['off', dirs.off, false, undefined, async (p, where) => {
 				const t = (await p.locator('.settings-head').innerText()).replace(/\u00a0/g, ' ');
-				claim('settings: with no key on the server, writes are off and it says so', /Changes are off: this server has no owner key set/.test(t) && (await p.evaluate(() => (document.querySelector('#depth') as HTMLButtonElement).disabled)), where);
+				claim('settings: with no key on the server, writes are off and it says so', /Changes are off: this server has no owner key set/.test(t) && (await p.evaluate(() => !document.querySelector('#depth') && !!document.querySelector('.set-values') && !/Each change is saved/.test(document.querySelector('main')!.textContent ?? ''))), where);
 			}],
 		];
 		let served = '';
@@ -475,6 +493,13 @@ export async function widen(k: Kit) {
 					claim('controls: the stories select opens with Enter, inside the screen', (await inView('[role="listbox"]')) === 'ok', where, await inView('[role="listbox"]'));
 					if (o.still) claim('controls: with reduced motion nothing animates as it opens', (await p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)) === 0, where);
 					if (o.forced) claim('controls: in forced colours an open list keeps its edge', (await p.evaluate(() => getComputedStyle(document.querySelector('[role="listbox"]')!).borderTopStyle)) === 'solid', where);
+					if (o.forced) {
+						// N6: the active option is seen without colour: underlined, and the chosen one has its rule
+						await p.keyboard.press('ArrowDown');
+						const act = await p.evaluate(() => { const h = document.querySelector('[role="option"][data-highlighted]'); const c = document.querySelector('[role="option"][data-selected] span[aria-hidden]') ?? document.querySelector('[role="option"] span[aria-hidden]'); return { line: h ? getComputedStyle(h).textDecorationLine : 'none', rule: c ? getComputedStyle(c).borderLeftStyle : 'none' }; });
+						claim('N6: in forced colours the active option is underlined and the chosen one keeps its rule', act.line.includes('underline') && act.rule === 'solid', where, JSON.stringify(act));
+						await p.keyboard.press('ArrowUp');
+					}
 					await shot(p, `controls-select-${tag}`);
 					await p.keyboard.press('ArrowDown');
 					await p.keyboard.press('Enter');
@@ -501,8 +526,8 @@ export async function widen(k: Kit) {
 					await p.waitForLoadState('networkidle');
 					claim('controls: the time moves with the arrows, 24-hour', (await p.locator('#time').innerText()).replace(/\s+/g, '') === '08:00', where, await p.locator('#time').innerText());
 					// a topic's fields open with Enter on Edit
-					await k.scrollTo(p, '.topic-edit', -60);
-					await p.locator('.topic-edit > button').first().focus();
+					await k.scrollTo(p, '.topic-open', -60);
+					await p.locator('.topic-open').first().focus();
 					await p.keyboard.press('Enter');
 					claim('controls: Edit opens the name and the words', await p.locator('#name-0').isVisible(), where);
 					claim('controls: the words field grows with its words', await p.locator('#words-0').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), where);
@@ -527,13 +552,16 @@ export async function widen(k: Kit) {
 			// the phone's contents: one "Jump to" control that lands the section's heading at the top
 			await open(390, 'light', '/settings', 'controls jump', async (p) => {
 				await p.locator('.jump-trigger').click();
-				await p.getByRole('option', { name: 'Sending links' }).click();
+				claim('H: "Jump to" is a text control with a chevron that opens the sections as links', (await p.locator('.jump-trigger').getAttribute('aria-expanded')) === 'true' && (await p.locator('.jump-list a').count()) >= 5 && (await p.locator('.jump-trigger').evaluate((b) => getComputedStyle(b).borderTopStyle)) === 'none', 'controls jump');
+				await p.locator('.jump-list a', { hasText: 'Sending links' }).click();
 				await p.waitForTimeout(400);
 				const top = await p.locator('#links-h').evaluate((el) => Math.round(el.getBoundingClientRect().top));
 				claim('settings: "Jump to" lands the section heading at the top, focused', top >= 0 && top <= 40 && (await p.evaluate(() => document.activeElement?.id)) === 'links-h', 'controls jump', String(top));
-				// the address shown for sending is the one the page was opened at, with Copy
+				// the address shown for sending is the one the page was opened at, with Copy (in the DOM, folded)
 				claim('settings: the address for sending is the one this page was opened at', (await p.locator('#share-address').innerText()) === `${BASE}/share?url=`, 'controls jump', await p.locator('#share-address').innerText());
-				claim('settings: on a phone, the phone\'s ways come first; a computer\'s is folded', (await p.locator('.send-way-open').isVisible()) && !(await p.locator('.bookmarklet').isVisible()), 'controls jump');
+				claim('settings: each way of sending from another app is behind its own named fold', (await p.locator('.send-way-open').count()) === 3 && !(await p.locator('.bookmarklet').isVisible()) && !(await p.locator('#share-address').isVisible()), 'controls jump');
+				await p.locator('.send-way-open', { hasText: 'iPhone' }).click();
+				claim('settings: the address and Copy are inside the phone\'s fold', await p.locator('#share-address').isVisible(), 'controls jump');
 			}, { key: true });
 			await open(1280, 'light', '/settings', 'controls toc', async (p) => {
 				await k.scrollTo(p, '#sources', 0);
@@ -550,7 +578,10 @@ export async function widen(k: Kit) {
 		const states: [string, string, (p: Page, where: string) => Promise<void>][] = [
 			['confirm', `/share?url=https%3A%2F%2Fwww.interconnects.ai%2Fp%2Fthe-state-of-open-models-december&title=${encodeURIComponent('<b>The state of open models</b>')}`, async (p, where) => {
 				const r = await p.evaluate(() => ({ link: document.querySelector('.share-url')?.textContent, h1: document.querySelector('main h1')?.textContent, b: document.querySelectorAll('main h1 b').length, button: document.querySelector('.share-do button')?.textContent, gap: document.querySelector('.share-do')!.getBoundingClientRect().top - document.querySelector('.share-page')!.getBoundingClientRect().bottom }));
-				claim('share: the page being sent is the heading (its title, as text), its address under it, then one button to send it', r.h1 === '<b>The state of open models</b>' && r.b === 0 && r.link === 'https://www.interconnects.ai/p/the-state-of-open-models-december' && r.button === 'Send for the next edition' && r.gap <= 24, where, JSON.stringify(r));
+				// N9: a quiet button is drawn in the second ink, not the browser's button black
+				const ink = await p.evaluate(() => { const t = document.createElement('span'); t.style.color = 'var(--ink-2)'; document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return { want: c, got: getComputedStyle(document.querySelector('.share-not')!).color }; });
+				claim('N9: a quiet button is in the second ink', ink.want === ink.got, where, JSON.stringify(ink));
+				claim('share: the page being sent is the heading (its title, as text), its address under it, then one button to send it', r.h1 === 'The state of open models' && r.b === 0 && r.link === 'https://www.interconnects.ai/p/the-state-of-open-models-december' && r.button === 'Send for the next edition' && r.gap <= 24, where, JSON.stringify(r));
 			}],
 			['invalid', `/share?url=${encodeURIComponent('<img src=x onerror="document.title=1">javascript:alert(1)')}`, async (p, where) => {
 				const r = await p.evaluate(() => ({ text: document.querySelector('main')?.textContent ?? '', img: document.querySelectorAll('main img').length, title: document.title }));
@@ -560,6 +591,11 @@ export async function widen(k: Kit) {
 			['longhost', `/share?url=${encodeURIComponent(`https://${'a-very-long-subdomain-name-for-testing'.repeat(1)}.${'and-another-long-label-here'}.example-blog.dev/p/1`)}`, async (p, where) => {
 				const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 				claim('share: a long host wraps, nothing scrolls sideways', o <= 0, where, `${o}px`);
+			}],
+			['notitle', `/share?url=${encodeURIComponent('https://www.anthropic.com/news/claude-walk')}`, async (p, where) => {
+				const r = await p.evaluate(() => ({ text: (document.querySelector('.share-page') as HTMLElement).innerText, link: document.querySelector('.share-url a')?.getAttribute('href') }));
+				const hosts = r.text.split('anthropic.com').length - 1;
+				claim('F18: with no title the host shows once; the whole address is one tap away', hosts === 1 && r.link === 'https://www.anthropic.com/news/claude-walk' && (await p.locator('.share-addr-open').count()) === 1, where, JSON.stringify(r));
 			}],
 			['empty', '/share', async (p, where) => claim('share: nothing to send says so', /Nothing came to send/.test(await p.locator('main').innerText()), where)],
 			['long', `/share?title=A%20post&text=${encodeURIComponent('https://example-blog.dev/posts/a-very-long-path-that-goes-on/and-on/without-a-single-space-in-it-to-break-at-2026-12-06?ref=share')}`, async (p, where) => claim('share: Android\'s text is taken when it is one whole address', (await p.locator('.share-url').innerText()).startsWith('https://example-blog.dev/posts/'), where)],
@@ -623,7 +659,8 @@ export async function widen(k: Kit) {
 				['too large', '/api/inbox', { method: 'POST', headers: same, body: JSON.stringify({ url: 'https://example.org/b', note: 'x'.repeat(10_000) }), cookie: true }, 413],
 				['a private address', '/api/inbox', { method: 'POST', headers: same, body: JSON.stringify({ url: 'http://10.0.0.1/admin' }), cookie: true }, 400],
 				['settings that do not fit', '/api/settings', { method: 'PUT', headers: same, body: JSON.stringify({ settings: { schemaVersion: 1 }, base: 'none' }), cookie: true }, 400],
-				['Saved that is not a list', '/api/saved', { method: 'POST', headers: same, body: JSON.stringify({ entries: 'all' }), cookie: true }, 400],
+				['Saved on the server (cut in round three)', '/api/saved', { method: 'POST', headers: same, body: JSON.stringify({ entries: [] }), cookie: true }, 404],
+				['a link kept for another Stet', '/api/inbox', { method: 'POST', headers: same, body: JSON.stringify({ url: 'https://example.org/other', installation: 'zzzzzzzzzzzzzzzz' }), cookie: true }, 409],
 			];
 			for (const [name, path, init, status] of cases) {
 				const r = await api(path, init);
@@ -660,16 +697,20 @@ export async function widen(k: Kit) {
 					await p.getByRole('button', { name: 'Use this key' }).click();
 					await p.locator('#key').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 					const c = await cookieOn(ctx);
-					claim('key: the right key opens the controls', (await p.locator('#key').count()) === 0 && !(await p.evaluate(() => (document.querySelector('#depth') as HTMLButtonElement).disabled)), where);
+					claim('key: the right key opens the controls', (await p.locator('#key').count()) === 0 && (await p.evaluate(() => !!document.querySelector('#depth') && !(document.querySelector('#depth') as HTMLButtonElement).disabled)), where);
 					claim('key: taking the key is said, and focus goes there', (await p.evaluate(() => document.activeElement?.id)) === 'key-taken' && /The key is taken/.test(await p.locator('#key-taken').innerText()), where);
 					claim('key: the device keeps a token in an httpOnly, strict cookie, not the key', !!c && c.httpOnly && c.sameSite === 'Strict' && !c.value.includes(WALK_KEY), where, JSON.stringify({ httpOnly: c?.httpOnly, sameSite: c?.sameSite }));
 					claim('key: the page cannot read the token', !(await p.evaluate(() => document.cookie)).includes(COOKIE), where);
 					await p.reload({ waitUntil: 'networkidle' });
 					claim('key: kept after a reload', (await p.locator('#key').count()) === 0 && (await p.locator('#device').innerText()).includes('This device has the owner key'), where);
 					await shot(p, `key-ok-${tag}`);
+					const names = await p.locator('#device button').evaluateAll((bs) => bs.map((b) => (b as HTMLElement).innerText.replace(/\s+/g, ' ').trim() + '|' + (b.getAttribute('aria-label') ?? '')));
+					claim('P3: every device sign-out button has its own name', new Set(names).size === names.length, where, names.join(' / '));
 					await p.getByRole('button', { name: 'Sign out this device' }).click();
 					await p.locator('#owner-key').waitFor({ timeout: 5000 }).catch(() => {});
+					await p.waitForTimeout(200);
 					claim('key: forgetting it closes the controls again', (await p.locator('#owner-key').count()) === 1 && !(await cookieOn(ctx)), where);
+					claim('N5: after signing out, focus is on the key field and the result is announced', (await p.evaluate(() => document.activeElement?.id)) === 'owner-key' && /signed out/i.test(await p.locator('main > [aria-live="polite"]').innerText()), where, `${await p.evaluate(() => document.activeElement?.id)} ${await p.locator('main > [aria-live="polite"]').innerText()}`);
 					// five wrong keys in a minute: a wait, said beside the field; the right key waits too
 					for (let i = 0; i < 5; i++) {
 						await p.locator('#owner-key').fill(`wrong-${i}`);
@@ -709,8 +750,8 @@ export async function widen(k: Kit) {
 					};
 					// a source row kept behind its kind's disclosure is opened first
 					const reveal = async (sel: string) => {
-						const closed = p.locator('.sources-rest', { has: p.locator(sel) }).locator('.sources-open[data-state="closed"]');
-						if (await closed.count()) await closed.click();
+						// a closed fold's rows are not made until it opens (N3): open the folds until the row is there
+						for (let i = 0; i < 8 && !(await p.locator(sel).count()) && (await p.locator('.sources-open[data-state="closed"]').count()); i++) await p.locator('.sources-open[data-state="closed"]').first().click();
 					};
 					const segs = () => p.locator('#time').innerText().then((t) => t.replace(/\s+/g, ''));
 					const setTime = async (v: string) => {
@@ -729,28 +770,33 @@ export async function widen(k: Kit) {
 						await p.keyboard.press('Enter');
 					};
 					const editTopic = async (i: number) => {
-						const t = p.locator(`.topic:nth-child(${i + 1}) .topic-edit > button`);
+						const t = p.locator(`.topic:nth-child(${i + 1}) .topic-open`);
 						if ((await t.getAttribute('data-state')) !== 'open') await t.click();
 					};
 					const text = async (sel: string, v: string) => { await p.locator(sel).fill(v); await p.locator(sel).press('Tab'); };
 					const steps: { name: string; act: (v: unknown) => Promise<void>; file: (x: Settings) => unknown; ui: () => Promise<unknown>; to: [unknown, unknown]; seen: unknown; said: string; says: RegExp }[] = [
-						{ name: 'the time', act: (v) => setTime(v as string), file: (x) => x.time, ui: segs, to: ['06:30', '08:15'], seen: '06:30', said: 'time-said', says: /^Changed: ready by 06:30\. Undo$/ },
-						{ name: 'the time zone', act: (v) => zone(v as string), file: (x) => x.timezone, ui: () => p.locator('#timezone').innerText().then((t) => t.split(',')[0]), to: ['Europe/Berlin', 'America/New_York'], seen: 'Europe/Berlin', said: 'timezone-said', says: /^Changed\. Times are now in this zone\. Undo$/ },
-						{ name: 'the number of stories', act: (v) => pick('#depth', String(v)), file: (x) => x.depth, ui: () => p.locator('#depth').innerText().then((t) => Number(t.trim())), to: [4, 9], seen: 4, said: 'depth-said', says: /^Changed: at most 4 stories\. Undo$/ },
-						{ name: 'a topic, on or off', act: async (v) => { if ((await p.locator('#on-0').getAttribute('aria-checked')) !== String(v)) await p.locator('#on-0').click(); }, file: (x) => x.topics[0].on, ui: () => p.locator('#on-0').getAttribute('aria-checked').then((c) => c === 'true'), to: [false, true], seen: false, said: 'on-0-said', says: /^Changed: off\. Undo$/ },
-						{ name: 'a topic\'s name', act: async (v) => { await editTopic(1); await text('#name-1', v as string); }, file: (x) => x.topics[1].name, ui: () => p.locator('label[for="on-1"]').innerText(), to: ['Models and weights', 'Open models'], seen: 'Models and weights', said: 'name-1-said', says: /^Changed: the topic is renamed\. Undo$/ },
-						{ name: 'a topic\'s words', act: async (v) => { await editTopic(1); await text('#words-1', v as string); }, file: (x) => x.topics[1].keywords.join('|'), ui: () => p.locator('#topic-1-words').innerText(), to: ['Qwen, Llama,  gemma , qwen', 'mistral'], seen: 'qwen, llama, gemma', said: 'words-1-said', says: /^Changed: .* looks for 3\swords\. Undo$/ },
-						{ name: 'a source, on or off', act: async (v) => { await reveal('#src-openai-news'); if ((await p.locator('#src-openai-news-on').getAttribute('aria-checked')) === String(v)) await p.locator('#src-openai-news-on').click(); }, file: (x) => x.sourcesOff.includes('openai-news'), ui: async () => { await reveal('#src-openai-news'); return (await p.locator('#src-openai-news-on').getAttribute('aria-checked')) !== 'true'; }, to: [true, false], seen: true, said: 'source-openai-news-said', says: /^Changed: off\. Undo$/ },
+						{ name: 'the time', act: (v) => setTime(v as string), file: (x) => x.time, ui: segs, to: ['06:30', '08:15'], seen: '06:30', said: 'time-said', says: /^Changed: ready by 06:30\.$/ },
+						{ name: 'the time zone', act: (v) => zone(v as string), file: (x) => x.timezone, ui: () => p.locator('#timezone').innerText().then((t) => t.split(',')[0]), to: ['Europe/Berlin', 'America/New_York'], seen: 'Europe/Berlin', said: 'timezone-said', says: /^Changed\. Times are now in this zone\.$/ },
+						{ name: 'the number of stories', act: (v) => pick('#depth', String(v)), file: (x) => x.depth, ui: () => p.locator('#depth').innerText().then((t) => Number(t.trim())), to: [4, 9], seen: 4, said: 'depth-said', says: /^Changed: at most 4 stories\.$/ },
+						{ name: 'a topic, on or off', act: async (v) => { if ((await p.locator('#on-0').getAttribute('aria-checked')) !== String(v)) await p.locator('#on-0').click(); }, file: (x) => x.topics[0].on, ui: () => p.locator('#on-0').getAttribute('aria-checked').then((c) => c === 'true'), to: [false, true], seen: false, said: 'on-0-said', says: /^Changed: off\.$/ },
+						{ name: 'a topic\'s name', act: async (v) => { await editTopic(1); await text('#name-1', v as string); }, file: (x) => x.topics[1].name, ui: () => p.locator('label[for="on-1"]').innerText(), to: ['Models and weights', 'Open models'], seen: 'Models and weights', said: 'name-1-said', says: /^Changed: the topic is renamed\.$/ },
+						{ name: 'a topic\'s words', act: async (v) => { await editTopic(1); await text('#words-1', v as string); }, file: (x) => x.topics[1].keywords.join('|'), ui: () => p.locator('#topic-1-words').innerText(), to: ['Qwen, Llama,  gemma , qwen', 'mistral'], seen: 'qwen, llama, gemma', said: 'words-1-said', says: /^Changed: .* looks for 3\swords\.$/ },
+						{ name: 'a source, on or off', act: async (v) => { await reveal('#src-openai-news'); if ((await p.locator('#src-openai-news-on').getAttribute('aria-checked')) === String(v)) await p.locator('#src-openai-news-on').click(); }, file: (x) => x.sourcesOff.includes('openai-news'), ui: async () => { await reveal('#src-openai-news'); return (await p.locator('#src-openai-news-on').getAttribute('aria-checked')) !== 'true'; }, to: [true, false], seen: true, said: 'source-openai-news-said', says: /^Changed: off\.$/ },
 					];
 					const norm = (v: unknown) => (typeof v === 'string' && v.includes(',') ? v.split(',').map((x) => x.trim().toLowerCase()).filter((x, i, a) => x && a.indexOf(x) === i).join('|') : v);
 					for (const st of steps) {
 						const where1 = `${where} ${st.name}`;
 						const before = puts;
+						// F14: what is said under a control takes room kept for it; nothing moves (a fold is opened first: that move is the reader's)
+						if (st.name === 'a source, on or off') { await reveal('#src-openai-news'); await p.waitForTimeout(150); }
+						await p.evaluate(() => { const w = window as never as { __sh: number; __so?: PerformanceObserver }; w.__sh = 0; if (!w.__so) { w.__so = new PerformanceObserver((l) => { for (const e of l.getEntries()) w.__sh += (e as never as { value: number }).value; }); w.__so.observe({ type: 'layout-shift' }); } });
 						await st.act(st.to[0]);
 						await settle();
+						const moved = await p.evaluate(() => (window as never as { __sh: number }).__sh);
+						if (st.name === 'a topic, on or off' || st.name === 'a source, on or off') claim(`F14: changing ${st.name} moves nothing`, moved < 0.001, where1, moved.toFixed(4));
 						const got = await said(st.said);
-						claim(`settings: changing ${st.name} saves it once and says so under it, with Undo`, st.says.test(got) && puts - before === 1 && (await p.locator(`#${st.said}`).getByRole('button', { name: 'Undo' }).count()) === 1 && JSON.stringify(st.file(file())) === JSON.stringify(norm(st.to[0])) && !validateSettings(file()).length, where1, `${got} / ${puts - before} saves / ${JSON.stringify(st.file(file()))} / ${validateSettings(file()).join(', ')}`);
-						claim(`settings: the change to ${st.name} is announced politely`, (await live()).replace(/\s+/g, ' ').startsWith(got.replace(/ Undo$/, '')), where1, await live());
+						claim(`settings: changing ${st.name} saves it once and says "Saved." under it, with Undo`, got === 'Saved. Undo' && puts - before === 1 && (await p.locator(`#${st.said}`).getByRole('button', { name: 'Undo' }).count()) === 1 && JSON.stringify(st.file(file())) === JSON.stringify(norm(st.to[0])) && !validateSettings(file()).length, where1, `${got} / ${puts - before} saves / ${JSON.stringify(st.file(file()))} / ${validateSettings(file()).join(', ')}`);
+						claim(`settings: the change to ${st.name} is announced politely, in full`, st.says.test((await live()).replace(/\s+/g, ' ').trim()), where1, await live());
 						claim(`settings: nothing fixed covers the page after a change (no bar over the tab bar)`, (await p.locator('.set-status').count()) === 0, where1);
 						await check(p, where1, { marks: false });
 						if (st.name === 'the time') await shot(p, `settings-saved-${tag}`);
@@ -763,6 +809,10 @@ export async function widen(k: Kit) {
 						await p.locator(`#${st.said}`).getByRole('button', { name: 'Undo' }).click({ timeout: 3000 }).catch(() => {});
 						await settle();
 						claim(`settings: Undo takes ${st.name} back`, (await said(st.said)).startsWith('Undone.') && JSON.stringify(st.file(file())) === JSON.stringify(norm(st.to[0])), where1, `${await said(st.said)} ${JSON.stringify(st.file(file()))}`);
+						claim(`P3: no second Undo after Undo (${st.name})`, (await said(st.said)) === 'Undone.' && (await p.getByRole('button', { name: 'Undo' }).count()) === 0, where1, await said(st.said));
+						const fid = await p.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a?.closest('#time') ? 'time' : a?.id || ''; });
+						const want5 = { 'the time': 'time', 'the time zone': 'timezone', 'the number of stories': 'depth', 'a topic, on or off': 'on-0', "a topic's name": 'name-1', "a topic's words": 'words-1', 'a source, on or off': 'src-openai-news-on' }[st.name];
+						claim(`N5: after Undo, focus is on the control that changed (${st.name})`, fid === want5, where1, fid);
 						await p.reload({ waitUntil: 'networkidle' });
 						claim(`settings: ${st.name}, undone, is kept after a reload`, JSON.stringify(await st.ui()) === JSON.stringify(st.seen), where1, JSON.stringify(await st.ui()));
 					}
@@ -806,11 +856,13 @@ export async function widen(k: Kit) {
 					await settle();
 					const added = file().sourcesAdded.find((a) => a.url === 'https://github.com/vercel/ai');
 					const row = p.locator(`#src-${added?.id}`);
-					claim('settings: adding a source saves it, under its own name, and lists it at once', !!added && added.name === 'vercel/ai' && /^user-[a-z0-9]{10}$/.test(added.id) && (await row.count()) === 1 && /^Added vercel\/ai\. The next run reads it\. Undo$/.test(await said(`source-${added.id}-said`)), where, `${JSON.stringify(added)} ${await row.count()}`);
+					claim('settings: adding a source saves it, under its own name, and lists it at once', !!added && added.name === 'vercel/ai' && /^user-[a-z0-9]{10}$/.test(added.id) && (await row.count()) === 1 && (await said(`source-${added.id}-said`)) === 'Saved. Undo' && /Added vercel\/ai\. The next run reads it\./.test(await live()), where, `${JSON.stringify(added)} ${await row.count()}`);
 					// a refused address after it: said at the field, focused, announced; the success line and its Undo go (F5)
 					await p.locator('#add-url').fill('http://192.168.0.1/feed');
+					await p.evaluate(() => { (window as never as { __sh: number }).__sh = 0; });
 					await p.getByRole('button', { name: 'Add', exact: true }).click();
 					await p.waitForTimeout(200);
+					claim('F14: a refused address moves nothing', (await p.evaluate(() => (window as never as { __sh: number }).__sh)) < 0.001, where, String(await p.evaluate(() => (window as never as { __sh: number }).__sh)));
 					const err = await said('url-said');
 					claim('settings: an address on a private network is refused at the field, which takes focus', /private network/.test(err) && (await p.evaluate(() => document.activeElement?.id)) === 'add-url' && (await p.locator('#add-url').getAttribute('aria-invalid')) === 'true' && (await live()) === err, where, err);
 					claim('settings: after a refusal no earlier "Added" line or its Undo is left', (await p.getByRole('button', { name: 'Undo' }).count()) === 0 && !/Added vercel/.test(await p.locator('main').innerText()), where);
@@ -879,8 +931,7 @@ export async function widen(k: Kit) {
 						}
 					}
 					claim('keyboard: after a change, every control on Settings is reached, in view, uncovered, with a visible focus ring', hidden === 0 && stops > 40, where, `${hidden} of ${stops}, the last ${last}: ${seen.slice(0, 3).join('; ')}`);
-					const closed = p.locator('.sources-rest', { has: p.locator('#src-deepmind-blog') }).locator('.sources-open[data-state="closed"]');
-					if (await closed.count()) await closed.click();
+					for (let i = 0; i < 8 && !(await p.locator('#src-deepmind-blog').count()) && (await p.locator('.sources-open[data-state="closed"]').count()); i++) await p.locator('.sources-open[data-state="closed"]').first().click();
 					await p.locator('#src-deepmind-blog-on').focus();
 					await p.keyboard.press('Space');
 					await p.waitForLoadState('networkidle');
@@ -938,6 +989,21 @@ export async function widen(k: Kit) {
 					claim('share: Send sends it, says so, and puts focus on what it says', links(dirs.flow).some((l) => l.includes(shared)) && (await p.evaluate(() => !!document.activeElement?.classList.contains('share-said'))), where);
 					await screen(p, where, `share-sent-${tag}`);
 				}, { key: true });
+				// N15: without JavaScript, Send is a plain form post, and the page says what happened
+				if (w === 390) {
+					const nojs = `https://www.interconnects.ai/p/walk-nojs-${tag}`;
+					const ctx = await k.context(browser, w, s, { js: false });
+					try {
+						await keyed(ctx);
+						const p = await ctx.newPage();
+						await p.goto(`${BASE}/share?url=${encodeURIComponent(nojs)}`, { waitUntil: 'load' });
+						await p.getByRole('button', { name: 'Send for the next edition' }).click();
+						await p.waitForURL(/sent=/, { timeout: 5000 }).catch(() => {});
+						claim('N15: without JavaScript, Send posts the form, the link is sent, and the page says so', links(dirs.flow).some((l) => l.includes(nojs)) && /sent=sent/.test(p.url()) && /^Sent\./.test(await p.locator('.share-said').innerText()), `flow-share-nojs ${tag}`, `${p.url()} ${await p.locator('.share-said').innerText().catch(() => '')}`);
+					} finally {
+						await ctx.close();
+					}
+				}
 				// /share sent here by another site: shown, and sent only when the reader says so
 				const cross = `https://www.interconnects.ai/p/walk-cross-${tag}`;
 				const other = BASE.replace('127.0.0.1', 'localhost');
@@ -945,7 +1011,7 @@ export async function widen(k: Kit) {
 					const where = `flow-share-cross ${tag}`;
 					await p.goto(`${other}/saved`, { waitUntil: 'networkidle' });
 					await p.evaluate((u) => (location.href = u), `${BASE}/share?url=${encodeURIComponent(cross)}`);
-					await p.locator('.share-url').waitFor();
+					await p.locator('.share-url').waitFor({ state: 'attached' });
 					await p.waitForTimeout(300);
 					claim('share: sent here by another site, nothing is sent until the reader says so', !links(dirs.flow).some((l) => l.includes(cross)) && (await p.locator('.share-do button').count()) === 1, where);
 					await p.getByRole('button', { name: 'Send for the next edition' }).click();
@@ -987,45 +1053,9 @@ export async function widen(k: Kit) {
 					await p.locator('.saved-list').waitFor({ timeout: 5000 }).catch(() => {});
 					const got = await p.locator('.saved-item .rest-row').first().innerText().catch(() => '');
 					claim('Saved: a row of the rest is there, whole, saying where it came from', got.includes(title ?? '@') && /From the rest of No\. 1, 6 December/.test(got.replace(/ /g, ' ')) && /Not transcribed/.test(got), where, got.slice(0, 160));
-					claim('Saved: without the key, it says Saved stays on this device', /^Kept on this device only\./.test(await p.locator('.saved-sync').innerText()), where);
+					claim('Saved: it says, once, that saves are kept on this device', (await p.locator('.saved-kept').count()) === 1 && /^Saves are kept on this device only\./.test(await p.locator('.saved-kept').innerText()), where);
 					await screen(p, where, `saved-rest-${tag}`);
 				});
-				// two devices with the key: what one saves, the other has; what one removes, the other loses
-				const a = await k.context(browser, w, s);
-				const b = await k.context(browser, w, s);
-				try {
-					await keyed(a);
-					await keyed(b);
-					const pa = await a.newPage();
-					const pb = await b.newPage();
-					k.watch(pa, `flow-sync a ${tag}`);
-					k.watch(pb, `flow-sync b ${tag}`);
-					await pa.goto(`${BASE}/rest`, { waitUntil: 'networkidle' });
-					const row = pa.locator('#repos .ri').first();
-					const id = await row.locator('.save').getAttribute('data-save-id');
-					await row.locator('.save').click();
-					await pa.waitForTimeout(1200);
-					const server = json<{ entries: { id: string; item?: unknown }[] }>(dirs.flow, 'reader/saved.json').entries.find((e) => e.id === id);
-					claim('sync: a save reaches the server', !!server?.item, `flow-sync ${tag}`, String(id));
-					await pb.goto(`${BASE}/saved`, { waitUntil: 'networkidle' });
-					await pb.waitForFunction((i) => !!document.querySelector(`.saved-item .save[data-save-id="${i}"]`), id, { timeout: 5000 }).catch(() => {});
-					claim('sync: the other device has it', (await pb.locator(`.saved-item .save[data-save-id="${id}"]`).count()) === 1, `flow-sync ${tag}`);
-					claim('sync: Saved says it is the same on each device', /the same on your other devices/.test(await pb.locator('.saved-sync').innerText()), `flow-sync ${tag}`, await pb.locator('.saved-sync').innerText());
-					await check(pb, `flow-sync b ${tag}`, { marks: false });
-					await shot(pb, `sync-b-${tag}`);
-					await pb.locator(`.saved-item .save[data-save-id="${id}"]`).click();
-					await pb.waitForTimeout(1200);
-					const gone = json<{ entries: { id: string; item?: unknown }[] }>(dirs.flow, 'reader/saved.json').entries.find((e) => e.id === id);
-					claim('sync: a removal is kept on the server as a tombstone', !!gone && !gone.item, `flow-sync ${tag}`);
-					await pa.goto(`${BASE}/saved`, { waitUntil: 'networkidle' });
-					await pa.waitForTimeout(1000);
-					await pa.reload({ waitUntil: 'networkidle' });
-					await pa.waitForTimeout(500);
-					claim('sync: removed on one device, it is gone from the other', (await pa.locator(`.saved-item .save[data-save-id="${id}"]`).count()) === 0, `flow-sync ${tag}`);
-				} finally {
-					await a.close();
-					await b.close();
-				}
 			}
 		}
 
@@ -1047,11 +1077,18 @@ export async function widen(k: Kit) {
 						else await p.locator(`.tabs a[href="${{ Today: '/', 'The rest': '/rest', Saved: '/saved' }[to]}"]:visible`).click();
 						return h1();
 					};
+					// N8: Today's layout is the same before and after the other pages' stylesheets came in
+					const layout = () => p.evaluate(() => [...document.querySelectorAll('main *')].map((e) => { const r = e.getBoundingClientRect(); return `${e.tagName}${Math.round(r.top + scrollY)}:${Math.round(r.left)}:${Math.round(r.width)}x${Math.round(r.height)}`; }).join('|'));
+					const before = await layout();
 					const route = ['The rest', 'Saved', 'Settings', 'Today', 'Settings', 'The rest', 'Today', 'Saved', 'The rest', 'Settings', 'Saved', 'Today'];
 					for (const to of route) {
 						const got = await go(to);
 						claim(`nav online: to ${to}`, got === to, where, got);
 					}
+					await p.evaluate(() => scrollTo(0, 0));
+					await p.waitForTimeout(300);
+					const after = await layout();
+					claim('N8: Today\'s layout is identical after visiting Settings and The rest', before === after, where, before === after ? '' : `${before.length} vs ${after.length}: ${[...before.split('|')].find((x, i) => x !== after.split('|')[i])}`);
 					// everything kept, then no connection
 					const kept = () => p.evaluate(async () => {
 						// pages are kept per build (stet-pages-<version>)
@@ -1063,7 +1100,7 @@ export async function widen(k: Kit) {
 					await ctx.setOffline(true);
 					for (const to of route) {
 						const got = await go(to);
-						const r = await p.evaluate(() => ({ notice: (document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent != null, rows: document.querySelectorAll('.ri').length, off: (document.querySelector('#depth') as HTMLButtonElement | null)?.disabled }));
+						const r = await p.evaluate(() => ({ notice: (document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent != null, rows: document.querySelectorAll('.ri').length, off: !!document.querySelector('.set-values') && !document.querySelector('#depth') }));
 						const ok = got === to && (to === 'The rest' ? r.notice && r.rows > 0 : to === 'Settings' ? r.notice && r.off === true : to === 'Today' ? r.notice : true);
 						claim(`nav offline: to ${to}, the kept copy, said to be offline${to === 'Settings' ? ', read-only' : ''}`, ok, where, `${got} ${JSON.stringify(r)}`);
 						if (to === 'The rest' || to === 'Settings') {
@@ -1080,7 +1117,7 @@ export async function widen(k: Kit) {
 					if (w === 390) {
 						const off = `https://www.interconnects.ai/p/walk-offline-${tag}`;
 						await p.goto(`${BASE}/share?url=${encodeURIComponent(off)}`, { waitUntil: 'load' });
-						await p.locator('.share-url').waitFor({ timeout: 6000 }).catch(() => {});
+						await p.locator('.share-url').waitFor({ state: 'attached', timeout: 6000 }).catch(() => {});
 						claim('offline: /share shows the link that came, from its own address', (await p.locator('.share-url').innerText().catch(() => '')) === off, where);
 						await p.getByRole('button', { name: 'Send for the next edition' }).click();
 						await p.waitForTimeout(300);
@@ -1103,9 +1140,61 @@ export async function widen(k: Kit) {
 		}
 	}
 
+	// ------------------------------------------------------------------ speed at 4x CPU (N2, N3)
+
+	if (want('perf')) {
+		await serve(dirs.flow, { key: WALK_KEY });
+		for (const [w, s] of [[390, 'light'], [1280, 'dark']] as const) {
+			const where = `perf ${w}-${s}`;
+			console.log(where);
+			await open(w, s, '/', where, async (p, ctx) => {
+				const cdp = await ctx.newCDPSession(p);
+				await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+				await p.addInitScript(() => {
+					(window as never as { __lt: number[] }).__lt = [];
+					new PerformanceObserver((l) => { for (const e of l.getEntries()) (window as never as { __lt: number[] }).__lt.push(Math.round(e.duration)); }).observe({ type: 'longtask', buffered: true });
+				});
+				for (let run = 0; run < 2; run++) {
+					await p.goto(BASE + '/settings', { waitUntil: 'networkidle' });
+					await p.waitForTimeout(1500);
+					const lt = await p.evaluate(() => (window as never as { __lt: number[] }).__lt);
+					claim('N3: Settings loads at 4x CPU with no task over 250 ms', Math.max(0, ...lt) <= 250, where, `run ${run}: ${lt.join(' ')} ms`);
+					console.log(`  ${where} run ${run}: long tasks ${lt.join(' ') || 'none'} ms`);
+				}
+				await k.scrollTo(p, '#timezone', -60);
+				// open: from the press to the list painted, measured in the page
+				const openMs = await p.evaluate(() => new Promise<number>((done) => {
+					const t0 = performance.now();
+					(document.querySelector('#timezone') as HTMLElement).click();
+					const wait = () => (document.querySelector('[role="option"]') ? requestAnimationFrame(() => setTimeout(() => done(performance.now() - t0))) : requestAnimationFrame(wait));
+					wait();
+				}));
+				const first = await p.evaluate(() => ({ n: document.querySelectorAll('[role="option"]').length, top: (document.querySelector('[role="option"]') as HTMLElement | null)?.innerText ?? '', chosen: !!document.querySelector('[role="option"] span[aria-hidden]') }));
+				claim('N2: the zone list opens at 4x CPU in under 200 ms', openMs < 200, where, `${Math.round(openMs)} ms`);
+				console.log(`  ${where}: zone list open ${Math.round(openMs)} ms`);
+				claim('N2: it opens at the current zone, with the common ones, not all 419', first.n > 1 && first.n <= 51 && first.chosen && /Tashkent/.test(first.top), where, JSON.stringify(first));
+				await p.waitForTimeout(300);
+				const keyMs = await p.evaluate(() => new Promise<number>((done) => {
+					const input = document.querySelector('[data-slot="command-input"], [role="combobox"] input, input[aria-label="Find a time zone"]') as HTMLInputElement;
+					const before = document.querySelectorAll('[role="option"]').length;
+					const t0 = performance.now();
+					input.value = 'a';
+					input.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'a', inputType: 'insertText' }));
+					const wait = () => (document.querySelectorAll('[role="option"]').length !== before ? requestAnimationFrame(() => setTimeout(() => done(performance.now() - t0))) : performance.now() - t0 > 2000 ? done(9999) : requestAnimationFrame(wait));
+					wait();
+				}));
+				const n = await p.locator('[role="option"]').count();
+				console.log(`  ${where}: first keystroke ${Math.round(keyMs)} ms, ${n} rows`);
+				claim('N2: the first keystroke shows at most 50 matches, at 4x CPU in under 200 ms', keyMs < 200 && n <= 50 && n > 0, where, `${Math.round(keyMs)} ms, ${n} rows`);
+				await p.keyboard.press('Escape');
+				await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+			}, { key: true });
+		}
+	}
+
 	if (want('flow')) {
 		const wrote = (readdirSync(join(dirs.flow, 'reader')) as string[]).sort();
-		claim('writes: the app wrote only inside reader/, mode 700, and left no temp files', outside(dirs.flow) === flowBefore && (statSync(join(dirs.flow, 'reader')).mode & 0o777) === 0o700 && wrote.every((f) => ['links.jsonl', 'saved.json', 'settings.json', 'sessions.json', 'writer.lock'].includes(f)), 'flow data', wrote.join(' '));
+		claim('writes: the app wrote only inside reader/, mode 700, and left no temp files', outside(dirs.flow) === flowBefore && (statSync(join(dirs.flow, 'reader')).mode & 0o777) === 0o700 && wrote.every((f) => ['links.jsonl', 'settings.json', 'sessions.json', 'install.json', 'writer.lock.db'].includes(f)), 'flow data', wrote.join(' '));
 	}
 
 	// ------------------------------------------------------------------ the pipeline's edition: The rest, read only

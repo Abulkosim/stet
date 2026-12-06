@@ -18,7 +18,7 @@ delete process.env.STET_ORIGIN;
 delete process.env.PROTOCOL_HEADER;
 delete process.env.HOST_HEADER;
 
-const { POST, DELETE } = await import('../../src/lib/server/handlers/owner.ts');
+const { POST, DELETE, backPath } = await import('../../src/lib/server/handlers/owner.ts');
 const { limiter } = await import('../../src/lib/server/owner.ts');
 const { releaseAll } = await import('../../src/lib/server/lock.ts');
 
@@ -149,9 +149,42 @@ test('review 4, finding 10: sign out every device', async () => {
 	assert.equal(ownerOf(c.jar.get('stet_owner')!.value), 'ok');
 });
 
+test('B2: sign-out on a process that only reads is a true failure: the session stays, the cookie stays', async () => {
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+	await POST(a.ev);
+	const id = a.jar.get('stet_owner')!.value;
+	// another process holds the writer lock
+	releaseAll();
+	const { DatabaseSync } = await import('node:sqlite');
+	const other = new DatabaseSync(join(data, 'reader/writer.lock.db'));
+	other.exec('BEGIN EXCLUSIVE');
+	try {
+		for (const url of [undefined, `https://${HOST}/api/owner?all=1`]) {
+			const out = event({ method: 'DELETE', jar: a.jar, url });
+			const res = await DELETE(out.ev);
+			assert.equal(res.status, 503, url);
+			assert.equal((await res.json()).error, 'read-only');
+			assert.equal(a.jar.get('stet_owner')?.value, id, 'the cookie is kept: it still works');
+		}
+		const { ownerOf } = await import('../../src/lib/server/owner.ts');
+		assert.equal(ownerOf(id), 'ok', 'and the session was not ended');
+	} finally {
+		other.exec('ROLLBACK');
+		other.close();
+	}
+});
+
+test('B4: the key form goes back only to a real route; the share page keeps its link', () => {
+	assert.equal(backPath('/settings'), '/settings');
+	assert.equal(backPath('/share?url=https%3A%2F%2Fexample.org%2Fa'), '/share?url=https%3A%2F%2Fexample.org%2Fa');
+	assert.equal(backPath('/share?url=javascript%3Aalert(1)'), '/share');
+	for (const bad of ['/.//evil.example.com/x', '//evil.example.com', '/\\evil.example.com', '/settings/../..//evil.example.com', 'https://evil.example.com/settings', '/api/owner', '/nowhere', '', undefined])
+		assert.equal(backPath(bad), '/settings', String(bad));
+});
+
 test('the writer lock: the folder holds only reader/, with the sessions and the lock', () => {
 	assert.deepEqual(readdirSync(data), ['reader']);
-	assert.deepEqual(readdirSync(join(data, 'reader')).sort(), ['sessions.json', 'writer.lock']);
+	assert.deepEqual(readdirSync(join(data, 'reader')).sort(), ['sessions.json', 'writer.lock.db']);
 	releaseAll();
 	rmSync(data, { recursive: true });
 });

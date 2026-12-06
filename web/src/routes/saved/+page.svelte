@@ -34,18 +34,9 @@
 	const count = $derived(saved.items.length);
 	const removed = $derived(shown.filter((s) => !saved.has(s.id)).length);
 
+	// said once, quietly: where saves live, and any this version cannot read (kept, not shown)
+	const whereWords = $derived(`Saves are kept on this device only.${saved.unknown ? ` ${plural(saved.unknown, 'more is', 'more are')} stored that this version of Stet cannot read; ${saved.unknown === 1 ? 'it is' : 'they are'} kept as ${saved.unknown === 1 ? 'it is' : 'they are'}.` : ''}`);
 	/** A first-version trim, as a whole cut item for display. */
-	// where Saved stands with the owner's other devices (saved.svelte.ts)
-	const syncWords = $derived(
-		saved.synced.state === 'off' ? 'Kept on this device only. With the owner key, entered once in Settings, Saved is the same on each of your devices.'
-		: saved.synced.state === 'offline' ? 'Kept on this device. No connection, so changes reach your other devices when it is back.'
-		: saved.synced.state === 'failed' && saved.synced.reason === 'clock' ? "Kept on this device. Its clock is more than a day ahead of Stet's, so its changes were not taken. Set the clock right and come back to this page."
-		: saved.synced.state === 'failed' && saved.synced.reason === 'full' ? 'Kept on this device. Saved on Stet is full, so these changes did not reach your other devices. Remove some saved items to make room.'
-		: saved.synced.state === 'failed' && saved.synced.reason === 'damaged' ? "Kept on this device. Stet's copy of Saved failed its checks, so it was left as it is and nothing was synced. Its log says what is wrong."
-		: saved.synced.state === 'failed' && saved.synced.reason === 'read-only' ? 'Kept on this device. Another copy of Stet is writing to its data folder, so changes are not taken for now.'
-		: saved.synced.state === 'failed' ? 'Kept on this device. The last attempt to reach your other devices did not go through; Stet tries again when you come back to this page.'
-		: 'Kept on this device and the same on your other devices.',
-	);
 	const legacyTrim = (it: SavedItem): TrimT => ({ id: it.id, title: String(it.title ?? ''), source: String(it.source ?? ''), kind: 'post', url: String(it.url ?? ''), why: typeof it.why === 'string' ? it.why : '' });
 </script>
 
@@ -79,13 +70,13 @@
 					</li>
 				{/each}
 			</ol>
-			<p class="saved-sync">{syncWords}</p>
+			<p class="saved-kept">{whereWords}</p>
 		{:else}
 			<div class="saved-empty">
 				<p class="lead">Nothing saved yet.</p>
 				<div class="margin"><span class="stet-mark example" aria-hidden="true"><span class="stet-word">stet</span><svg viewBox="0 0 48 28"><path d="M40.6 6.4C34.8 1.9 12.6 1.6 6.3 8.1 1.9 12.7 5.1 22.6 20.4 23.6c12.8.8 22.4-2.9 22.2-10.1C42.4 8.3 35.7 4.6 27.4 4.4" /></svg></span></div>
 				<p>Tap Save beside a story, or beside anything that was cut, and it is kept here, whole, with this mark. Saved items read without a connection, after newer editions have come out.</p>
-				<p class="saved-sync">{syncWords}</p>
+				<p class="saved-kept">{whereWords}</p>
 			</div>
 		{/if}
 	{:else}

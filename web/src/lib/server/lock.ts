@@ -1,118 +1,120 @@
-// One writer per data folder (review 4, finding 18). Every write here is read, checked and
-// replaced by one process (files.ts serial() orders them inside it); a second web process
-// on the same folder would check against what the first is about to replace. So the first
-// process to write takes data/reader/writer.lock (its pid and when it started); another
-// live process that finds it serves read-only and says so. A lock left by a process that
-// is gone (or a pid now used by another program) is taken over. The lock goes when the
-// process exits.
+// One writer per data folder (Codex app-5, P1 7; the coordinator's B3). Every write here
+// is read, checked and replaced by one process (files.ts serial() orders them inside it);
+// a second web process on the same folder would check against what the first is about to
+// replace. So the first process to write holds an exclusive SQLite transaction on
+// data/reader/writer.lock.db for as long as it lives. The kernel holds that lock for the
+// process and drops it when the process ends, however it ends: there is no lock file to
+// half-write, no stale lock to guess about, and no takeover two starters could both make.
+// Another process finds it busy and serves read-only, and says so. (The pipeline holds its
+// run lock the same way.)
+//
+// The private folder (reader/, mode 700, a real folder of this process's own) is checked
+// before the lock database is opened, so nothing is made through a link.
 
-import { openSync, writeSync, closeSync, unlinkSync, readFileSync, mkdirSync, lstatSync, constants } from 'node:fs';
-import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, lstatSync, chmodSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = constants;
+/** mine: this process writes; other: another process does; unsafe: reader/ is a link or not this process's own. */
+export type Writer = 'mine' | 'other' | 'unsafe';
 
-export type Writer = 'mine' | 'other';
+const held = new Map<string, DatabaseSync>();
 
-/** When a process started, from /proc (Linux), so a reused pid is told apart; null elsewhere. */
-export function startOf(pid: number): string | null {
+const uid = () => (typeof process.getuid === 'function' ? process.getuid() : -1);
+
+/** reader/ made if missing (mode 700) and checked: a real folder this process owns. Throws otherwise. */
+function privateDirSync(dir: string): void {
+  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // the 22nd field, counted after the command name (which may hold spaces) ends
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
+    mkdirSync(dir, { mode: 0o700 });
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
+  const st = lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('reader: not a real folder');
+  if (uid() >= 0 && st.uid !== uid()) throw new Error("reader: not this process's folder");
+  if (st.mode & 0o077) chmodSync(dir, 0o700);
 }
 
-const held = new Map<string, string>();
-let hooked = false;
-
-function release() {
-  for (const file of held.values()) {
-    try {
-      const v = JSON.parse(readFileSync(file, 'utf8'));
-      if (v?.pid === process.pid) unlinkSync(file);
-    } catch {
-      /* gone already */
-    }
-  }
-  held.clear();
-}
-
-/** Who holds the lock now, without taking it. */
-export function lockHolder(dataDir: string): Writer | 'none' {
-  if (held.has(dataDir)) return 'mine';
-  const file = join(dataDir, 'reader', 'writer.lock');
-  let v: { pid?: unknown; start?: unknown };
-  let age = 0;
-  try {
-    const st = lstatSync(file);
-    if (!st.isFile()) return 'other';
-    age = Date.now() - st.mtimeMs;
-    v = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'none';
-    // half written: by a process still writing it, or by one that died doing so
-    return e instanceof SyntaxError && age > 5_000 ? 'none' : 'other';
-  }
-  const pid = typeof v?.pid === 'number' ? v.pid : NaN;
-  if (!Number.isInteger(pid) || pid <= 0) return 'none';
-  if (pid === process.pid) return 'mine';
-  if (!alive(pid)) return 'none';
-  const start = startOf(pid);
-  if (typeof v.start === 'string' && start !== null && start !== v.start) return 'none';
-  return 'other';
-}
-
-/** Takes the lock for this process if it can: 'mine', or 'other' when a live process has it. */
+/** Takes the lock for this process if it can: 'mine'; 'other' when another process holds it; 'unsafe' when reader/ is not safe to write in. */
 export function takeWriter(dataDir: string): Writer {
   if (held.has(dataDir)) return 'mine';
   const dir = join(dataDir, 'reader');
-  const file = join(dir, 'writer.lock');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const fd = openSync(file, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, start: startOf(process.pid), at: new Date().toISOString() }) + '\n');
-      } finally {
-        closeSync(fd);
-      }
-      held.set(dataDir, file);
-      if (!hooked) {
-        hooked = true;
-        process.once('exit', release);
-      }
-      return 'mine';
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return 'other';
-    }
-    const who = lockHolder(dataDir);
-    if (who === 'other') return 'other';
-    if (who === 'mine') {
-      held.set(dataDir, file);
-      return 'mine';
-    }
-    // left by a process that is gone: take it over
-    try {
-      unlinkSync(file);
-    } catch {
-      /* another process took it over first */
-    }
+  try {
+    privateDirSync(dir);
+  } catch {
+    return 'unsafe';
   }
-  return lockHolder(dataDir) === 'mine' ? 'mine' : 'other';
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(join(dir, 'writer.lock.db'));
+    db.exec('PRAGMA busy_timeout = 0');
+    // no journal file beside it: this transaction never writes
+    db.exec('PRAGMA journal_mode = MEMORY');
+    db.exec('BEGIN EXCLUSIVE');
+  } catch {
+    try {
+      db?.close();
+    } catch {
+      /* closed */
+    }
+    return 'other';
+  }
+  held.set(dataDir, db);
+  return 'mine';
 }
 
-/** For tests: forget the locks this process holds (and remove their files). */
+/**
+ * Who holds the lock, without taking it and without making anything: for pages that only
+ * read. 'none' when no process writes (the first write will take it).
+ */
+export function lockHolder(dataDir: string): Writer | 'none' {
+  if (held.has(dataDir)) return 'mine';
+  const dir = join(dataDir, 'reader');
+  let st;
+  try {
+    st = lstatSync(dir);
+  } catch {
+    return 'none';
+  }
+  if (st.isSymbolicLink() || !st.isDirectory() || (uid() >= 0 && st.uid !== uid())) return 'unsafe';
+  const file = join(dir, 'writer.lock.db');
+  try {
+    if (!lstatSync(file).isFile()) return 'unsafe';
+  } catch {
+    return 'none';
+  }
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 0');
+    // a read needs a shared lock, which the writer's exclusive one refuses
+    db.prepare('SELECT count(*) FROM sqlite_master').get();
+    return 'none';
+  } catch {
+    return 'other';
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* closed */
+    }
+  }
+}
+
+/** For tests: let go of every lock this process holds. */
 export function releaseAll(): void {
-  release();
+  for (const db of held.values()) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* none open */
+    }
+    try {
+      db.close();
+    } catch {
+      /* closed */
+    }
+  }
+  held.clear();
 }

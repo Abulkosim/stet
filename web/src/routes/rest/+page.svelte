@@ -17,8 +17,8 @@
 	 * shape: the title is the link to the original (three lines at most, the outbound mark
 	 * kept), Save in the 52px margin, then one line in label type: what it is (in Threads,
 	 * Post or Thread), who, when, how many, and its note, "Not transcribed" in second ink so
-	 * it is read. A row that is part of a story says "In today's edition", a link to it on
-	 * Today. A section that lists fewer than it saw says how many more. The tab bar below.
+	 * it is read. A row that is part of a story ends with "In No. 1:" and the story's name,
+	 * a link to it on Today. A section that lists fewer than it saw says how many more. The tab bar below.
 	 *
 	 * 1280: the reading column (640px) and the notes column (224px), as on Today. The title,
 	 * the line and the contents in the column; the paste box in the notes column beside
@@ -38,7 +38,7 @@
 	import RestItem from '$lib/components/RestItem.svelte';
 	import SendLink from '$lib/components/SendLink.svelte';
 	import Problems from '$lib/components/Problems.svelte';
-	import { emptyLine, moreLine, orderWords } from '$lib/rest/rest.ts';
+	import { emptyLine, moreLine } from '$lib/rest/rest.ts';
 	import { dayMonth, dayMonthOf, longDate, windowHours, zonedTime, zoneOf } from '$lib/edition/format.ts';
 
 	let { data } = $props();
@@ -71,7 +71,7 @@
 	<main id="content" class="rest">
 		<div class="rest-head">
 			<h1>The rest</h1>
-			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}Other finds from <span class="nb">{dayMonth(ed.date)}</span>, beyond the stories in No.&nbsp;{ed.number}. Each kind is listed {orderWords(data.sections)}.{/if}</p>
+			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}Other finds from <span class="nb">{dayMonth(ed.date)}</span>, beyond the stories in No.&nbsp;{ed.number}.{/if}</p>
 			{#if data.problems}
 				<p class="notice">Today's edition failed its checks, so this is the rest of the last good one: <span class="nb">No. {ed.number}, {dayMonth(ed.date)}</span>.</p>
 				<Problems {...data.problems} />
@@ -87,7 +87,7 @@
 					</ul>
 				</nav>
 			{/if}
-			<SendLink owner={data.owner} fold />
+			<SendLink owner={data.owner} installation={data.installation} fold />
 		</div>
 		{#if !data.sections}
 			<div class="rest-none">

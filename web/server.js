@@ -5,18 +5,28 @@
 //
 //   PORT=3000 HOST=0.0.0.0 node server.js
 //
-// Where the reader reaches it (review 4, finding 3): this server speaks plain http. Behind
-// an https proxy, set STET_ORIGIN to the public origin (https://stet.example.org), or
-// PROTOCOL_HEADER (and HOST_HEADER) to the headers the proxy sets. With neither, the
-// adapter would guess https; this server tells it the truth instead: http, as the socket is.
+// Where the reader reaches it (src/lib/server/origins.ts): STET_ORIGIN, comma-separated, and
+// the adapter's ORIGIN are the allowed origins; with none, only localhost, 127.0.0.1 and
+// [::1] over plain http. A request to any other host is refused here (421), whatever it
+// asks for. For one that is allowed, the adapter is told its scheme from the origin it
+// matched, never from a header a client could send. Behind a proxy that rewrites Host, set
+// HOST_HEADER to the header that keeps it.
 
 import http from 'node:http';
 import zlib from 'node:zlib';
+import { allowedOrigins, hostOf, matchOrigin, MISDIRECTED } from './src/lib/server/origins.ts';
 
-if (process.env.STET_ORIGIN && !process.env.ORIGIN) process.env.ORIGIN = new URL(process.env.STET_ORIGIN).origin;
-const PLAIN = !process.env.ORIGIN && !process.env.PROTOCOL_HEADER;
-if (PLAIN) process.env.PROTOCOL_HEADER = 'x-stet-socket-protocol';
+const { origins, problems } = allowedOrigins(process.env);
+if (problems.length) {
+	console.error(`stet: STET_ORIGIN or ORIGIN is not an origin: ${problems.join('; ')}`);
+	process.exit(1);
+}
+// one list for the app; the adapter takes each request's scheme from the origin it matched
+process.env.STET_ORIGIN = origins.join(',');
+delete process.env.ORIGIN;
+process.env.PROTOCOL_HEADER = 'x-stet-scheme';
 const { handler } = await import('./build/handler.js');
+const headersOf = (req) => ({ get: (n) => { const v = req.headers[n.toLowerCase()]; return v == null ? null : String(v); } });
 
 const COMPRESSIBLE = /^(text\/|application\/(json|javascript|manifest\+json|xml)|image\/svg\+xml)/;
 
@@ -85,8 +95,14 @@ function compress(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+	const origin = matchOrigin(hostOf(headersOf(req), process.env), process.env);
+	if (!origin) {
+		res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+		res.end(MISDIRECTED);
+		return;
+	}
 	// set here, over anything a client sent under the same name
-	if (PLAIN) req.headers['x-stet-socket-protocol'] = 'http';
+	req.headers['x-stet-scheme'] = origin.slice(0, origin.indexOf(':'));
 	compress(req, res);
 	handler(req, res, () => {
 		res.statusCode = 404;

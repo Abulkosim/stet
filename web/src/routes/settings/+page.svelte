@@ -47,21 +47,17 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Textarea } from '$lib/components/ui/textarea/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
-	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
+	import { LightCheckbox } from '$lib/components/ui/checkbox/index.js';
 	import { TimeField } from '$lib/components/ui/time-field/index.js';
-	import * as Select from '$lib/components/ui/select/index.js';
-	import * as Popover from '$lib/components/ui/popover/index.js';
-	import * as Command from '$lib/components/ui/command/index.js';
-	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
-	import { saved } from '$lib/save/saved.svelte.ts';
+	import LightTrigger from '$lib/components/ui/select/select-trigger-light.svelte';
+	import { refusal, failure } from '$lib/said.ts';
 	import { offline as offlineState } from '$lib/offline.svelte.ts';
 	import type { Settings, SourceStatus } from '$shared/settings.ts';
 	import type { AddedType } from '$shared/settings.ts';
-	import { addSource, diagnosis, healthWords, keywordsText, nextReady, removeSource, renameTopic, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '$lib/settings/model.ts';
+	import { addSource, diagnosis, healthWords, keywordsText, removeSource, renameTopic, zoneParts, editionSummary, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '$lib/settings/model.ts';
 	import { SettingsQueue, type Edit, type PutResult } from '$lib/settings/queue.ts';
 	import { groupSources } from '$lib/settings/view.ts';
-	import { outbox } from '$lib/send.ts';
+	import { outbox, flushOutbox } from '$lib/send.ts';
 	import type { Kept } from '$lib/outbox.ts';
 	import { dayMonthOf, plural, zonedTime } from '$lib/edition/format.ts';
 
@@ -74,8 +70,9 @@
 	// (queue.ts); the page shows the one with the other applied.
 	const queue = new SettingsQueue({ settings: untrack(() => data.view.settings), revision: untrack(() => data.view.revision) }, put, {
 		ack: (e, before, now) => {
-			receipt = { field: e.field, text: e.said(now), undo: undoOf(e, before) };
-			announce = receipt.text;
+			// "Saved. Undo" beside the field (its new value is in the field); the whole sentence is announced
+			receipt = { field: e.field, text: e.isUndo ? 'Undone.' : e.field.startsWith('removed-') ? e.said(now) : 'Saved.', undo: e.isUndo ? undefined : undoOf(e, before) };
+			announce = e.said(now);
 			changedOnce = true;
 		},
 		error: (_e, text, field) => {
@@ -105,7 +102,8 @@
 			queue.reset({ settings: data.view.settings, revision: data.view.revision });
 			errors = {};
 			receipt = null;
-			conflict = null;
+			// what another device changed was said for the data before; the set-aside edits stay (queue.setAside)
+			if (conflict) conflict = { diff: [], waiting: queue.setAside };
 		});
 	});
 	const zone = $derived(current.timezone);
@@ -155,15 +153,15 @@
 	}
 
 	/** A change to one field: said beside it when it does not fit, saved at once when it does. */
-	function edit(field: string, apply: (s: Settings) => Change, said: (next: Settings) => string = () => 'Changed.'): boolean {
+	function edit(field: string, apply: (s: Settings) => Change, said: (next: Settings) => string = () => 'Changed.', isUndo = false): boolean {
 		// a control may report its change from inside one of its own effects; nothing read
 		// here may make that effect run again. `apply` runs later, inside the derived view of
 		// the settings: it must close over plain values, never over the page's state (an each
 		// block's row is state), or that view would depend on itself.
-		return untrack(() => editNow(field, apply, said));
+		return untrack(() => editNow(field, apply, said, isUndo));
 	}
-	function editNow(field: string, apply: (s: Settings) => Change, said: (next: Settings) => string): boolean {
-		const e: Edit = { field, apply, said };
+	function editNow(field: string, apply: (s: Settings) => Change, said: (next: Settings) => string, isUndo: boolean): boolean {
+		const e: Edit = { field, apply, said, ...(isUndo ? { isUndo } : {}) };
 		const { [field]: _gone, ...rest } = errors;
 		errors = rest;
 		const c = queue.push(e);
@@ -173,7 +171,6 @@
 			announce = c.error;
 			return false;
 		}
-		conflict = null;
 		if (receipt?.field !== field) receipt = null;
 		return true;
 	}
@@ -181,7 +178,7 @@
 	/** Taking a change back is a change too: the field as it was before, on top of what is there now. */
 	function undoOf(e: Edit, before: Settings): Edit | undefined {
 		const f = e.field;
-		const back = (apply: (s: Settings) => Change): Edit => ({ field: f, apply, said: () => 'Undone.' });
+		const back = (apply: (s: Settings) => Change): Edit => ({ field: f, apply, said: () => 'Undone.', isUndo: true });
 		if (f === 'time') return back((s) => setTime(s, before.time));
 		if (f === 'timezone') return back((s) => setZone(s, before.timezone));
 		if (f === 'depth') return back((s) => setDepth(s, before.depth));
@@ -213,7 +210,18 @@
 		const u = receipt?.undo;
 		if (!u) return;
 		receipt = null;
-		edit(u.field, u.apply, u.said);
+		edit(u.field, u.apply, u.said, true);
+		void focusField(u.field);
+	}
+	/** Focus on the control a field's change was made with, once the page shows it (N5). */
+	async function focusField(field: string) {
+		await tick();
+		await new Promise((r) => requestAnimationFrame(r));
+		const m = /^(?:source|removed)-(.+)$/.exec(field);
+		const el = m ? document.getElementById(`src-${m[1]}-on`)
+			: field === 'time' ? document.querySelector<HTMLElement>('#time [data-segment]:not([data-segment="literal"])')
+			: document.getElementById(field === 'url' ? 'add-url' : field);
+		(el ?? document.getElementById('removed-said'))?.focus();
 	}
 
 	// ------------------------------------------------------------------ sources
@@ -297,8 +305,40 @@
 	// ------------------------------------------------------------------ the edition
 
 	let zoneOpen = $state(false);
-	// a zone is found by any part of its name, as typed: "york" finds New York and nothing else
-	const zoneFilter = (value: string, search: string, keywords?: string[]) => (`${value} ${(keywords ?? []).join(' ')}`.toLowerCase().replace(/_/g, ' ').includes(search.trim().toLowerCase().replace(/_/g, ' ')) ? 1 : 0);
+	// the zone list's code comes when the page is idle, or when the picker is first opened (I)
+	let ZoneList = $state<typeof import('$lib/components/ZoneList.svelte').default | null>(null);
+	const loadZones = () => void import('$lib/components/ZoneList.svelte').then((m) => (ZoneList = m.default));
+	onMount(() => {
+		const idle = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+		if (idle) idle(loadZones, { timeout: 3000 });
+		else setTimeout(loadZones, 1500);
+	});
+	async function openZones() {
+		zoneOpen = true;
+		if (!ZoneList) loadZones();
+		await tick();
+		const panel = document.getElementById('zone-panel');
+		panel?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+		panel?.scrollIntoView({ block: 'nearest' });
+	}
+	function closeZones(refocus: boolean) {
+		zoneOpen = false;
+		if (refocus) document.getElementById('timezone')?.focus();
+	}
+	// a press anywhere else closes the list, leaving focus where it went
+	$effect(() => {
+		if (!zoneOpen) return;
+		const away = (e: PointerEvent) => {
+			const t = e.target as Node;
+			if (!document.getElementById('zone-panel')?.contains(t) && !document.getElementById('timezone')?.contains(t)) closeZones(false);
+		};
+		document.addEventListener('pointerdown', away, true);
+		return () => document.removeEventListener('pointerdown', away, true);
+	});
+	// the input is focused once the list's code is there
+	$effect(() => {
+		if (zoneOpen && ZoneList) void tick().then(() => document.querySelector<HTMLElement>('#zone-panel input')?.focus({ preventScroll: true }));
+	});
 	const zoneNow = $derived(view.zones.find((z) => z.id === current.timezone)?.label ?? current.timezone);
 	const DEPTHS = ['3', '4', '5', '6', '7', '8', '9'];
 
@@ -308,7 +348,6 @@
 	let keyTaken = $state(untrack(() => page.url.searchParams.get('key') === 'ok'));
 	async function keyed() {
 		await invalidateAll();
-		void saved.sync();
 		// the key section is gone: say so where it was, and put focus there (review 4, F12)
 		keyTaken = true;
 		announce = 'The key is taken. This device can change settings and send links.';
@@ -316,25 +355,38 @@
 		document.getElementById('key-taken')?.focus();
 	}
 	let signingOut = $state(false);
+	/** Signs a device out, and says how it went; focus goes where the reader can go on (N5). */
 	async function signOut(which: 'this' | 'all' | string) {
 		signingOut = true;
+		// the device row after this one, or the heading, for focus once the row is gone
+		const rows = [...document.querySelectorAll<HTMLElement>('li.device[data-device]')];
+		const at = rows.findIndex((r) => r.dataset.device === which);
+		const next = at >= 0 ? (rows[at + 1] ?? rows[at - 1])?.dataset.device : undefined;
+		let ok = false;
 		try {
 			const q = which === 'this' ? '' : which === 'all' ? '?all=1' : `?device=${encodeURIComponent(which)}`;
-			await fetch(`/api/owner${q}`, { method: 'DELETE', credentials: 'same-origin' });
+			const res = await fetch(`/api/owner${q}`, { method: 'DELETE', credentials: 'same-origin' });
+			// a sign-out is done only when the server says so (B2): anything else is said, and the device stays signed in
+			ok = res.ok;
+			announce = ok ? (which === 'this' ? 'This device is signed out.' : which === 'all' ? 'Every device is signed out, this one too.' : 'That device is signed out.') : refusal('Not signed out', res.status, await res.json().catch(() => null), location.origin);
+		} catch {
+			announce = failure('Not signed out', navigator.onLine);
 		} finally {
 			signingOut = false;
 			await invalidateAll();
-			void saved.sync();
+			await tick();
+			const to = !ok ? null
+				: which === 'this' || which === 'all' ? document.querySelector<HTMLElement>('#owner-key')
+				: next ? document.querySelector<HTMLElement>(`li.device[data-device="${next}"] button`) : null;
+			(to ?? document.getElementById('device-h'))?.focus();
 		}
 	}
 
 	// ------------------------------------------------------------------ sending links
 
-	// the address this page was reached at, as the reader's browser sees it
-	// the address this page was reached at: the server's idea of it at first, then the
-	// browser's own, which is the one a phone or a bookmark must use (review 4, F1, m)
-	let origin = $state(untrack(() => data.view.origin));
-	onMount(() => (origin = location.origin));
+	// the address a phone or a bookmark must use: the allowed origin this page was answered
+	// at (STET_ORIGIN, or a loopback name with none set), as the server matched it (N16, B1)
+	const origin = $derived(view.origin);
 	const bookmarklet = $derived(`javascript:void(location.href=${JSON.stringify(`${origin}/share?url=`)}+encodeURIComponent(location.href))`);
 	let copied = $state('');
 	async function copy() {
@@ -358,6 +410,22 @@
 			removeEventListener('storage', look);
 		};
 	});
+	let keptSaid = $state('');
+	// a link kept for another Stet, or before this one was known: sent here only when the reader says so (D)
+	async function sendHere(url: string) {
+		const box = outbox();
+		if (!box || !view.installation) return;
+		box.bind(url, view.installation);
+		const r = await flushOutbox(view.installation);
+		kept = box.list();
+		keptSaid = r?.sent ? 'Sent. It waits for the next edition.' : r?.refused[0]?.why ?? 'It is sent when there is a connection and this device has the key.';
+	}
+	function forget(url: string) {
+		const box = outbox();
+		box?.drop(url);
+		kept = box?.list() ?? [];
+		keptSaid = 'Removed from this device.';
+	}
 	const waitingN = $derived(sent.filter((l) => l.status === 'waiting').length);
 	const failedN = $derived(sent.filter((l) => l.status === 'failed').length);
 
@@ -394,8 +462,48 @@
 		el.focus({ preventScroll: true });
 		history.replaceState(history.state, '', `#${id}`);
 	}
-	let jumpTo = $state('');
+	// "are you sure": one dialog, its code loaded when first asked (I)
+	type Ask = { title: string; description: string; action: string; cancel: string; run: () => void; from: HTMLElement | null };
+	let ask = $state<Ask | null>(null);
+	let Confirm = $state<typeof import('$lib/components/Confirm.svelte').default | null>(null);
+	async function confirmFirst(e: MouseEvent, a: Omit<Ask, 'from'>) {
+		const from = e.currentTarget as HTMLElement;
+		Confirm ??= (await import('$lib/components/Confirm.svelte')).default;
+		ask = { ...a, from };
+	}
+	// The selects are first drawn as plain fields (N3); each real one takes its place in an
+	// idle moment of its own, or at once when its field takes focus, which then goes to it.
+	let up = $state<Record<string, boolean>>({});
+	let ValueSelect = $state<typeof import('$lib/components/ValueSelect.svelte').default | null>(null);
+	async function wake(k: string, sel?: string) {
+		if (up[k]) return;
+		ValueSelect ??= (await import('$lib/components/ValueSelect.svelte')).default;
+		up[k] = true;
+		if (!sel) return;
+		await tick();
+		document.querySelector<HTMLElement>(sel!)?.focus();
+	}
+	onMount(() => {
+		const idle = (f: () => void) => ((window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 50)))(f, { timeout: 3000 });
+		const order = ['depth', 'kind'];
+		let i = 0;
+		const next = () => {
+			if (i >= order.length) return;
+			void wake(order[i++]);
+			idle(next);
+		};
+		idle(next);
+	});
+	// which folds are open: a closed one's rows are not made (N3)
+	let opened = $state<Record<string, boolean>>({});
 </script>
+
+<!-- a fold's trigger: the one Button, with aria-expanded; no state machine per fold (N3) -->
+{#snippet opener(key: string, cls: string, label: string)}
+	<Button variant="bare" class={['disclose', cls]} aria-expanded={!!opened[key]} aria-controls="fold-{key}" data-state={opened[key] ? 'open' : 'closed'} onclick={() => (opened[key] = !opened[key])}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{label}</span></Button>
+{/snippet}
+
+{#snippet zoneName(label: string)}{#each zoneParts(label) as p, i (i)}{#if i}<wbr />{/if}{p}{/each}{/snippet}
 
 <svelte:head>
 	<title>Stet, settings</title>
@@ -410,20 +518,16 @@
 	{@const h = health(r)}
 	<li class="source source--{h.state}" id="src-{r.id}">
 		<div class="source-row">
-			<Checkbox id="src-{r.id}-on" checked={on(r.id)} onCheckedChange={(v) => { const id = r.id; edit(`source-${id}`, (s) => setSourceOn(s, id, v), () => `Changed: ${v ? 'on' : 'off'}.`); }} disabled={!canChange} aria-invalid={!!errors[`source-${r.id}`]} aria-describedby="source-{r.id}-said" />
-			<Label for="src-{r.id}-on" class="source-name"><Name text={r.name} /></Label>
+			{#if canChange}
+				<LightCheckbox id="src-{r.id}-on" checked={on(r.id)} onCheckedChange={(v) => { const id = r.id; edit(`source-${id}`, (s) => setSourceOn(s, id, v), () => `Changed: ${v ? 'on' : 'off'}.`); }} aria-invalid={!!errors[`source-${r.id}`]} aria-describedby="source-{r.id}-said" />
+				<!-- a plain label: it names and presses the light checkbox, with nothing to set up per row (N3) -->
+				<label for="src-{r.id}-on" class="source-name"><Name text={r.name} /></label>
+			{:else}
+				<!-- read-only: the value as text, not a control that cannot be used (H) -->
+				<span class="source-name"><Name text={r.name} />{#if !on(r.id)}<span class="ro-off">, off</span>{/if}</span>
+			{/if}
 			{#if r.added && current.sourcesAdded.some((a) => a.id === r.id)}
-				<AlertDialog.Root>
-					<AlertDialog.Trigger class="source-remove" disabled={!canChange}>Remove<span class="vh"> {r.name}</span></AlertDialog.Trigger>
-					<AlertDialog.Content>
-						<AlertDialog.Title>Remove {r.name}?</AlertDialog.Title>
-						<AlertDialog.Description>The next edition stops reading it. You can add it again later.</AlertDialog.Description>
-						<AlertDialog.Footer>
-							<AlertDialog.Action onclick={() => remove(r.id, r.name, group)}>Remove</AlertDialog.Action>
-							<AlertDialog.Cancel>Keep it</AlertDialog.Cancel>
-						</AlertDialog.Footer>
-					</AlertDialog.Content>
-				</AlertDialog.Root>
+				<Button variant="bare" class="source-remove" aria-haspopup="dialog" disabled={!canChange} onclick={(e) => confirmFirst(e, { title: `Remove ${r.name}?`, description: 'The next edition stops reading it. You can add it again later.', action: 'Remove', cancel: 'Keep it', run: () => remove(r.id, r.name, group) })}>Remove<span class="vh"> {r.name}</span></Button>
 			{/if}
 		</div>
 		<p class="source-h" id="source-{r.id}-said">{#if errors[`source-${r.id}`]}<span class="source-err">{errors[`source-${r.id}`]}</span>{:else if receipt?.field === `source-${r.id}`}{receipt.text}{#if receipt.undo}{' '}<Button variant="quiet" class="said-undo" onclick={undo}>Undo</Button>{/if}{:else}{#if r.added}Added by you.{h.text ? ' ' : ''}{/if}{h.text}{/if}</p>
@@ -431,7 +535,7 @@
 {/snippet}
 
 <RunningHead current="settings" />
-<main id="content" class="settings">
+<main id="content" class="settings" class:settings--ro={!canChange}>
 	<div class="settings-head">
 		<h1>Settings</h1>
 		{#if owner === 'none' && !view.noData && !lockedOut}
@@ -441,7 +545,7 @@
 				<OwnerKey onkeyed={keyed} />
 			</div>
 		{:else}
-			<p class="settings-sub">What the next edition reads, and when it is ready. Each change is saved as you make it.</p>
+			<p class="settings-sub">What the next edition reads, and when it is ready.{#if canChange}{' '}Each change is saved as you make it.{/if}</p>
 			{#if keyTaken && owner === 'ok'}<p class="notice notice--quiet" id="key-taken" tabindex="-1">The key is taken. This device can change settings and send links.</p>{/if}
 		{/if}
 		<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
@@ -466,62 +570,68 @@
 				<p>Not changed: these settings were changed on another device first. They are shown as they are now.</p>
 				{#if conflict.diff.length}<ul>{#each conflict.diff as d, i (i)}<li>{d}</li>{/each}</ul>{/if}
 				{#if conflict.waiting.length}
-					<p>{conflict.waiting.length === 1 ? 'Your change was' : `Your ${conflict.waiting.length} changes were`} not made. <Button variant="quiet" class="said-undo" onclick={() => { const w = conflict!.waiting; conflict = null; queue.reapply(w); }}>Make {conflict.waiting.length === 1 ? 'it' : 'them'} again</Button></p>
+					<p>{conflict.waiting.length === 1 ? 'Your change was' : `Your ${conflict.waiting.length} changes were`} not made. <Button variant="quiet" class="said-undo" onclick={() => { conflict = null; queue.reapply(); }}>Make {conflict.waiting.length === 1 ? 'it' : 'them'} again</Button> <Button variant="quiet" class="said-undo" onclick={() => { conflict = null; queue.dismiss(); }}>Leave {conflict.waiting.length === 1 ? 'it' : 'them'}</Button></p>
 				{/if}
 			</div>
 		{/if}
 		<nav class="settings-toc" aria-label="On this page">
 			<ul>
-				{#each contents as [id, name] (id)}<li><a href="#{id}" aria-current={here === id ? 'location' : undefined}>{name}</a></li>{/each}
+				{#each contents as [id, name] (id)}<li><a href="#{id}" aria-current={here === id ? 'location' : undefined}><span class="toc-name">{name}</span></a></li>{/each}
 			</ul>
 		</nav>
-		<div class="settings-jump">
-			<Select.Root type="single" bind:value={jumpTo} onValueChange={(v) => { if (v) jump(v); jumpTo = ''; }}>
-				<Select.Trigger aria-label="Jump to a section" class="jump-trigger">Jump to</Select.Trigger>
-				<Select.Content>
-					{#each contents as [id, name] (id)}<Select.Item value={id} label={name} />{/each}
-				</Select.Content>
-			</Select.Root>
-		</div>
+		<!-- "Jump to" is navigation: words and a chevron that open the sections as links (H, N3) -->
+		<nav class="settings-jump" aria-label="Jump to a section">
+			<Button variant="bare" class="jump-trigger" aria-expanded={!!opened.jump} aria-controls="fold-jump" data-state={opened.jump ? 'open' : 'closed'} onclick={() => (opened.jump = !opened.jump)}>Jump to<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4.5 6 8.5 10 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></Button>
+			<ul class="jump-list" id="fold-jump" hidden={!opened.jump}>
+				{#each contents as [id, name] (id)}<li><a href="#{id}" onclick={(e) => { e.preventDefault(); opened.jump = false; jump(id); }}>{name}</a></li>{/each}
+			</ul>
+		</nav>
 	</div>
 
 	<section class="set-section" id="edition" aria-labelledby="edition-h">
 		<h2 id="edition-h" tabindex="-1">The edition</h2>
-		<p class="set-now">Ready by {current.time}, {zoneNow.split(', ')[0]} time, with at most {current.depth} stories. The next should be ready on {nextReady(current, new Date(view.now))}.</p>
+		<p class="set-now">{editionSummary(current, new Date(view.now))}</p>
+		{#if canChange}
 		<div class="field field--narrow">
 			<span class="field-label" id="time-l">Ready by</span>
-			<TimeField id="time" label="Ready by" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} />
+			<TimeField id="time" label="Ready by" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} onincomplete={() => { const t = `A time needs its hour and minute: it is back to ${current.time}, unchanged.`; errors = { ...errors, time: t }; receipt = null; announce = t; }} />
 			{@render said('time')}
 		</div>
 		<div class="field">
 			<Label for="timezone" id="timezone-l">Time zone</Label>
-			<Popover.Root bind:open={zoneOpen}>
-				<Popover.FieldTrigger id="timezone" disabled={!canChange} aria-describedby="timezone-said" aria-labelledby="timezone-l timezone" class="zone-trigger">{zoneNow}</Popover.FieldTrigger>
-				<Popover.Content class="zone-pop">
-					<Command.Root label="Time zones" filter={zoneFilter} disableInitialScroll>
-						<Command.Input placeholder="Type a city or zone" aria-label="Find a time zone" />
-						<Command.List>
-							<Command.Empty>No zone by that name.</Command.Empty>
-							{#each view.zones as z (z.id)}
-								<Command.Item value={z.label} keywords={[z.id]} chosen={z.id === current.timezone} onSelect={() => { const id = z.id; zoneOpen = false; edit('timezone', (s) => setZone(s, id), () => 'Changed. Times are now in this zone.'); }}>{z.label}</Command.Item>
-							{/each}
-						</Command.List>
-					</Command.Root>
-				</Popover.Content>
-			</Popover.Root>
+			<!-- the list opens in the page, under the field: no floating layer to set up, so it
+			     opens at once (N2); Escape or a choice closes it and focus goes back to the field -->
+			<LightTrigger id="timezone" aria-describedby="timezone-said" aria-labelledby="timezone-l timezone" class="zone-trigger" expanded={zoneOpen} controls="zone-panel" onopen={() => (zoneOpen ? closeZones(true) : openZones())}>{@render zoneName(zoneNow)}</LightTrigger>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="zone-panel" id="zone-panel" hidden={!zoneOpen} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeZones(true); } }}>
+				{#if zoneOpen}
+					{#if ZoneList}
+						<ZoneList zones={view.zones} current={current.timezone} onpick={(id) => { closeZones(true); edit('timezone', (s) => setZone(s, id), () => 'Changed. Times are now in this zone.'); }} />
+					{:else}
+						<p class="zone-wait">Getting the zones.</p>
+					{/if}
+				{/if}
+			</div>
 			{@render said('timezone')}
 		</div>
 		<div class="field field--narrow">
 			<Label for="depth" id="depth-l">Stories in an edition</Label>
-			<Select.Root type="single" value={String(current.depth)} disabled={!canChange} onValueChange={(v) => edit('depth', (s) => setDepth(s, Number(v)), (n) => `Changed: at most ${n.depth} stories.`)}>
-				<Select.Trigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger">{current.depth}</Select.Trigger>
-				<Select.Content>
-					{#each DEPTHS as n (n)}<Select.Item value={n} label={n} />{/each}
-				</Select.Content>
-			</Select.Root>
+			{#if !up.depth || !ValueSelect}
+				<LightTrigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger" onwake={() => wake('depth', '#depth')}>{current.depth}</LightTrigger>
+			{:else}
+			<ValueSelect id="depth" labelledby="depth-l depth" describedby="depth-help depth-said" class="depth-trigger" value={String(current.depth)} shown={String(current.depth)} items={DEPTHS.map((n) => ({ value: n, label: n }))} onchange={(v) => edit('depth', (s) => setDepth(s, Number(v)), (n) => `Changed: at most ${n.depth} stories.`)} />
+			{/if}
 			<p class="field-help" id="depth-help">The edition's depth: at most this many stories. A quiet day has fewer; Stet does not pad.</p>
 			{@render said('depth')}
 		</div>
+		{:else}
+			<!-- read-only: the values as labelled text (H) -->
+			<dl class="set-values">
+				<div><dt>Ready by</dt><dd>{current.time}</dd></div>
+				<div><dt>Time zone</dt><dd>{@render zoneName(zoneNow)}</dd></div>
+				<div><dt>Stories in an edition</dt><dd>At most {current.depth}</dd></div>
+			</dl>
+		{/if}
 		<p class="set-fact">
 			{#if view.status.state === 'ok' && view.status.value}{runWords(view.status.value, zone)}
 			{:else if view.status.state === 'damaged'}The record of the last run failed its checks, so how it went is not known.
@@ -532,23 +642,27 @@
 
 	<section class="set-section" id="topics" aria-labelledby="topics-h">
 		<h2 id="topics-h" tabindex="-1">Topics</h2>
-		<p class="set-now">{onN.length} of {current.topics.length} topics on: {onN.map((t) => t.name).join(', ')}.</p>
+		<p class="set-now">{onN.length} of {current.topics.length} topics on.</p>
 		<p class="set-intro" id="topics-help">Stories are chosen for the topics that are on, one to five at a time. Each topic's words are what Stet looks for.</p>
 		<ol class="topics">
 			{#each current.topics as t, i (i)}
 				<li class="topic" class:topic--off={!t.on}>
 					<div class="topic-row">
-						<Checkbox id="on-{i}" bind:checked={() => t.on, (v) => edit(`on-${i}`, (s) => setTopicOn(s, i, v), (n) => `Changed: ${n.topics[i].on ? 'on' : 'off'}.`)} disabled={!canChange} aria-invalid={!!errors[`on-${i}`]} aria-describedby="on-{i}-said topic-{i}-words" />
-						<Label for="on-{i}" class="topic-name">{t.name}</Label>
+						{#if canChange}
+							<LightCheckbox id="on-{i}" checked={t.on} onCheckedChange={(v) => edit(`on-${i}`, (s) => setTopicOn(s, i, v), (n) => `Changed: ${n.topics[i].on ? 'on' : 'off'}.`)} aria-invalid={!!errors[`on-${i}`]} aria-describedby="on-{i}-said topic-{i}-words" />
+							<label for="on-{i}" class="topic-name">{t.name}</label>
+						{:else}
+							<span class="topic-name">{t.name}{#if !t.on}<span class="ro-off">, off</span>{/if}</span>
+						{/if}
+						{#if canChange}<Button variant="bare" class="topic-open" aria-expanded={!!opened[`topic-${i}`]} aria-controls="fold-topic-{i}" data-state={opened[`topic-${i}`] ? 'open' : 'closed'} onclick={() => (opened[`topic-${i}`] = !opened[`topic-${i}`])}>Edit<span class="vh"> {t.name}</span></Button>{/if}
 					</div>
 					<p class="topic-words" id="topic-{i}-words">{t.keywords.length ? t.keywords.join(', ') : 'No words yet.'}</p>
 					{@render said(`on-${i}`, 'topic-said')}
-					<Collapsible.Root class="topic-edit">
-						<Collapsible.Trigger class="disclose" disabled={!canChange}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Edit<span class="vh"> {t.name}</span></span></Collapsible.Trigger>
-						<Collapsible.Content class="topic-fields">
+						<div class="topic-fields" id="fold-topic-{i}" hidden={!opened[`topic-${i}`]}>
+							{#if opened[`topic-${i}`]}
 							<div class="field">
 								<Label for="name-{i}">Name<span class="vh"> of the topic {t.name}</span></Label>
-								<Input id="name-{i}" maxlength={40} value={t.name} disabled={!canChange} aria-invalid={!!errors[`name-${i}`]} aria-describedby="name-{i}-said" onchange={(e) => { const v = e.currentTarget.value; edit(`name-${i}`, (s) => renameTopic(s, i, v), () => 'Changed: the topic is renamed.'); }} />
+								<Input id="name-{i}" maxlength={28} value={t.name} disabled={!canChange} aria-invalid={!!errors[`name-${i}`]} aria-describedby="name-{i}-said" onchange={(e) => { const v = e.currentTarget.value; edit(`name-${i}`, (s) => renameTopic(s, i, v), () => 'Changed: the topic is renamed.'); }} />
 								{@render said(`name-${i}`)}
 							</div>
 							<div class="field">
@@ -556,8 +670,8 @@
 								<Textarea id="words-{i}" rows={2} value={keywordsText(t.keywords)} disabled={!canChange} aria-invalid={!!errors[`words-${i}`]} aria-describedby="words-{i}-said" onchange={(e) => { const v = e.currentTarget.value; edit(`words-${i}`, (s) => setKeywords(s, i, v), (n) => `Changed: ${n.topics[i]?.name} looks for ${plural(n.topics[i]?.keywords.length ?? 0, 'word', 'words')}.`); }} />
 								{@render said(`words-${i}`)}
 							</div>
-						</Collapsible.Content>
-					</Collapsible.Root>
+							{/if}
+						</div>
 				</li>
 			{/each}
 		</ol>
@@ -569,7 +683,7 @@
 			{plural(total, 'source', 'sources')}{offCount ? `, ${offCount} off` : ''}.{#if known}{' '}{failing.length ? `${failing.length} failing` : 'None failing'}{quiet.length ? `, ${quiet.length} publishing less often` : ''}.{/if}
 		</p>
 		<p class="set-intro">
-			{#if view.catalog.state === 'ok' && view.catalog.generatedAt}Health as of the last run, at <span class="nb">{zonedTime(view.catalog.generatedAt, zone)}</span> on <span class="nb">{dayMonthOf(view.catalog.generatedAt, zone)}.</span>
+			{#if view.catalog.state === 'ok' && view.catalog.generatedAt}Last checked <span class="nb">{dayMonthOf(view.catalog.generatedAt, zone)}</span> at <span class="nb">{zonedTime(view.catalog.generatedAt, zone)}.</span>
 			{:else if view.catalog.state === 'damaged'}The list of sources from the last run failed its checks, so how each one did is not known.
 			{:else}No run has listed the sources yet, so how each one does is not known.{/if}
 		</p>
@@ -591,16 +705,16 @@
 			</div>
 		{/if}
 
+		{#if canChange}
 		<form class="set-add" novalidate onsubmit={add} aria-labelledby="add-h">
 			<h3 id="add-h">Add a source</h3>
 			<div class="field field--kind">
 				<Label for="add-type" id="add-type-l">Kind of source</Label>
-				<Select.Root type="single" bind:value={addType} disabled={!canChange}>
-					<Select.Trigger id="add-type" aria-labelledby="add-type-l add-type">{KINDS.find((k) => k.value === addType)?.label}</Select.Trigger>
-					<Select.Content>
-						{#each KINDS as k (k.value)}<Select.Item value={k.value} label={k.label} />{/each}
-					</Select.Content>
-				</Select.Root>
+				{#if !up.kind || !ValueSelect}
+					<LightTrigger id="add-type" aria-labelledby="add-type-l add-type" onwake={() => wake('kind', '#add-type')}>{KINDS.find((k) => k.value === addType)?.label}</LightTrigger>
+				{:else}
+				<ValueSelect id="add-type" labelledby="add-type-l add-type" value={addType} shown={KINDS.find((k) => k.value === addType)?.label ?? ''} items={KINDS} onchange={(v) => (addType = v as AddedType)} />
+				{/if}
 			</div>
 			<div class="field">
 				<Label for="add-url">Address</Label>
@@ -615,10 +729,11 @@
 			</div>
 			<Button type="submit" disabled={!canChange}>Add</Button>
 		</form>
+		{/if}
 
 		<h3 class="vh">Sources on and off</h3>
 		<!-- what became of a removed source is said here: its row is gone (review 4, k) -->
-		<p class="field-said" id="removed-said">{#if receipt?.field.startsWith('removed-')}{receipt.text}{#if receipt.undo}{' '}<Button variant="quiet" class="said-undo" onclick={undo}>Undo</Button>{/if}{:else if Object.keys(errors).find((k) => k.startsWith('removed-'))}{errors[Object.keys(errors).find((k) => k.startsWith('removed-'))!]}{/if}</p>
+		<p class="field-said" id="removed-said" tabindex="-1">{#if receipt?.field.startsWith('removed-')}{receipt.text}{#if receipt.undo}{' '}<Button variant="quiet" class="said-undo" onclick={undo}>Undo</Button>{/if}{:else if Object.keys(errors).find((k) => k.startsWith('removed-'))}{errors[Object.keys(errors).find((k) => k.startsWith('removed-'))!]}{/if}</p>
 		{#each groups as g (g.key)}
 			{@const shown = g.rows.filter((r) => !plainAtLoad(r))}
 			{@const rest = g.rows.filter((r) => plainAtLoad(r))}
@@ -629,14 +744,19 @@
 				</ul>
 			{/if}
 			{#if rest.length}
-				<Collapsible.Root class="sources-rest">
-					<Collapsible.Trigger class="disclose sources-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{shown.length ? `The other ${rest.length}` : rest.length === 1 ? 'The one source' : `All ${rest.length}`}, read on the last run</span></Collapsible.Trigger>
-					<Collapsible.Content forceMount class="sources-rest-body">
-						<ul class="sources">
-							{#each rest as r (r.id)}{@render source(r, g.key)}{/each}
-						</ul>
-					</Collapsible.Content>
-				</Collapsible.Root>
+				<div class="sources-rest">
+					{@render opener(g.key, 'sources-open', `${shown.length ? `The other ${rest.length}` : rest.length === 1 ? 'The one source' : `All ${rest.length}`}, read on the last run`)}
+					<div class="sources-rest-body" id="fold-{g.key}" data-state={opened[g.key] ? 'open' : 'closed'} hidden={!opened[g.key]}>
+						<!-- the rows of a closed fold are made when it opens (N3); without JavaScript, their names -->
+						{#if opened[g.key]}
+							<ul class="sources">
+								{#each rest as r (r.id)}{@render source(r, g.key)}{/each}
+							</ul>
+						{:else}
+							<noscript><ul class="sources sources--names">{#each rest as r (r.id)}<li class="source"><span class="source-name"><Name text={r.name} /></span></li>{/each}</ul></noscript>
+						{/if}
+					</div>
+				</div>
 			{/if}
 		{/each}
 	</section>
@@ -644,34 +764,7 @@
 	<section class="set-section" id="links" aria-labelledby="links-h">
 		<h2 id="links-h" tabindex="-1">Sending links</h2>
 		<p class="set-now">Send a link for Stet to read on its next run.{#if sent.length}{' '}{plural(sent.length, 'link', 'links')} sent{waitingN ? `, ${waitingN} waiting` : ''}{failedN ? `, ${failedN} could not be read` : ''}.{/if}</p>
-		<SendLink owner={view.noData || lockedOut ? 'off' : owner === 'unknown' ? 'none' : owner} id="settings-send" label="Send a link" />
-
-		<div class="send-ways">
-			<div class="send-way send-way--phone">
-				<h3>From the share sheet on an iPhone or iPad</h3>
-				<ol class="steps">
-					<li>In Shortcuts, make a new shortcut. In its details, switch on Show in Share Sheet, and let it take URLs.</li>
-					<li>Add the action URL Encode, with the Shortcut Input.</li>
-					<li>Add the action Text, and type the address below followed by the encoded text.</li>
-					<li>Add the action Open URLs, with that text.</li>
-					<li>Name it Send to Stet. Share any page to it; the first time, enter the owner key on the page that opens, in Safari.</li>
-				</ol>
-				<div class="send-address">
-					<code id="share-address">{origin}/share?url=</code>
-					<Button variant="quiet" onclick={copy} aria-describedby="copy-said">Copy<span class="vh"> the address</span></Button>
-				</div>
-				<p class="field-said" id="copy-said" role="status">{copied}</p>
-				<h3>From the share sheet on Android</h3>
-				<p>In Chrome, add Stet to the home screen. Stet then appears in the share sheet: share a page to it.</p>
-			</div>
-			<Collapsible.Root class="send-way send-way--browser">
-				<Collapsible.Trigger class="disclose send-way-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>From a browser on a computer</span></Collapsible.Trigger>
-				<Collapsible.Content forceMount class="send-way-body">
-					<h3 class="send-way-h">From a browser on a computer</h3>
-					<p>Drag this link to your bookmarks bar: <a class="bookmarklet" href={bookmarklet} draggable="true" onclick={(e) => e.preventDefault()}>Send to Stet</a>. On any page, choose it, and Stet asks you to confirm the page's link.</p>
-				</Collapsible.Content>
-			</Collapsible.Root>
-		</div>
+		<SendLink owner={view.noData || lockedOut ? 'off' : owner === 'unknown' ? 'none' : owner} installation={view.installation ?? null} id="settings-send" label="Send a link" />
 
 		{#if kept.length}
 			<h3>Waiting to send from this device</h3>
@@ -679,10 +772,16 @@
 				{#each kept as k (k.url)}
 					<li class="sent-row">
 						<a class="sent-url" href={k.url}><Name text={k.url.replace(/^https?:\/\/(www\.)?/, '')} /></a>
-						<p class="sent-h">Kept <span class="nb">{dayMonthOf(k.at, zone)}</span> at <span class="nb">{zonedTime(k.at, zone)}.</span> It is sent when there is a connection and this device has the key.</p>
+						{#if k.installation && k.installation === view.installation}
+							<p class="sent-h">Kept <span class="nb">{dayMonthOf(k.at, zone)}</span> at <span class="nb">{zonedTime(k.at, zone)}.</span> It is sent when there is a connection and this device has the key.</p>
+						{:else}
+							<p class="sent-h">Kept <span class="nb">{dayMonthOf(k.at, zone)}</span> {k.installation ? 'for another Stet that answered at this address' : 'before this device knew which Stet it was for'}, so it is sent here only if you say so.</p>
+							<p class="sent-ask"><Button variant="quiet" onclick={() => sendHere(k.url)}>Send it here</Button><Button variant="quiet" onclick={() => forget(k.url)}>Remove</Button></p>
+						{/if}
 					</li>
 				{/each}
 			</ul>
+			<p class="field-said" role="status">{keptSaid}</p>
 		{/if}
 		<h3>Links you sent</h3>
 		{#if sent.length}
@@ -701,6 +800,39 @@
 			<p class="set-fact">None yet.</p>
 		{/if}
 		{#if view.links.damagedLines}<p class="set-fact">{plural(view.links.damagedLines, 'line', 'lines')} in the list of sent links could not be read and {view.links.damagedLines === 1 ? 'is' : 'are'} left out.</p>{/if}
+
+		<h3>Sending from another app</h3>
+		<div class="send-ways">
+			<div class="send-way">
+				{@render opener('iphone', 'send-way-open', 'From an iPhone or iPad')}
+				<div class="send-way-body" id="fold-iphone" data-state={opened['iphone'] ? 'open' : 'closed'} hidden={!opened['iphone']}>
+					<ol class="steps">
+						<li>In Shortcuts, make a new shortcut. In its details, switch on Show in Share Sheet, and let it take URLs.</li>
+						<li>Add the action URL Encode, with the Shortcut Input.</li>
+						<li>Add the action Text, and type the address below followed by the encoded text.</li>
+						<li>Add the action Open URLs, with that text.</li>
+						<li>Name it Send to Stet. Share any page to it; the first time, enter the owner key on the page that opens, in Safari.</li>
+					</ol>
+					<div class="send-address">
+						<code id="share-address">{origin}/share?url=</code>
+						<Button variant="quiet" onclick={copy} aria-describedby="copy-said">Copy<span class="vh"> the address</span></Button>
+					</div>
+					<p class="field-said" id="copy-said" role="status">{copied}</p>
+				</div>
+			</div>
+			<div class="send-way">
+				{@render opener('android', 'send-way-open', 'From Android')}
+				<div class="send-way-body" id="fold-android" data-state={opened['android'] ? 'open' : 'closed'} hidden={!opened['android']}>
+					<p>In Chrome, add Stet to the home screen. Stet then appears in the share sheet: share a page to it.</p>
+				</div>
+			</div>
+			<div class="send-way">
+				{@render opener('computer', 'send-way-open', 'From a browser on a computer')}
+				<div class="send-way-body" id="fold-computer" data-state={opened['computer'] ? 'open' : 'closed'} hidden={!opened['computer']}>
+					<p>Drag this link to your bookmarks bar: <a class="bookmarklet" href={bookmarklet} draggable="true" onclick={(e) => e.preventDefault()}>Send to Stet</a>. On any page, choose it, and Stet asks you to confirm the page's link.</p>
+				</div>
+			</div>
+		</div>
 	</section>
 
 	<section class="set-section" id="limits" aria-labelledby="limits-h">
@@ -723,35 +855,26 @@
 		{:else if owner === 'unknown'}
 			<p class="set-fact">Whether this device has the owner key is known once the page loads again with a connection.</p>
 		{:else if owner === 'ok'}
-			<p class="set-fact">This device has the owner key: it can change settings, send links, and keep Saved the same as your other devices.</p>
+			<p class="set-fact">This device has the owner key: it can change settings and send links.</p>
 			{#if view.devices?.length}
 				<h3>Devices with the key</h3>
 				<ul class="devices">
-					{#each [...view.devices].sort((a, b) => Number(b.current) - Number(a.current) || a.firstUsed.localeCompare(b.firstUsed)) as d (d.id)}
-						<li class="device">
+					{#each [...view.devices].sort((a, b) => Number(b.current) - Number(a.current) || a.firstUsed.localeCompare(b.firstUsed)) as d, n (d.id)}
+						<li class="device" data-device={d.id}>
 							<span>{d.current ? 'This device' : 'A device'}, first used <span class="nb">{dayMonthOf(d.firstUsed, zone)}</span> at {zonedTime(d.firstUsed, zone).split(' ')[0]}{#if !d.current}; last used <span class="nb">{dayMonthOf(d.lastUsed, zone)}</span>{/if}.</span>
-							{#if !d.current}<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut(d.id)}>Sign out<span class="vh"> the device first used {dayMonthOf(d.firstUsed, zone)}</span></Button>{/if}
+							{#if !d.current}<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut(d.id)}>Sign out<span class="vh"> device {n + 1} of {view.devices.length}, first used {dayMonthOf(d.firstUsed, zone)} at {zonedTime(d.firstUsed, zone)}</span></Button>{' '}{/if}
 						</li>
 					{/each}
 				</ul>
 			{/if}
 			<div class="device-actions">
 				<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut('this')}>Sign out this device</Button>
-				<AlertDialog.Root>
-					<AlertDialog.Trigger class="device-all" disabled={signingOut || offline}>Sign out all devices</AlertDialog.Trigger>
-					<AlertDialog.Content>
-						<AlertDialog.Title>Sign out every device?</AlertDialog.Title>
-						<AlertDialog.Description>Each device, this one too, needs the owner key again before it can change settings, send links or keep Saved in step.</AlertDialog.Description>
-						<AlertDialog.Footer>
-							<AlertDialog.Action onclick={() => signOut('all')}>Sign out all</AlertDialog.Action>
-							<AlertDialog.Cancel>Keep them</AlertDialog.Cancel>
-						</AlertDialog.Footer>
-					</AlertDialog.Content>
-				</AlertDialog.Root>
+				<Button variant="bare" class="device-all" aria-haspopup="dialog" disabled={signingOut || offline} onclick={(e) => confirmFirst(e, { title: 'Sign out every device?', description: 'Each device, this one too, needs the owner key again before it can change settings or send links.', action: 'Sign out all', cancel: 'Keep them', run: () => signOut('all') })}>Sign out all devices</Button>
 			</div>
 		{:else}
 			<p class="set-fact">This device does not have the owner key. <a href="#key">Enter it</a> at the top of this page.</p>
 		{/if}
 	</section>
 	<p class="vh" aria-live="polite">{announce}</p>
+	{#if Confirm && ask}<Confirm title={ask.title} description={ask.description} action={ask.action} cancel={ask.cancel} onaction={ask.run} from={ask.from} onclose={() => (ask = null)} />{/if}
 </main>

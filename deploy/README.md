@@ -26,7 +26,10 @@ and set `STET_DATA_DIR` in both env files to the new `data/`.
 ## Who writes what
 
 - The app (web unit) writes only `data/reader/`: `settings.json`, `links.jsonl` (the links you
-  send) and `saved.json`. Its unit can write nowhere else.
+  send), `sessions.json` (the devices that hold the key), `install.json` and `writer.lock.db`.
+  Its unit can write nowhere else. Saved stories stay on the device that saved them.
+- One web process per data folder. A second one started on the same folder serves pages and
+  refuses writes, and says so.
 - The pipeline (tick unit) only reads `data/reader/`. It writes the editions, the manifest, the
   database, `data/catalog.json`, `data/status.json` and `data/inbox/state.json`.
 
@@ -48,7 +51,17 @@ $EDITOR ~/.config/stet/web.env ~/.config/stet/tick.env
 
 ```sh
 STET_DATA_DIR=/home/<you>/work/stet/data
-STET_OWNER_KEY=<a long random string; generate with: openssl rand -hex 32>
+# 24 characters or more; a shorter key turns every write off. Generate: openssl rand -hex 32
+STET_OWNER_KEY=<a long random string>
+# Where you reach the app, when that is not this machine's own browser. See "Reaching it
+# from another device" below. Leave unset to answer only at localhost, 127.0.0.1 and [::1].
+#STET_ORIGIN=https://stet.example.ts.net,http://127.0.0.1:5311
+# Behind a proxy or tunnel only: the header that carries the visitor's address, and how many
+# proxies add to it. Without these every visitor shares one wrong-key limit.
+#ADDRESS_HEADER=x-forwarded-for
+#XFF_DEPTH=1
+# Behind a proxy that rewrites Host only: the header that keeps the original host.
+#HOST_HEADER=x-forwarded-host
 ```
 
 `tick.env`:
@@ -117,14 +130,26 @@ The timer needs no restart: each tick starts a fresh process from the unit file.
 Upgrading from one `stet.env`: copy its lines into the two files as above, `rm
 ~/.config/stet/stet.env`, then restart and verify the web unit as above.
 
-Upgrading from a version that kept `data/settings.json` and `data/inbox/links.jsonl`: move them
-into `data/reader/` before restarting the web unit:
+After an upgrade that changes how devices are remembered, each device enters the owner key once
+more (Settings, This device).
 
-```sh
-cd ~/work/stet/data && mkdir -p reader
-[ -e settings.json ] && mv -n settings.json reader/
-[ -e inbox/links.jsonl ] && mv -n inbox/links.jsonl reader/
-```
+## Reaching it from another device
+
+The unit listens on 127.0.0.1 and answers only requests made to a host it was told about. A
+request to any other host gets a plain page (421) that names the variable to set. To read it
+on a phone, put something in front of it (Tailscale Serve, a reverse proxy, a tunnel) and tell
+the app the address people type:
+
+- `STET_ORIGIN` is a comma-separated list of origins, each `http(s)://host[:port]` and nothing
+  more. Once it is set, only the listed origins answer, so list the loopback address too if
+  you still open it on this machine.
+- A write (settings, a sent link, the key) must come from a page at one of those origins.
+- The sign-in cookie is marked Secure exactly when the origin it came through is https. Use
+  https for anything that is not this machine or a private network you trust.
+- Set `ADDRESS_HEADER` and `XFF_DEPTH` to what the proxy in front really sends. The proxy
+  must overwrite that header, not pass along what a visitor sent.
+
+Nothing in this repository opens the app to the internet; that step is yours.
 
 ## Check
 

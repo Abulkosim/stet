@@ -8,14 +8,18 @@
 .rest-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
 .rest-sub { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
 
-/* the contents: each kind with its count, a 44px target */
-.rest-toc > ul { display: flex; flex-wrap: wrap; column-gap: 20px; margin-top: 6px; }
+/* the contents: each kind with its count, a 44px target; two to a row on a phone */
+.rest-toc > ul { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); column-gap: 32px; margin-top: 2px; }
+/* at large text the pair shares the width, and a name wraps rather than push the page sideways */
+.rest-toc > ul > li { min-width: 0; overflow-wrap: anywhere; }
 .rest-toc li > a { display: inline-flex; align-items: center; min-height: 44px; font: 400 0.875rem/1 var(--sans); color: var(--ink); text-decoration: none; }
 /* jumps within the page: no standing underline (the strong one is the current tab's); one under the pointer or the keys */
 .rest-toc li > a:is(:hover, :focus-visible) .rest-toc-name { text-decoration: underline 1px currentColor; text-underline-offset: 0.25em; }
 .rest-n { margin-left: 0.4em; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
 .rest-section { padding-top: 40px; }
+/* the first heading close under the head */
+.rest-head + .rest-section { padding-top: 16px; scroll-margin-top: 0; }
 /* a jump lands with the heading 16px from the top, and nothing of the section before it above */
 .rest-section { scroll-margin-top: calc(16px - 40px); }
 .rest-section > h2 {
@@ -38,7 +42,14 @@
   .rest-head h1, .rest-sub, .rest-empty, .rest-more, .rest-none > p { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
 }
 
+@media (min-width: 720px) {
+  .rest-toc > ul { display: flex; flex-wrap: wrap; column-gap: 24px; }
+  .rest-head + .rest-section { padding-top: 24px; scroll-margin-top: calc(16px - 24px); }
+}
+
 @media (min-width: 1000px) {
+  /* the section rule ends where the list does */
+  .rest-section > h2 { max-width: var(--col); }
   /* the head: title, line and contents in the column; the paste box in the notes column */
   .rest-head { display: grid; grid-template-columns: minmax(0, var(--col)) var(--gap) var(--notes); margin-right: 0; align-items: start; }
   .rest-head > * { grid-column: 1; }

@@ -21,3 +21,20 @@ test('no answer, a server failure and no connection are three different things',
   assert.equal(refusal('Not sent', 500, null, 'http://x'), 'Not sent: Stet failed on its side (error 500). Try again; if it keeps failing, its log says why.');
   assert.equal(refusal('Not sent', 502, null, 'http://x'), 'Not sent: Stet did not answer (error 502). Try again.');
 });
+
+test('B4: what the key form says after a post without JavaScript is worked out from the address alone, so the server renders it', async () => {
+  const { keyNotice, keyBack } = await import('../../src/lib/said.ts');
+  const q = (s: string) => new URLSearchParams(s);
+  assert.equal(keyNotice(q('key=wrong&left=3')), 'That key is not right. 3 more tries this minute.');
+  assert.equal(keyNotice(q('key=wrong&left=1')), 'That key is not right. One more try this minute.');
+  assert.equal(keyNotice(q('key=limited&wait=300')), 'Too many wrong keys. Try again in 5 minutes.');
+  assert.match(keyNotice(q('key=read-only'))!, /another Stet is writing/);
+  assert.match(keyNotice(q('key=unsafe'))!, /reader\//);
+  assert.equal(keyNotice(q('key=ok')), null);
+  assert.equal(keyNotice(q('key=<script>')), null, 'nothing made from an unknown value');
+  assert.equal(keyNotice(q('')), null);
+  // where the form goes back to: the page it is on, the share page with its link
+  assert.equal(keyBack(new URL('http://127.0.0.1:5311/settings?key=wrong')), '/settings');
+  assert.equal(keyBack(new URL('http://127.0.0.1:5311/share?url=https%3A%2F%2Fexample.org%2Fa&title=T&key=wrong')), '/share?url=https%3A%2F%2Fexample.org%2Fa');
+  assert.equal(keyBack(new URL('http://127.0.0.1:5311/share?text=junk')), '/share');
+});

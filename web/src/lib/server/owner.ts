@@ -1,4 +1,4 @@
-// The owner key. Every write (settings, sent links, saved sync) needs it; reading never does.
+// The owner key. Every write (settings, sent links) needs it; reading never does.
 //
 // - The key comes from STET_OWNER_KEY in the server's environment. It is never logged,
 //   never echoed, and never stored on the device. A key shorter than 24 characters is
@@ -12,13 +12,11 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Owner } from '../owner.ts';
-import { hasSession } from './sessions.ts';
+import { hasSession, SESSION_MAX_AGE_S } from './sessions.ts';
 import { dataDir } from '../edition/source.server.ts';
 
 export const COOKIE = 'stet_owner';
-/** Not a secret: tells the page's script that this device has the key, so it syncs Saved. */
-export const HINT = 'stet_keyed';
-export const SESSION_MAX_AGE_S = 400 * 86_400;
+export { SESSION_MAX_AGE_S };
 export const MIN_KEY = 24;
 
 type Env = Record<string, string | undefined>;

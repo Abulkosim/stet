@@ -1,7 +1,7 @@
 // What the reader can change. The app is the only writer of `data/reader/`:
 // `settings.json`, `links.jsonl` (links the reader sent, one JSON object per line,
-// append only) and `saved.json`. The pipeline reads the first two over the defaults
-// in `config/`, and never writes there. The pipeline writes `data/catalog.json`
+// append only), and its own session, installation and lock files. The pipeline reads
+// the first two over the defaults in `config/`, and never writes there. The pipeline writes `data/catalog.json`
 // (every source it knows, with its health), `data/status.json` (the last run) and
 // `data/inbox/state.json` (what became of each link); the app only reads those.
 // So the web service needs write access to `data/reader/` and nothing else.

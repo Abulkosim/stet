@@ -8,17 +8,17 @@
 // - appendLine: one record added with O_APPEND (O_NOFOLLOW, a regular file only). A partial
 //   last line left by a crash is closed off first, so the new record is a line of its own;
 //   every byte is written (bytesWritten checked) and fsynced before the caller is told.
-// - readBounded / readJsonFile / scanLines: open with O_NOFOLLOW, a regular file only, and
-//   never read more than the limit plus one byte.
+// - readBounded / readJsonFile / scanLines: open with O_NOFOLLOW and O_NONBLOCK, a regular
+//   file only (checked before any byte is read), and never read more than the limit plus one byte.
 // - serial: changes to one file run one at a time in this process (lock.ts keeps other
 //   processes out of the folder).
 
 import { open, mkdir, rename, unlink, lstat, chmod } from 'node:fs/promises';
-import { openSync, readSync, closeSync, fstatSync, constants } from 'node:fs';
+import { openSync, readSync, closeSync, fstatSync, lstatSync, constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-const { O_WRONLY, O_RDONLY, O_RDWR, O_CREAT, O_EXCL, O_APPEND, O_NOFOLLOW } = constants;
+const { O_WRONLY, O_RDONLY, O_RDWR, O_CREAT, O_EXCL, O_APPEND, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 /** A folder or file the app will not write through: a link, not a folder, or not its own. */
 export class UnsafePath extends Error {
@@ -86,6 +86,7 @@ export function appendLine(path: string, line: string): Promise<void> {
   return serial(`append:${path}`, async () => {
     await privateDir(dirname(path));
     await plainOrMissing(path);
+    const isNew = fileBytes(path) === 0;
     const fh = await open(path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600);
     try {
       const st = await fh.stat();
@@ -108,6 +109,15 @@ export function appendLine(path: string, line: string): Promise<void> {
     } finally {
       await fh.close();
     }
+    // a file just made: its name is on disk too before the caller is told
+    if (isNew) {
+      const d = await open(dirname(path), O_RDONLY);
+      try {
+        await d.sync();
+      } finally {
+        await d.close();
+      }
+    }
   });
 }
 
@@ -120,7 +130,8 @@ export type Bounded = { state: 'missing' } | { state: 'damaged'; problems: strin
 export function readBounded(path: string, maxBytes: number, partial = false): Bounded {
   let fd: number;
   try {
-    fd = openSync(path, O_RDONLY | O_NOFOLLOW);
+    // non-blocking: a pipe or a device at this path is opened without waiting, then refused below
+    fd = openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { state: 'missing' };
@@ -180,13 +191,16 @@ export function scanLines(path: string, o: { maxBytes: number; maxLines: number 
   const r = readBounded(path, o.maxBytes, true);
   if (r.state === 'missing') return { state: 'missing', lines: [], partialTail: false, over: false, problems: [] };
   if (r.state === 'damaged') return { state: 'damaged', lines: [], partialTail: false, over: false, problems: r.problems };
-  const text = r.buf.toString('utf8');
-  const end = text.lastIndexOf('\n');
-  const whole = end < 0 ? '' : text.slice(0, end);
-  const partialTail = !r.over && end < text.length - 1;
+  const buf = r.buf;
+  const end = buf.lastIndexOf(0x0a);
+  const partialTail = !r.over && end < buf.length - 1;
   let over = r.over;
   const lines: string[] = [];
-  for (const line of whole.split('\n')) {
+  // line by line up to the line limit, never the whole window split at once
+  for (let at = 0; at <= end; ) {
+    const nl = buf.indexOf(0x0a, at);
+    const line = buf.toString('utf8', at, nl);
+    at = nl + 1;
     if (!line.trim()) continue;
     if (lines.length >= o.maxLines) {
       over = true;
@@ -195,6 +209,15 @@ export function scanLines(path: string, o: { maxBytes: number; maxLines: number 
     lines.push(line);
   }
   return { state: 'ok', lines, partialTail, over, problems: [] };
+}
+
+/** A file's size in bytes, 0 when it is missing. */
+export function fileBytes(path: string): number {
+  try {
+    return lstatSync(path).size;
+  } catch {
+    return 0;
+  }
 }
 
 const queues = new Map<string, Promise<unknown>>();

@@ -27,13 +27,14 @@
 	 * the address the page was opened at.
 	 */
 	import '$lib/styles/forms.css';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import RunningHead from '$lib/components/RunningHead.svelte';
 	import OwnerKey from '$lib/components/OwnerKey.svelte';
 	import Name from '$lib/components/Name.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { linkFrom } from '$lib/share.ts';
+	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
+	import { linkFrom, titleFrom } from '$lib/share.ts';
 	import { linkProblem } from '$lib/settings/model.ts';
 	import { flushOutbox, sendLink } from '$lib/send.ts';
 
@@ -41,8 +42,9 @@
 	// what came, read from the address this page was opened at (the same on the server)
 	const came = $derived(linkFrom(page.url.searchParams));
 	const link = $derived(came.url);
+	// plain text, tags out (share.ts), the same as the server made it
 	const title = $derived.by(() => {
-		const t = (page.url.searchParams.get('title') ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+		const t = titleFrom(page.url.searchParams);
 		return t && t !== link ? t : null;
 	});
 	const host = $derived(link ? new URL(link).hostname.replace(/^www\./, '') : '');
@@ -56,15 +58,33 @@
 	);
 
 	type Phase = 'confirm' | 'sending' | 'sent' | 'duplicate' | 'kept' | 'no-key' | 'refused';
-	let phase = $state<Phase>('confirm');
-	let said = $state('');
+	// a Send made without JavaScript comes back with what happened (N15), said the same way
+	const CAME: Record<string, [Phase, string]> = {
+		sent: ['sent', 'Sent. It waits for the next edition.'],
+		duplicate: ['duplicate', 'Sent before. It is read once; what became of it is in Settings.'],
+		'no-key': ['no-key', 'This device does not have the owner key yet. Enter it below, then send again.'],
+		'read-only': ['refused', 'Not sent: another Stet is writing to this data folder, so this one only reads.'],
+		'unsafe-folder': ['refused', "Not sent: the data folder's reader/ is a link or belongs to another user, so Stet does not write there."],
+		'writes-off': ['refused', 'Not sent: this server has no owner key set.'],
+		'key-too-short': ['refused', 'Not sent: the owner key set on this server is shorter than 24 characters, so it is not used.'],
+		'no-data': ['refused', 'Not sent: this server has no data folder set.'],
+		full: ['refused', "Not sent: Stet's list of sent links is full."],
+		'cross-origin': ['refused', 'Not sent: Stet takes changes only from its own address.'],
+		'not-public-web-address': ['refused', 'Not sent: that is not a public web address.'],
+		'private-address': ['refused', 'Not sent: addresses on a private network are not read.'],
+		'too-long': ['refused', 'Not sent: that link is longer than 2,000 characters.'],
+		failed: ['refused', 'Not sent: Stet failed on its side. Try again.'],
+	};
+	const came0 = untrack(() => (data.sent ? CAME[data.sent] : undefined));
+	let phase = $state<Phase>(came0?.[0] ?? 'confirm');
+	let said = $state(came0?.[1] ?? '');
 	let saidEl = $state<HTMLElement | null>(null);
 
 	async function send() {
 		if (!link) return;
 		phase = 'sending';
 		said = 'Sending.';
-		const r = await sendLink(link);
+		const r = await sendLink(link, data.installation);
 		said = r.said;
 		phase = r.kind === 'kept' ? (r.why === 'no-key' ? 'no-key' : 'kept') : r.kind;
 		await tick();
@@ -72,7 +92,7 @@
 		saidEl?.focus();
 	}
 	async function keyed() {
-		const r = await flushOutbox();
+		const r = await flushOutbox(data.installation);
 		phase = r && r.sent ? 'sent' : 'confirm';
 		said = r && r.sent ? 'The key is taken, and the link is sent. It waits for the next edition.' : r?.refused[0]?.why ?? 'The key is taken.';
 		await tick();
@@ -80,7 +100,7 @@
 	}
 	onMount(() => {
 		const back = () => {
-			if (phase === 'kept') void flushOutbox().then((r) => r?.sent && ((phase = 'sent'), (said = 'The connection is back, and the link is sent.')));
+			if (phase === 'kept') void flushOutbox(data.installation).then((r) => r?.sent && ((phase = 'sent'), (said = 'The connection is back, and the link is sent.')));
 		};
 		addEventListener('online', back);
 		return () => removeEventListener('online', back);
@@ -91,7 +111,9 @@
 <svelte:head>
 	<title>Stet, send a link</title>
 	<meta name="robots" content="noindex" />
-	<meta name="referrer" content="no-referrer" />
+	<!-- the link being sent is in this page's address: it goes to no other site. Same-origin,
+	     not no-referrer, so Send's plain form post carries this site's Origin (N15) -->
+	<meta name="referrer" content="same-origin" />
 </svelte:head>
 
 <RunningHead current={null} />
@@ -109,8 +131,13 @@
 	{:else}
 		<div class="share-page">
 			<h1 class="share-title">{#if title}<Name text={title} />{:else}{host}{/if}</h1>
-			<p class="share-host">{host}</p>
-			<p class="share-url"><a href={link} rel="noreferrer"><Name text={link} /></a></p>
+			<!-- one line for the host (the title is the host when there is none), the whole address one tap away (H, F18) -->
+			<Collapsible.Root class="share-addr">
+				<p class="share-host">{#if title}<span class="share-host-name">{host}</span>{/if}<Collapsible.Trigger class="disclose share-addr-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>The whole address</span></Collapsible.Trigger></p>
+				<Collapsible.Content forceMount class="share-addr-body">
+					<p class="share-url"><a href={link} rel="noreferrer"><Name text={link} /></a></p>
+				</Collapsible.Content>
+			</Collapsible.Root>
 		</div>
 		{#if off}
 			<p class="share-said">{off}</p>
@@ -118,7 +145,11 @@
 		{:else}
 			{#if !done && phase !== 'no-key'}
 				<div class="share-do">
-					<Button disabled={phase === 'sending'} onclick={send}>Send for the next edition</Button>
+					<!-- a form, so Send works before the script has loaded or without it (N15) -->
+					<form method="post" action="/api/inbox" onsubmit={(e) => { e.preventDefault(); void send(); }}>
+						<input type="hidden" name="url" value={link} />
+						<Button type="submit" disabled={phase === 'sending'}>Send for the next edition</Button>
+					</form>
 					<Button variant="quiet" href="/" class="share-not">Not now</Button>
 				</div>
 			{/if}
@@ -136,8 +167,12 @@
 	:is(.share) > .share-kicker:first-child { margin-top: 0; }
 	.share-page { margin-top: 8px; }
 	.share-title { overflow-wrap: anywhere; }
-	.share-host { margin-top: 12px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
-	.share-url { margin-top: 2px; font: 400 0.9375rem/1.5 var(--sans); overflow-wrap: anywhere; }
+	.share-host { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin-top: 8px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
+	.share-host-name { color: var(--ink-2); }
+	.share-url { margin-top: 0; padding-left: 20px; font: 400 0.9375rem/1.5 var(--sans); overflow-wrap: anywhere; }
+	:global(.share-addr-body[data-state='closed']) { display: none; }
+	:global(:root:not([data-js]) .share-addr-body) { display: block; }
+	:global(:root:not([data-js]) .share-addr-open) { display: none; }
 	.share-url > a { display: inline-block; padding-block: calc((44px - 1.5em) / 2); margin-block: calc((44px - 1.5em) / -2); color: var(--ink-2); }
 	.share-given { color: var(--ink); overflow-wrap: anywhere; }
 	.share-do { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; row-gap: 8px; margin-top: 20px; }

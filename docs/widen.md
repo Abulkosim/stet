@@ -20,7 +20,7 @@ Files in `data/` and who writes them:
 | `status.json` | pipeline | app |
 | `reader/links.jsonl` (append only) | app | pipeline |
 | `inbox/state.json` | pipeline | app |
-| `reader/saved.json` | app | app |
+| `reader/sessions.json`, `reader/install.json`, `reader/writer.lock.db` | app | app |
 
 The app writes only inside `data/reader/`; the pipeline never writes there. Every write is atomic (write a temp file, fsync, rename), and every reader treats a missing or damaged file as "not there yet" and says so.
 
@@ -51,7 +51,7 @@ Shape before building: read `DESIGN.md`, `design/DIRECTION.md`, `PRODUCT.md`, an
 3. **Send a link.** A paste box (on The rest), the Android share target (`share_target` in the manifest to `/share`), a bookmarklet and an Apple Shortcut recipe (plain instructions in Settings; iOS has no share target for web apps). A sent link is validated with `isPublicHttpUrl`, appended to the inbox, and shown with its state from `inbox/state.json` ("waiting for the next edition", "read", "could not be read").
 4. **Settings** at `/settings`: edition time and time zone, depth (3 to 9), topics (on, off, rename, words; one to five on), sources (grouped by type, on or off, health in words, add a feed, a GitHub repository or a YouTube channel by URL, remove an added one), the limits in plain words, when the next edition is due and how the last run went, the links you sent. Changes save on their own, say so, and can be undone; invalid input is explained beside the field.
 5. **The owner key.** Every write (settings, links, saved sync) needs `STET_OWNER_KEY`: entered once per device at Settings, kept in an httpOnly, SameSite=Strict cookie; compared in constant time; wrong keys are rate limited. With no key set on the server, writes are off and Settings says so. Reading stays open. Origin checks on every write.
-6. **Saved across devices.** With the key, saved items sync through `/api/saved` to `data/saved.json`: merge by id, newest change wins, removals kept as tombstones for 30 days. Without it, Saved stays on the device as now.
+6. **Saved across devices: cut.** Built, reviewed twice, and removed on 2026-12-06. Codex found four ways it could lose saves (a retried removal erasing a later save, two tabs, a restored server folder emptying every device, records dropped on upgrade); a correct version needs an operation log with retry de-duplication. Saved stays on the device.
 7. **States** for every new screen: loading, empty, error with retry, offline (reading works from the kept copy; writes queue or say they need a connection), no key, wrong key, saving, saved, failed.
 
 Bar: everything from the slice still holds (no layout shift, compressed JavaScript for Today under 60 KB with the new routes split out, 44 px targets, WCAG 2.2 AA, 200% text, reduced motion, forced colours, no UI library except the one below). Controls: the owner decided on 2026-12-06 that the app uses no native form controls; every control is a shadcn-svelte component themed to the design tokens (`design/DIRECTION.md`, amendment 26). Every new path gets a walk check that fails first; walk every in-app navigation online and offline; add every new font size to `DESIGN.md`'s scale by reporting it (the harness edits `DESIGN.md`). `impeccable detect` clean.

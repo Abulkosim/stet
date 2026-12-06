@@ -1,12 +1,12 @@
 // What the app reads and writes in the data folder: settings over the defaults, the
 // pipeline's catalog, status and inbox state (each possibly missing or damaged), the
-// inbox it appends to, and saved items merged across devices.
+// inbox it appends to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readSettings, writeSettings, readCatalog, readStatus, readInbox, appendLink, readSaved, syncSaved, configSources } from '../../src/lib/server/data.ts';
+import { readSettings, writeSettings, readCatalog, readStatus, readInbox, appendLink, configSources, MAX_SETTINGS_BYTES, LINKS_MAX_BYTES } from '../../src/lib/server/data.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../../src/lib/settings/files.ts';
 import { validateSettings, type Settings } from '../../../shared/settings.ts';
 
@@ -156,93 +156,6 @@ test('inbox: the links read back with the pipeline\'s state; a damaged line or s
   rmSync(p.data, { recursive: true });
 });
 
-const item = (id: string, at: string, pad = 0) => ({ id, at, item: { id, kind: 'trim' as const, savedAt: at, edition: { number: 1, date: '2026-12-05' }, title: id, source: 'S', url: `https://example.com/${id}`, ...(pad ? { why: 'x'.repeat(pad) } : {}) } });
-
-test('saved: changes applied in the order the server gets them, each with the next revision', async () => {
-  const p = folder();
-  const a = await syncSaved(p, 0, [item('a', '2026-12-05T08:00:00Z'), item('b', '2026-12-05T08:00:00Z')], NOW);
-  assert.ok(a.ok && a.rev === 2);
-  // removed on a device that saw revision 2: the removal wins, whatever the clocks say
-  const b = await syncSaved(p, 2, [{ id: 'a', at: '2026-12-05T07:00:00Z' }], NOW);
-  assert.ok(b.ok);
-  assert.deepEqual(b.ok && b.entries.map((e) => [e.id, !!e.item, e.rev]), [['a', false, 3]]);
-  const disk = JSON.parse(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'));
-  assert.equal(disk.schema, 2);
-  assert.equal(disk.entries.length, 2);
-  // a device that saw nothing gets the whole list; one that saw 3 gets nothing new
-  const fresh = await syncSaved(p, 0, [], NOW);
-  assert.ok(fresh.ok && fresh.entries.length === 2);
-  const none = await syncSaved(p, 3, [], NOW);
-  assert.ok(none.ok && none.entries.length === 0 && !none.full);
-  rmSync(p.data, { recursive: true });
-});
-
-test('review 4, finding 4: 2,000 entries on the server and one more: refused, the file kept, nothing lost', async () => {
-  const p = folder();
-  const many = Array.from({ length: 2000 }, (_, i) => ({ id: `t${i}`, at: '2026-12-05T08:00:00Z' }));
-  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
-  writeFileSync(join(p.data, 'reader/saved.json'), JSON.stringify({ schema: 1, entries: many }));
-  const before = readFileSync(join(p.data, 'reader/saved.json'), 'utf8');
-  const r = await syncSaved(p, 0, [item('new', '2026-12-06T07:00:00Z')], NOW);
-  assert.equal(r.ok, false);
-  assert.equal(!r.ok && r.error, 'full');
-  assert.equal(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'), before);
-  assert.equal(readSaved(p, NOW).state, 'ok', 'the file still reads');
-  rmSync(p.data, { recursive: true });
-});
-
-test('review 4, finding 4: the byte limit is on the merged file, final newline included', async () => {
-  const p = folder();
-  // items near the per-item limit, until the file is close to 6 MiB
-  const big = Array.from({ length: 150 }, (_, i) => item(`b${i}`, '2026-12-05T08:00:00Z', 47_000));
-  let since = 0;
-  let refused = false;
-  for (let i = 0; i < big.length; i += 5) {
-    const r = await syncSaved(p, since, big.slice(i, i + 5), NOW);
-    if (!r.ok) {
-      assert.equal(r.error, 'full');
-      refused = true;
-      break;
-    }
-    since = r.rev;
-  }
-  assert.ok(refused, 'refused before the file passed the limit');
-  assert.ok(statSync(join(p.data, 'reader/saved.json')).size <= 6 * 1024 * 1024);
-  assert.equal(readSaved(p, NOW).state, 'ok');
-  rmSync(p.data, { recursive: true });
-});
-
-test('review 4, finding 4: a damaged server file fails the sync and is never written over', async () => {
-  const p = folder();
-  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
-  writeFileSync(join(p.data, 'reader/saved.json'), '{');
-  assert.equal(readSaved(p, NOW).state, 'damaged');
-  const r = await syncSaved(p, 0, [], NOW);
-  assert.deepEqual(r, { ok: false, status: 503, error: 'damaged' });
-  const r2 = await syncSaved(p, 0, [item('c', '2026-12-05T10:00:00Z')], NOW);
-  assert.equal(r2.ok, false);
-  assert.equal(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'), '{');
-  rmSync(p.data, { recursive: true });
-});
-
-test('review 4, finding 13: a device clock in 2036 is refused; removals expire by the server\'s clock', async () => {
-  const p = folder();
-  const ahead = await syncSaved(p, 0, [{ id: 'x', at: '2036-01-01T00:00:00Z' }], NOW);
-  assert.deepEqual(ahead, { ok: false, status: 400, error: 'clock' });
-  // a removal sent today, then saved again by another device: the save wins (it came later)
-  const rm = await syncSaved(p, 0, [{ id: 'x', at: '2026-12-06T07:00:00Z' }], NOW);
-  assert.ok(rm.ok);
-  const again = await syncSaved(p, rm.ok ? rm.rev : 0, [item('x', '2026-12-06T07:30:00Z')], NOW);
-  assert.ok(again.ok && again.entries.some((e) => e.id === 'x' && e.item));
-  // a removal is forgotten 30 days after the server got it
-  await syncSaved(p, 0, [{ id: 'gone', at: '2026-12-06T07:00:00Z' }], NOW);
-  const later = new Date(NOW.getTime() + 31 * 86_400_000);
-  const after = await syncSaved(p, 0, [], later);
-  assert.ok(after.ok && !after.entries.some((e) => e.id === 'gone'));
-  assert.ok(after.ok && after.full, 'a device behind a forgotten removal gets the whole list');
-  rmSync(p.data, { recursive: true });
-});
-
 test('review 4, finding 14: a damaged last line does not swallow the next link, and a full inbox says so', async () => {
   const p = folder();
   mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
@@ -276,11 +189,64 @@ test('review 4, finding 9: a config with the wrong shape gives defaults, never a
 test('review 4, finding 9: settings.json over its limit is said and read once, not twice', () => {
   const p = folder();
   mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
-  writeFileSync(join(p.data, 'reader/settings.json'), '{"pad":"' + 'x'.repeat(100_000) + '"}');
+  writeFileSync(join(p.data, 'reader/settings.json'), '{"pad":"' + 'x'.repeat(MAX_SETTINGS_BYTES) + '"}');
   const r = readSettings(p);
   assert.equal(r.from, 'defaults');
   assert.match(r.problems[0], /larger than/);
   assert.notEqual(r.revision, 'none');
+  rmSync(p.data, { recursive: true });
+});
+
+/** The largest settings the validator takes, every string at its limit, in three-byte characters where it allows. */
+function largest(): Settings {
+  const w = (n: number, i: number) => (`語${i}`.repeat(n)).slice(0, n);
+  return {
+    schemaVersion: 1, timezone: 'America/Argentina/ComodRivadavia', time: '07:00', depth: 9,
+    topics: Array.from({ length: 12 }, (_, i) => ({ name: w(28, i), keywords: Array.from({ length: 40 }, (_, k) => w(40, i * 100 + k)), on: i < 5 })),
+    sourcesOff: Array.from({ length: 500 }, (_, i) => `${i}-${w(116, i)}`.slice(0, 120)),
+    sourcesAdded: Array.from({ length: 40 }, (_, i) => ({ id: `user-${String(i).padStart(60, '0')}`, name: w(80, i), type: 'feed', url: `https://example.org/${'a'.repeat(1970)}${i}`, addedAt: '2026-12-06T08:00:00.000Z' })),
+  } as Settings;
+}
+
+test('C: one limit for the settings file, for what is read and what is written; the largest valid settings fit it', async () => {
+  const p = folder();
+  const big = largest();
+  assert.deepEqual(validateSettings(big), [], 'the validator takes it');
+  const w = await writeSettings(p, big, 'none');
+  assert.equal(w.ok, true, JSON.stringify(!w.ok && w.problems));
+  assert.ok(statSync(join(p.data, 'reader/settings.json')).size <= MAX_SETTINGS_BYTES);
+  assert.equal(readSettings(p).from, 'file', 'what was acknowledged reads back');
+  rmSync(p.data, { recursive: true });
+});
+
+test('C: settings that would be larger than the reader takes are refused before the rename; the previous file stays', async () => {
+  const p = folder();
+  const first = readSettings(p);
+  const ok = await writeSettings(p, { ...first.settings, depth: 7 }, first.revision);
+  assert.ok(ok.ok);
+  const before = readFileSync(join(p.data, 'reader/settings.json'), 'utf8');
+  const more = { ...first.settings, depth: 7, sourcesOff: Array.from({ length: 100 }, (_, i) => `source-${i}`) };
+  const r = await writeSettings(p, more, ok.ok ? ok.revision : '', before.length + 200);
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.status, 413);
+  assert.equal(readFileSync(join(p.data, 'reader/settings.json'), 'utf8'), before);
+  assert.deepEqual(readdirSync(join(p.data, 'reader')), ['settings.json'], 'no temp file left');
+  rmSync(p.data, { recursive: true });
+});
+
+test('F: the inbox refuses a link that would take the file past what is read back; the message says what to do', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  // a few hundred long links, just under the scan limit
+  const line = (i: number) => JSON.stringify({ url: `https://e${i}.example.org/${'p'.repeat(1900)}`, addedAt: '2026-12-05T10:00:00Z' });
+  let text = '';
+  for (let i = 0; Buffer.byteLength(text) + Buffer.byteLength(line(i)) + 1 < LINKS_MAX_BYTES - 500; i++) text += line(i) + '\n';
+  writeFileSync(join(p.data, 'reader/links.jsonl'), text);
+  const before = readInbox(p).rows.length;
+  const r = await appendLink(p, { url: `https://last.example.org/${'q'.repeat(1900)}` }, NOW);
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.full, true);
+  assert.equal(readInbox(p).rows.length, before, 'every acknowledged link still reads back');
   rmSync(p.data, { recursive: true });
 });
 

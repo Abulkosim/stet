@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { validateSettings, addedSourceProblem, type Settings, type SourceStatus } from '../../../shared/settings.ts';
 import {
   parseKeywords, keywordsText, setTopicOn, renameTopic, setKeywords, setTime, setZone, setDepth, setSourceOn,
-  addSource, removeSource, fieldProblems, healthWords, errorWords, runWords, nextReady, nextReadyAt, linkRows, zoneLabel, diagnosis, settingsDiff,
+  addSource, removeSource, fieldProblems, healthWords, errorWords, runWords, nextReady, nextReadyAt, linkRows, zoneLabel, diagnosis, settingsDiff, sourceUrl, zoneParts, editionSummary,
 } from '../../src/lib/settings/model.ts';
 
 const base: Settings = JSON.parse(readFileSync(new URL('../fixtures/settings.json', import.meta.url), 'utf8'));
@@ -272,7 +272,7 @@ test('needs a look: one short line per source, failing apart from publishing les
   assert.deepEqual(diagnosis(src({ health: 'failing', failures: 4, lastError: 'http-404', lastOk: '2026-12-01T01:40:00Z' }), z, NOW), { kind: 'failing', line: 'page missing on 4 runs', last: 'Last good read 1 December.' });
   assert.deepEqual(diagnosis(src({ lastError: 'network', failures: 2, lastOk: '2026-12-05T01:40:00Z' }), z, NOW), { kind: 'failing', line: 'network failed on 2 runs', last: 'Last good read 5 December.' });
   assert.deepEqual(diagnosis(src({ lastError: 'timeout' }), z, NOW), { kind: 'failing', line: 'no answer in time on the last run', last: 'Never read.' });
-  assert.deepEqual(diagnosis(src({ health: 'quiet', lastOk: '2026-11-28T01:40:00Z' }), z, NOW), { kind: 'quiet', line: 'nothing new for a week', last: 'Last new item 28 November.' });
+  assert.deepEqual(diagnosis(src({ health: 'quiet', lastOk: '2026-11-28T01:40:00Z' }), z, NOW), { kind: 'quiet', line: 'nothing new for over a week', last: 'Read without trouble on 28 November.' });
   assert.equal(diagnosis(src({ lastOk: '2026-12-06T01:00:00Z', itemsInWindow: 3 }), z, NOW), null);
   assert.equal(diagnosis(src({ on: false, lastError: 'timeout' }), z, NOW), null);
 });
@@ -318,4 +318,45 @@ test('an added source\'s id is opaque: user- and ten random letters or digits, n
   assert.match(ida, /^user-[a-z0-9]{10}$/);
   assert.notEqual(ida, idb);
   for (const bit of ['ignore', 'instructions', 'script', 'feed', 'previous']) assert.ok(!ida.includes(bit), `${ida} has ${bit}`);
+});
+
+test('J: a GitHub address added as a feed is named for its repository', () => {
+  const r = sourceUrl('feed', 'https://github.com/astral-sh/ruff/releases.atom');
+  assert.equal('name' in r && r.name, 'astral-sh/ruff');
+  const c = sourceUrl('feed', 'github.com/anthropics/claude-code/commits/main.atom');
+  assert.equal('name' in c && c.name, 'anthropics/claude-code');
+  const plainFeed = sourceUrl('feed', 'https://www.interconnects.ai/feed');
+  assert.equal('name' in plainFeed && plainFeed.name, 'interconnects.ai');
+  const user = sourceUrl('feed', 'https://github.com/simonw.atom');
+  assert.equal('name' in user && user.name, 'github.com', 'not a repository: the host');
+});
+
+test('J: a zone name breaks only after "/" or "_", never inside a word', () => {
+  assert.deepEqual(zoneParts('America/Argentina/ComodRivadavia, GMT-3'), ['America/', 'Argentina/', 'ComodRivadavia, GMT-3']);
+  assert.deepEqual(zoneParts('America/Port_of_Spain'), ['America/', 'Port_', 'of_', 'Spain']);
+  assert.deepEqual(zoneParts('UTC'), ['UTC']);
+  assert.equal(zoneParts('Asia/Tashkent, GMT+5').join(''), 'Asia/Tashkent, GMT+5');
+});
+
+test('H: the edition in one sentence: the next one, when, and how many stories', () => {
+  assert.equal(editionSummary({ time: '07:00', timezone: 'Asia/Tashkent', depth: 6 }, NOW).replace(/\u00a0/g, ' '), 'Next edition Monday 7 December at 07:00 GMT+5, up to 6 stories.');
+});
+
+test('H: a quiet source says when it was last read, never that date as its last new item (lastOk is the last good read)', () => {
+  const d = diagnosis({ id: 'q', name: 'Replicate blog', type: 'feed', kind: 'blog', on: true, added: false, itemsInWindow: 0, health: 'quiet', lastOk: '2026-12-05T22:03:10Z' }, 'Asia/Tashkent', NOW)!;
+  assert.equal(d.line, 'nothing new for over a week');
+  assert.equal(d.last.replace(/\u00a0/g, ' '), 'Read without trouble on 6 December.');
+});
+
+test('N2: the zone picker shows the current zone and the common ones, then at most 50 matches', async () => {
+  const { zoneMatches, zoneList } = await import('../../src/lib/settings/view.ts');
+  const zones = zoneList('Asia/Tashkent', NOW, zoneLabel);
+  assert.ok(zones.length > 300);
+  const first = zoneMatches(zones, 'Asia/Tashkent', '');
+  assert.equal(first[0].id, 'Asia/Tashkent', 'it opens at the current zone');
+  assert.ok(first.length <= 12);
+  assert.deepEqual(zoneMatches(zones, 'Asia/Tashkent', 'york').map((z) => z.id), ['America/New_York']);
+  assert.ok(zoneMatches(zones, 'Asia/Tashkent', 'port of').some((z) => z.id === 'America/Port_of_Spain'));
+  assert.equal(zoneMatches(zones, 'Asia/Tashkent', 'a').length, 50);
+  assert.equal(zoneMatches(zones, 'Asia/Tashkent', 'tash')[0].id, 'Asia/Tashkent');
 });
