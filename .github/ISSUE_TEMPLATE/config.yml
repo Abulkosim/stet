@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Known issues
+    url: https://github.com/Abulkosim/stet/blob/main/docs/known-issues.md
+    about: What is not built yet and what has not been tested. Check it before filing.
+  - name: Security vulnerability
+    url: https://github.com/Abulkosim/stet/security/advisories/new
+    about: Report privately. See SECURITY.md for scope. Do not open a public issue.

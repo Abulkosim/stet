@@ -140,7 +140,7 @@ async function discover() {
   await metadata(testSet, channels);
 
   for (const ch of channels) delete ch.entries; // keep results.json small; ids are kept per feed
-  res.meta = { ...res.meta, spike: "stet youtube ingestion", host: "Hetzner VPS, IPv4 + IPv6", tools, discoveryStartedAt: startedAt };
+  res.meta = { ...res.meta, spike: "stet youtube ingestion", host: "datacenter VPS, IPv4 + IPv6", tools, discoveryStartedAt: startedAt };
   res.discovery = { startedAt, finishedAt: now(), channels };
   res.testSet = testSet;
   res.runs = [];

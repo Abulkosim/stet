@@ -1,0 +1,14 @@
+name: Security contact
+description: Only if private vulnerability reporting does not work. No details here.
+title: Security
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Do not describe the problem, the affected code or how to reproduce it. Report through [private vulnerability reporting](https://github.com/Abulkosim/stet/security/advisories/new) if you can. If you cannot, submit this issue as it is; the maintainer will open a private advisory and invite you to it.
+  - type: checkboxes
+    id: no-details
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have left out every detail of the problem.
+          required: true

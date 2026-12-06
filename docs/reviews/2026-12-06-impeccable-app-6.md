@@ -11,7 +11,7 @@ Servers:
 - 5319 had STET_ORIGIN=http://stet.test:5319, reached through a host-resolver rule.
 - The owner key was 32 characters, with one data folder per server.
 
-All servers are stopped. Shots and scripts are in /tmp/claude-1000/s/902498789807/scratchpad/review4/r3/.
+All servers are stopped. Shots and scripts are in a scratch folder outside the repository.
 
 ## Scores and disposition
 - **Critique 31/40** (was 30): status 3, real world 3, control 3, consistency 3, error prevention 3, recognition 3, efficiency 3, minimalism 4, recovery 3, help 3.

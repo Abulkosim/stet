@@ -1,7 +1,7 @@
 {
   "meta": {
     "spike": "stet youtube ingestion",
-    "host": "Hetzner VPS, IPv4 + IPv6",
+    "host": "datacenter VPS, IPv4 + IPv6",
     "tools": {
       "node": "v24.22.2",
       "ytdlp": "2026.11.23",

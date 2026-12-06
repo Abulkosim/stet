@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a change.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Stet is self-hosted and made for one reader per installation. It publishes nothing it has not fetched and checked. Requests that need a hosted service, accounts for many readers, or sentences without a source will be closed.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The problem, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
