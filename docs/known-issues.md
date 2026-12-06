@@ -56,7 +56,7 @@ Codex's final read of the edition published on 2026-12-06 said "not yet" (`docs/
 
 ## App
 
-Final verdicts on commit e83d259: Codex on the screens, "clean enough for a first release" for The rest, Settings and Share; the impeccable re-test, "fix" with one P2 (critique 33 of 40, audit 18 of 20); Codex on the code, "fix first" on two narrow cases. A closing round answered the P2 and both cases. What is left:
+Final verdicts on commit e83d259 (one commit before the last): Codex on the screens, "clean enough for a first release" for The rest, Settings and Share; the impeccable re-test, "fix" with one P2 (critique 33 of 40, audit 18 of 20); Codex on the code, "fix first" on two narrow cases. A closing round answered the P2 and both cases. What is left:
 
 - Settings is heavy. Its own JavaScript is about 77 KB compressed against a 70 KB aim, and on a slow phone (4x CPU) the longest task at load is 176 to 206 ms on a quiet machine and has gone past the 250 ms budget under load.
 - A select or the zone list loads its code on first use. A click or key during that moment is replayed, but type-ahead on a select is lost until it is live.
@@ -67,6 +67,7 @@ Final verdicts on commit e83d259: Codex on the screens, "clean enough for a firs
 - A foreground send from a stale page reaches a replaced installation before that installation refuses it; the address is disclosed to it.
 - A session file copied off the server lets an attacker test guesses of the owner key offline (slowed by scrypt). A long random key, as the deploy notes generate, makes that useless.
 - Two versions of the app on one data folder do not see each other's lock; the folder must be on a filesystem with working locks. Both are in the deploy notes, not in code.
+- If the app is started somewhere it cannot find `config/` (it looks in `../config` from its working folder unless `STET_CONFIG_DIR` is set), Settings shows built-in defaults (UTC) without saying so, while the pipeline uses the real ones. The deploy unit starts it in `web/`, where the folder is found.
 - The offline "this device has the key" hint can be stale after the device is signed out elsewhere: a link is kept locally and sending it later needs the key again.
 
 From the first slice, still true:
