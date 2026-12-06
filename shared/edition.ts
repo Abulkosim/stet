@@ -98,6 +98,8 @@ export interface RestItem {
   by?: string; // "@handle" for a post
   note?: string; // a few plain words: "Not transcribed", "12 min", "sent by you"
   count?: number;
+  summary?: string; // one line copied from the source by code, never written by a model: for a release, the first change in its notes. At most 160 characters
+  versions?: string; // changelog rows: what `count` covers, e.g. "2.1.336 to 2.1.338"
   storyId?: string; // set when this item is part of a story in today's edition
 }
 
@@ -275,7 +277,9 @@ export function validateEdition(e: any): string[] {
           if (!SOURCE_KINDS.includes(it.kind)) bad(`${q}.kind`, 'unknown kind');
           if (!isHttpUrl(it.url)) bad(`${q}.url`, 'must be an http(s) url');
           if (it.published !== undefined && (!isStr(it.published) || Number.isNaN(Date.parse(it.published)))) bad(`${q}.published`, 'must be an ISO date');
-          for (const k of ['by', 'note']) if (it[k] !== undefined && !isStr(it[k])) bad(`${q}.${k}`, 'must be text');
+          for (const k of ['by', 'note', 'versions']) if (it[k] !== undefined && !isStr(it[k])) bad(`${q}.${k}`, 'must be text');
+          if (it.summary !== undefined && (!isStr(it.summary) || it.summary.length > 160)) bad(`${q}.summary`, 'must be text of at most 160 characters');
+          if (isStr(it.title) && it.title.length > 160) bad(`${q}.title`, 'at most 160 characters');
           if (it.count !== undefined && (!Number.isInteger(it.count) || it.count < 1)) bad(`${q}.count`, 'must be a positive integer');
           if (it.storyId !== undefined && !e.stories.some((s: any) => s?.id === it.storyId)) bad(`${q}.storyId`, 'no such story');
         });
