@@ -54,7 +54,7 @@ Shape before building: read `DESIGN.md`, `design/DIRECTION.md`, `PRODUCT.md`, an
 6. **Saved across devices.** With the key, saved items sync through `/api/saved` to `data/saved.json`: merge by id, newest change wins, removals kept as tombstones for 30 days. Without it, Saved stays on the device as now.
 7. **States** for every new screen: loading, empty, error with retry, offline (reading works from the kept copy; writes queue or say they need a connection), no key, wrong key, saving, saved, failed.
 
-Bar: everything from the slice still holds (no layout shift, compressed JavaScript for Today under 60 KB with the new routes split out, 44 px targets, WCAG 2.2 AA, 200% text, reduced motion, forced colours, no UI library). Every new path gets a walk check that fails first; walk every in-app navigation online and offline; add every new font size to `DESIGN.md`'s scale by reporting it (the harness edits `DESIGN.md`). `impeccable detect` clean.
+Bar: everything from the slice still holds (no layout shift, compressed JavaScript for Today under 60 KB with the new routes split out, 44 px targets, WCAG 2.2 AA, 200% text, reduced motion, forced colours, no UI library except the one below). Controls: the owner decided on 2026-12-06 that the app uses no native form controls; every control is a shadcn-svelte component themed to the design tokens (`design/DIRECTION.md`, amendment 26). Every new path gets a walk check that fails first; walk every in-app navigation online and offline; add every new font size to `DESIGN.md`'s scale by reporting it (the harness edits `DESIGN.md`). `impeccable detect` clean.
 
 Done means: the walk passes with the new screens on a real edition that has `rest`, and the screenshots have been looked at.
 

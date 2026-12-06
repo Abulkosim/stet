@@ -87,3 +87,6 @@ It is the literal reading of the name, and proof or newspaper looks are a common
 
 FORM: grounded candidate 1 of 7 (the owner's pick card). seed:b711ea1fc9d3efa5
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+26. **Controls come from a component library, not the browser (owner, 2026-12-06).** No native form controls or browser-default widgets anywhere in the app: no bare `<select>`, `<input type="time">`, `<input type="checkbox">`, `<textarea>`, `<details>` used as a control, or default-styled `<button>`. Every control (select, combobox, time field, checkbox or switch, text field, textarea, button, dialog, popover, tooltip, toast, collapsible, tabs) is a shadcn-svelte component (Bits UI underneath), kept in the repo and themed to this document's tokens: ground, ink, the one blue for the editor's hand only, the three faces and the type scale. The library's default look (rounded cards, grey fills, pills, shadows, its own blue ring) is restyled to fit; fitting the world matters more than matching the library's defaults. Reading text keeps its semantics (headings, paragraphs, links, `del`, `ins`). The story disclosure on Today keeps working without JavaScript.
+
