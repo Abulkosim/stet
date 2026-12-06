@@ -85,10 +85,11 @@ export interface Edition {
   window: { from: string; to: string };
   counts: {
     sourcesRead: number;
-    itemsSeen: number;
+    itemsSeen: number; // kept + trims.length + routine + merged: every item is accounted for
     routine: number; // release noise: alphas, nightlies, per-package releases
     kept: number; // stories.length
     cut: number; // trims.length + routine
+    merged: number; // items that were another report of a story or cut item, folded into it
   };
   stories: Story[];
   trims: Trim[];
@@ -136,7 +137,7 @@ export function validateEdition(e: any): string[] {
   if (!isStr(e.generatedAt) || Number.isNaN(Date.parse(e.generatedAt))) bad('generatedAt', 'must be an ISO date');
   if (!e.window || Number.isNaN(Date.parse(e.window.from)) || Number.isNaN(Date.parse(e.window.to))) bad('window', 'needs from and to');
   const c = e.counts ?? {};
-  for (const k of ['sourcesRead', 'itemsSeen', 'routine', 'kept', 'cut']) {
+  for (const k of ['sourcesRead', 'itemsSeen', 'routine', 'kept', 'cut', 'merged']) {
     if (!Number.isInteger(c[k]) || c[k] < 0) bad(`counts.${k}`, 'must be a non-negative integer');
   }
   if (e.timezone !== undefined && !isTimeZone(e.timezone)) bad('timezone', 'must be an IANA time zone');
@@ -147,6 +148,7 @@ export function validateEdition(e: any): string[] {
 
   if (c.kept !== e.stories.length) bad('counts.kept', 'must equal stories.length');
   if (c.cut !== e.trims.length + c.routine) bad('counts.cut', 'must equal trims.length + routine');
+  if (c.itemsSeen !== c.kept + c.cut + c.merged) bad('counts.itemsSeen', 'must equal kept + cut + merged');
 
   const topics = new Set<string>();
   const ids = new Set<string>();
