@@ -7,15 +7,25 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=%h/work/stet/web
-# STET_DATA_DIR and STET_OWNER_KEY come from here; the file is outside git
-EnvironmentFile=%h/.config/stet/stet.env
+# STET_DATA_DIR and STET_OWNER_KEY only (no GitHub token); outside git
+EnvironmentFile=%h/.config/stet/web.env
 Environment=HOST=127.0.0.1
 Environment=PORT=5311
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/node server.js
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/work/stet/deploy/node.sh server.js
 Restart=on-failure
 RestartSec=5
 MemoryMax=400M
+# the app writes only under the data folder (settings, sent links); everything else read-only.
+# If STET_DATA_DIR is elsewhere, change ReadWritePaths to match it.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/work/stet/data
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=default.target

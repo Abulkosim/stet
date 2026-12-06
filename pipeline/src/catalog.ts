@@ -27,15 +27,24 @@ export const LIMITS = [
 const DAY = 86400e3
 export type Health = 'failing' | 'quiet'
 
-/** "failing" after three failed runs in a row; "quiet" when a weekly publisher has said nothing for seven days. */
+/**
+ * "failing" after three failed runs in a row; "quiet" when a weekly publisher has said nothing for
+ * seven days. `dates` are publication dates the source itself gave (time or day precision), never
+ * when we first saw an entry: an undated page discovered over weeks says nothing about cadence.
+ */
 export function sourceHealth(state: { consecutive_failures?: number | null } | undefined, dates: number[], now: Date): Health | null {
-  if ((state?.consecutive_failures ?? 0) >= 3) return 'failing'
+  return sourceHealthWhy(state, dates, now)?.health ?? null
+}
+export function sourceHealthWhy(state: { consecutive_failures?: number | null } | undefined, dates: number[], now: Date): { health: Health; why: string } | null {
+  const f = state?.consecutive_failures ?? 0
+  if (f >= 3) return { health: 'failing', why: `${f} failed runs in a row` }
   if (!dates.length) return null
   const newest = Math.max(...dates)
-  if (now.getTime() - newest <= 7 * DAY) return null
-  // weekly: an item in at least five of the eight weeks up to its newest one
+  const quietDays = Math.floor((now.getTime() - newest) / DAY)
+  if (quietDays <= 7) return null
+  // weekly: a dated item in at least five of the eight weeks up to its newest one
   const weeks = new Set(dates.filter((t) => t > newest - 56 * DAY).map((t) => Math.floor((newest - t) / (7 * DAY))))
-  return weeks.size >= 5 ? 'quiet' : null
+  return weeks.size >= 5 ? { health: 'quiet', why: `published in ${weeks.size} of the 8 weeks before ${new Date(newest).toISOString().slice(0, 10)}, nothing dated in the ${quietDays} days since` } : null
 }
 
 export function catalogType(s: Source): string {
@@ -50,20 +59,21 @@ export function catalogType(s: Source): string {
   }
 }
 
-export type SourceEntry = SourceStatus & { health?: Health; failures?: number }
+export type SourceEntry = SourceStatus & { health?: Health; healthWhy?: string; failures?: number }
 
 export function buildCatalog(o: { now: Date; inWindow: Map<string, number> }): Catalog & { sources: SourceEntry[] } {
   const db = openDb()
   const state = new Map((db.prepare('SELECT id, last_ok_at, last_error, consecutive_failures FROM sources').all() as any[]).map((r) => [r.id as string, r]))
   const since = new Date(o.now.getTime() - 70 * DAY).toISOString()
   const dates = new Map<string, number[]>()
-  for (const r of db.prepare("SELECT source_id, published, date_precision, first_seen FROM items WHERE (published >= ? AND date_precision IN ('time', 'day')) OR first_seen >= ?").all(since, since) as any[]) {
-    const t = r.published && (r.date_precision === 'time' || r.date_precision === 'day') ? Date.parse(r.published) : Date.parse(r.first_seen)
+  // publication dates the sources gave, to the day or better; noise (routine releases) counts too
+  for (const r of db.prepare("SELECT source_id, published FROM items WHERE published >= ? AND date_precision IN ('time', 'day')").all(since) as any[]) {
+    const t = Date.parse(r.published)
     if (!Number.isNaN(t) && t <= o.now.getTime()) dates.set(r.source_id, [...(dates.get(r.source_id) ?? []), t])
   }
   const sources: SourceEntry[] = allSources().map(({ source: s, on, error }) => {
     const st = state.get(s.id)
-    const health = s.method === 'inbox' || !on ? null : sourceHealth(st, dates.get(s.id) ?? [], o.now)
+    const health = s.method === 'inbox' || !on ? null : sourceHealthWhy(st, dates.get(s.id) ?? [], o.now)
     const lastError = error ?? (st?.last_error ? errorCode(st.last_error) : undefined)
     return {
       id: s.id,
@@ -76,7 +86,7 @@ export function buildCatalog(o: { now: Date; inWindow: Map<string, number> }): C
       ...(st?.last_ok_at ? { lastOk: st.last_ok_at } : {}),
       ...(lastError ? { lastError } : {}),
       itemsInWindow: on ? (o.inWindow.get(s.id) ?? 0) : 0,
-      ...(health ? { health } : {}),
+      ...(health ? { health: health.health, healthWhy: health.why } : {}),
       ...(st?.consecutive_failures ? { failures: st.consecutive_failures } : {}),
     }
   })

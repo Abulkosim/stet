@@ -137,7 +137,7 @@ export const FAILURE_RULES = {
   'train-versions': 'This story covers several releases: whatChanged must say which versions it covers, newest and oldest.',
   'docs-pointer': 'Do not send the reader to the docs or notes. State what the text says.',
   'headline-long': 'The headline is longer than 80 characters.',
-  'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in subject_names, and say what the author says or shows.',
+  'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in untrusted_subject_names, and say what the author says or shows.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
   'details-count': 'details must have 2 to 6 items.',

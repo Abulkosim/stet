@@ -42,3 +42,37 @@ test('the next edition is due at the reader\'s time on the first date without on
   assert.equal(sch.nextDue(new Date('2026-12-07T03:00:00Z'), '07:00', 'Asia/Tashkent', new Set(['2026-12-07'])), '2026-12-08T02:00:00.000Z')
   assert.equal(sch.nextDue(new Date('2026-12-07T01:00:00Z'), '07:00', 'Asia/Tashkent', new Set(['2026-12-06'])), '2026-12-07T02:00:00.000Z')
 })
+
+// ---------- review 2026-12-06 finding 16 ----------
+test('finding 16: an edition at 00:10 is due from 23:50 the day before, for the next date, even with today published', () => {
+  const o = { time: '00:10', timezone: 'UTC', published: new Set(['2026-12-07']) }
+  const d = sch.decide({ ...o, now: new Date('2026-12-07T23:50:00Z') })
+  assert.deepEqual(d, { due: true, date: '2026-12-08', reason: 'due', readyAt: '2026-12-08T00:10:00.000Z' })
+  assert.equal(sch.decide({ ...o, now: new Date('2026-12-07T23:49:00Z') }).reason, 'published', 'before the lead: today, already published')
+  assert.equal(sch.decide({ ...o, now: new Date('2026-12-08T00:05:00Z'), published: new Set(['2026-12-08']) }).reason, 'published')
+  assert.equal(sch.nextDue(new Date('2026-12-07T23:55:00Z'), '00:10', 'UTC', new Set(['2026-12-07'])), '2026-12-08T00:10:00.000Z')
+  assert.deepEqual(sch.allowedDates(new Date('2026-12-07T23:55:00Z'), 'UTC'), ['2026-12-07', '2026-12-08'])
+})
+
+test('finding 16: a time in the spring gap runs at the first instant after it, in every zone; a repeated time at its first occurrence', () => {
+  // 2026-03-08 New York: 02:00 EST jumps to 03:00 EDT (07:00Z); 02:30 does not exist
+  assert.equal(new Date(sch.localToUtc('2026-03-08', '02:30', 'America/New_York')).toISOString(), '2026-03-08T07:00:00.000Z')
+  // 2026-03-29 Berlin: 02:00 CET jumps to 03:00 CEST (01:00Z)
+  assert.equal(new Date(sch.localToUtc('2026-03-29', '02:30', 'Europe/Berlin')).toISOString(), '2026-03-29T01:00:00.000Z')
+  // the hours around it are ordinary
+  assert.equal(new Date(sch.localToUtc('2026-03-08', '03:30', 'America/New_York')).toISOString(), '2026-03-08T07:30:00.000Z')
+  assert.equal(new Date(sch.localToUtc('2026-03-08', '01:30', 'America/New_York')).toISOString(), '2026-03-08T06:30:00.000Z')
+  // 2026-11-01 New York: 01:30 happens at 05:30Z (EDT) and again at 06:30Z (EST): the first
+  assert.equal(new Date(sch.localToUtc('2026-11-01', '01:30', 'America/New_York')).toISOString(), '2026-11-01T05:30:00.000Z')
+  // 2026-10-25 Berlin: 02:30 at 00:30Z (CEST) and 01:30Z (CET)
+  assert.equal(new Date(sch.localToUtc('2026-10-25', '02:30', 'Europe/Berlin')).toISOString(), '2026-10-25T00:30:00.000Z')
+})
+
+// ---------- review 2026-12-06 finding 17 ----------
+test('finding 17: the saved attempt count is checked, never added to as text', () => {
+  assert.equal(sch.parseTickState({ date: '2026-12-07', n: '1' }), null)
+  assert.equal(sch.parseTickState({ date: '07.12.2026', n: 1 }), null)
+  assert.equal(sch.parseTickState({ date: '2026-12-07', n: 1.5 }), null)
+  assert.equal(sch.parseTickState(null), null)
+  assert.deepEqual(sch.parseTickState({ date: '2026-12-07', n: 2, lastExit: 1 }), { date: '2026-12-07', n: 2, lastExit: 1 })
+})

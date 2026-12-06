@@ -120,6 +120,62 @@ export function videoToItem(e: FeedEntry, source: Source, channelName: string): 
 }
 
 type Get = (url: string) => Promise<{ status: number; body: string; error?: string }>
+
+/** The video id of a YouTube video link (watch, youtu.be, shorts, live, embed), or null. */
+export function youtubeVideoId(url: string): string | null {
+  try {
+    const u = new URL(url)
+    const h = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '')
+    let id: string | null = null
+    if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0]
+    else if (h === 'youtube.com' || h === 'youtube-nocookie.com') id = u.pathname === '/watch' ? u.searchParams.get('v') : (u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]+)/)?.[1] ?? null)
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The listing reader for one video found anywhere but a channel feed (a link the reader sent, a
+ * feed entry that is a video): its title and channel from YouTube's oEmbed answer, never a feed's
+ * copy, never a transcript. Never throws.
+ */
+export async function readVideoListing(url: string, get: Get = (u) => fetchText(u, { accept: 'application/json', timeoutMs: 20000, maxBytes: 200_000 })): Promise<{ videoId: string; url: string; title: string; channel: string } | { error: string }> {
+  const vid = youtubeVideoId(url)
+  if (!vid) return { error: 'bad-url' }
+  const watch = `https://www.youtube.com/watch?v=${vid}`
+  try {
+    const r = await get(`https://www.youtube.com/oembed?url=${encodeURIComponent(watch)}&format=json`)
+    if (r.status !== 200) return { error: errorCode(r.status ? `HTTP ${r.status}` : (r.error ?? 'network')) }
+    const j = JSON.parse(r.body)
+    const title = typeof j?.title === 'string' ? j.title.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+    if (!title) return { error: 'no-title' }
+    const channel = typeof j?.author_name === 'string' && j.author_name.trim() ? j.author_name.trim().slice(0, 100) : 'YouTube'
+    return { videoId: vid, url: watch, title, channel }
+  } catch (e: any) {
+    return { error: e instanceof SyntaxError ? 'not-json' : errorCode(String(e?.code ?? e?.message ?? 'error')) }
+  }
+}
+
+/** A video as an item of a source that is not a channel: listing only, never a story's text. */
+export function listedVideoItem(l: { videoId: string; url: string; title: string; channel: string }, id: string, sourceId: string, extraMeta: Record<string, unknown> = {}, published: string | null = null): Item {
+  return {
+    id,
+    sourceId,
+    title: l.title,
+    url: l.url,
+    canonicalUrl: canonicalUrl(l.url),
+    published,
+    ...(published ? { datePrecision: 'time' as const } : {}),
+    summaryText: l.title,
+    contentText: l.title,
+    inlineIsPrimary: true,
+    links: [],
+    guid: l.videoId,
+    contentHash: sha1(l.title).slice(0, 12),
+    meta: { kind: 'video', name: l.channel, evidence: 'listing', note: NOT_TRANSCRIBED, ...extraMeta },
+  }
+}
 const defaultGet: Get = (u) => fetchText(u, { accept: 'application/atom+xml, application/xml;q=0.9, */*;q=0.5', timeoutMs: 20000, maxBytes: 3_000_000 })
 
 /** One channel's new videos. Never throws. */
@@ -138,6 +194,9 @@ export async function fetchYoutube(source: Source, _ctx: { now: Date }, deps: { 
   let title = ''
   const statuses: number[] = []
   let lastErr: string | null = null
+  // a playlist counts only when it parsed (a 404 is a parsed empty playlist); an HTML error page
+  // answered with 200 is a failure, and the channel feed decides
+  let parsed = 0
   for (const kind of ['UULF', 'UULV'] as const) {
     const r = await get(feedUrl(kind, channelId))
     statuses.push(r.status)
@@ -149,15 +208,16 @@ export async function fetchYoutube(source: Source, _ctx: { now: Date }, deps: { 
       const f = parseYoutubeFeed(r.body)
       title ||= f.title
       for (const e of f.entries) if (!entries.has(e.videoId)) entries.set(e.videoId, e)
+      parsed++
     } catch {
       lastErr = 'not-a-feed'
     }
   }
-  if (!statuses.includes(200)) {
+  if (!parsed) {
     // neither playlist answered: the channel feed says whether the channel is there
     const r = await get(feedUrl('channel', channelId))
     base.http = { status: r.status, ms: 0, finalUrl: feedUrl('channel', channelId), bytes: r.body.length, attempts: 1, ...(r.error ? { error: r.error } : {}) }
-    if (r.status !== 200) return done({ error: blockedReason(r.status, r.body, r.error) ?? lastErr ?? `HTTP ${r.status}` })
+    if (r.status !== 200) return done({ error: r.status === 404 && lastErr ? lastErr : blockedReason(r.status, r.body, r.error) ?? lastErr ?? `HTTP ${r.status}` })
     try {
       const f = parseYoutubeFeed(r.body)
       title = f.title

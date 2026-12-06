@@ -8,6 +8,7 @@ import { classifyNoise } from './stages/noise.ts'
 import { itemProblem } from './itemCheck.ts'
 import { fetchXLinks } from './x.ts'
 import { fetchYoutube } from './youtube.ts'
+import { routeMedia } from './media.ts'
 import { fetchInbox } from './inbox.ts'
 
 // Lifted from spikes/feeds/src/fetchSource.ts. Changes: the noise rule runs on every item,
@@ -20,6 +21,20 @@ const ACCEPT: Record<string, string> = {
   'md-dated': 'text/markdown, text/plain;q=0.9, */*;q=0.5',
   'md-changelog': 'text/markdown, text/plain;q=0.9, */*;q=0.5',
   'github-api': 'application/vnd.github+json',
+}
+
+/**
+ * One source, contained: whatever its fetcher or parser throws becomes a failed result for that
+ * source alone, so one malformed answer never rejects the stage's Promise.all.
+ */
+export async function fetchContained(source: Source, opts: Parameters<typeof fetchSource>[1] = {}, impl: typeof fetchSource = fetchSource): Promise<SourceResult> {
+  const t0 = performance.now()
+  try {
+    return await impl(source, opts)
+  } catch (e: any) {
+    const why = String(e?.code ?? e?.name ?? 'error').replace(/[^\w-]/g, '').slice(0, 40)
+    return { id: source.id, type: source.type, method: source.method, ok: false, itemCount: 0, newestDate: null, ms: Math.round(performance.now() - t0), items: [], error: `fetcher error: ${why}` }
+  }
 }
 
 // The seam: one source config in, normalised items out. Never throws.
@@ -91,6 +106,8 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
   const invalid = parsedCount - items.length
   if (invalid) extra.invalid = ((extra.invalid as number) ?? 0) + invalid
   for (const it of items) it.noise = classifyNoise(it, source)
+  // an entry that is a post on X or a video is read by its own reader, never from the feed's copy
+  if (source.method === 'rss' || source.method === 'html-list' || source.method === 'sitemap') items = await routeMedia(items, source, now)
   // newest first; stable for equal dates so file order wins
   items = items.map((it, i) => [it, i] as const).sort((a, b) => (b[0].published ?? '').localeCompare(a[0].published ?? '') || a[1] - b[1]).map(([it]) => it)
   const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method], auth) : 'skipped'

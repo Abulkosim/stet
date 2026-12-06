@@ -3,7 +3,9 @@
 // cannot become a story. If the chosen primary fails, another first-party member whose text
 // was fetched takes its place.
 import { getItem } from '../items.ts'
-import { isPost, isListingOnly } from '../kinds.ts'
+import { isPost, isListingOnly, isVideo } from '../kinds.ts'
+import { citable, PRIMARY_CAP } from '../story.ts'
+import type { ItemRow } from '../items.ts'
 import { ensureText, bindingOf, type TextRec, type TextBinding } from '../texts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { choosePrimary, type RankOut, type Candidate } from './rank.ts'
@@ -14,6 +16,19 @@ export interface FullTextOut {
   candidates: (Candidate & { eligible: boolean; reason?: string; shortText?: boolean; cut?: 'not-transcribed' | 'post-cut-short'; binding: TextBinding | null; texts: Record<string, { ok: boolean; chars: number; method: string | null; reason: string | null }> })[]
   fetched: number
   failed: number
+}
+
+export type PrimaryCut = 'not-transcribed' | 'post-cut-short'
+
+/**
+ * Why a bound primary cannot lead a story, judged on the text the writer will be given (after
+ * truncation to PRIMARY_CAP): a listing is not a text, and a post is a text only whole.
+ */
+export function primaryProblem(pr: ItemRow, binding: TextBinding): { reason: string; cut: PrimaryCut } | null {
+  if (binding.evidence === 'listing' || isListingOnly(pr) || isVideo(pr)) return { reason: 'only a listing was read (not transcribed)', cut: 'not-transcribed' }
+  if (isPost(pr) && binding.evidence !== 'full') return { reason: 'the post was read cut short', cut: 'post-cut-short' }
+  if (isPost(pr) && binding.chars > PRIMARY_CAP) return { reason: 'the post is longer than the writer is given', cut: 'post-cut-short' }
+  return null
 }
 
 export async function fulltextStage(ctx: RunCtx) {
@@ -35,7 +50,8 @@ export async function fulltextStage(ctx: RunCtx) {
     let primary = c.primary
     let reason: string | undefined
     if (!(recs[primary]?.ok && recs[primary].chars >= MIN_PRIMARY_CHARS)) {
-      const okRows = c.members.filter((m) => recs[m]?.ok && recs[m].chars >= MIN_PRIMARY_CHARS && ctx.sourceById.get(getItem(m)!.source_id)!.role !== 'aggregator').map((m) => getItem(m)!)
+      // only a text that could be cited can lead: never a video's listing or a post read cut short
+      const okRows = c.members.filter((m) => recs[m]?.ok && recs[m].chars >= MIN_PRIMARY_CHARS && ctx.sourceById.get(getItem(m)!.source_id)!.role !== 'aggregator' && citable(getItem(m)!) && recs[m].evidence !== 'listing').map((m) => getItem(m)!)
       if (okRows.length) primary = choosePrimary(okRows, ctx.sourceById).id
       else reason = recs[primary]?.ok ? `primary text too short (${recs[primary].chars} chars)` : `primary text could not be fetched (${recs[primary]?.reason ?? 'unknown'})`
     }
@@ -44,16 +60,13 @@ export async function fulltextStage(ctx: RunCtx) {
     let binding = reason ? null : bindingOf(recs[primary])
     if (!reason && !binding) reason = 'primary text could not be fetched (no stored body)'
     // a video's listing is never a story's text; a post is one only when its whole text was read
-    let cut: 'not-transcribed' | 'post-cut-short' | undefined
-    const pr = getItem(primary)!
-    if (!reason && binding && (binding.evidence === 'listing' || isListingOnly(pr))) {
-      reason = 'only a listing was read (not transcribed)'
-      cut = 'not-transcribed'
-      binding = null
-    } else if (!reason && binding && isPost(pr) && binding.evidence !== 'full') {
-      reason = 'the post was read cut short'
-      cut = 'post-cut-short'
-      binding = null
+    let cut: PrimaryCut | undefined
+    if (!reason && binding) {
+      const e = primaryProblem(getItem(primary)!, binding)
+      if (e) {
+        ;({ reason, cut } = e)
+        binding = null
+      }
     }
     out.candidates.push({
       ...c,

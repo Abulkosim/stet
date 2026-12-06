@@ -64,6 +64,8 @@ export interface ItemMeta {
   route?: string // how a post was read: fxtwitter, vxtwitter, embed
   sentByYou?: boolean // the reader sent this link
   note?: string // a few plain words for the deeper layer
+  quoted?: { by: string; name?: string; url: string; text?: string; evidence?: 'full' | 'partial' } // a post quoted inside a post: its author's words, kept apart
+  pruned?: boolean // the text went (retention); only the facts stay
 }
 
 export interface Item {
@@ -116,6 +118,8 @@ export interface SourceResult {
   ms: number
   extra?: Record<string, unknown>
   items: Item[]
+  /** Run inside the fetch stage's transaction after the items are written, with the ids stored. */
+  commit?: (stored: Set<string>) => void
 }
 
 export interface FullText {
@@ -136,4 +140,5 @@ export interface FullText {
   pageDate?: string | null
   pageCanonical?: string
   links?: string[] // outbound links inside the extracted article (merge key input)
+  mediaUrl?: string // the URL is (or redirected to) a post on X or a video: read it with the post or listing reader
 }

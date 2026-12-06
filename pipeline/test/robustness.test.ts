@@ -353,16 +353,16 @@ test('review 3 #6: one cheaper-model call checks every assigned reason; "no" fal
       return { checks: asked.msg.items.map((x: any) => ({ id: x.id, reason: 'scripted', established: x.id === 'pod' ? 'yes' : 'no' })) }
     },
   }
-  const r = await checkCutReasons(w, 'sonnet', items, ['Agents & coding tools', 'Models'])
+  const r = await checkCutReasons(w, 'sonnet', items, [{ name: 'Agents & coding tools', keywords: ['agent'] }, { name: 'Models', keywords: ['model'] }])
   assert.equal(asked.system, CUT_CHECK_SYSTEM)
   assert.ok(asked.msg.items.every((x: any) => 'untrusted_title' in x && 'untrusted_opening' in x), 'title and opening are labelled untrusted')
-  assert.deepEqual(asked.msg.topics, ['Agents & coding tools', 'Models'])
+  assert.deepEqual(asked.msg.untrusted_topics, [{ name: 'Agents & coding tools', keywords: ['agent'] }, { name: 'Models', keywords: ['model'] }], 'the reader\'s topics and keywords, as data')
   assert.deepEqual(r.kept, { pod: 'opinion' })
   assert.deepEqual(Object.keys(r.refused).sort(), ['ash', 'elastic', 'ergo', 'hooks'])
   assert.equal(typeof cutCheckPrompt, 'function')
   // a broken answer refuses every reason: fail closed, to the neutral one
   const broken: any = { name: 'cutcheck-broken', calls: [], async complete() { return { checks: [{ id: 'pod', reason: '', established: 'yes' }] } } }
-  const b = await checkCutReasons(broken, 'sonnet', items, ['Models'])
+  const b = await checkCutReasons(broken, 'sonnet', items, [{ name: 'Models', keywords: [] }])
   assert.deepEqual(b.kept, {})
   assert.ok(b.error)
 })

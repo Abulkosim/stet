@@ -71,3 +71,17 @@ test('boundary: a channel page whose name resolves to a private address is refus
     lookup.mock.restore()
   }
 })
+
+// review 2026-12-06 finding 18: a 200 that is not a feed is a failure, not an empty channel
+test('playlists that answer 200 with an HTML page: the channel feed decides; if it fails too, the source fails with its code', async () => {
+  const html = '<!doctype html><html><body>Something went wrong</body></html>'
+  const fb = await yt.fetchYoutube(src, { now: new Date() }, { get: async (u) => (u.includes('channel_id') ? { status: 200, body: feed(entry('fffffffffff', 'F', '2026-12-05T10:00:00+00:00')) } : { status: 200, body: html }) })
+  assert.equal(fb.ok, true)
+  assert.deepEqual(fb.items.map((i) => i.title), ['F'])
+  const bad = await yt.fetchYoutube(src, { now: new Date() }, { get: async () => ({ status: 200, body: html }) })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.error, 'not-a-feed')
+  const gone = await yt.fetchYoutube(src, { now: new Date() }, { get: async (u) => (u.includes('channel_id') ? { status: 404, body: '' } : { status: 200, body: html }) })
+  assert.equal(gone.ok, false)
+  assert.equal(gone.error, 'not-a-feed')
+})

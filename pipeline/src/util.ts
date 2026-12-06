@@ -166,6 +166,10 @@ export function canonicalUrl(raw: string, base?: string, keepFragment = false): 
   // a post on X has one form, whatever the host, handle, case or trailing /photo/1 of the link
   const post = /^(?:x\.com|twitter\.com|mobile\.twitter\.com|mobile\.x\.com)$/.test(u.hostname) ? u.pathname.match(/^\/(?:[A-Za-z0-9_]{1,15}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/) : null
   if (post) return `https://x.com/i/status/${post[1]}`
+  // a YouTube video has one form too: watch, youtu.be, shorts, live, embed
+  const yh = u.hostname.replace(/^(m|music)\./, '')
+  const vid = yh === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : yh === 'youtube.com' || yh === 'youtube-nocookie.com' ? (u.pathname === '/watch' ? u.searchParams.get('v') : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]+)/)?.[1]) : null
+  if (vid && /^[\w-]{6,20}$/.test(vid)) return `https://youtube.com/watch?v=${vid}`
   if (!keepFragment || u.hash === '#') u.hash = ''
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
   u.searchParams.sort()

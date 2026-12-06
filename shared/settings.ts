@@ -77,7 +77,17 @@ export interface InboxLink {
 
 export interface InboxState {
   /** Keyed by URL. */
-  links: Record<string, { status: 'waiting' | 'read' | 'failed'; error?: string; edition?: string }>;
+  links: Record<
+    string,
+    {
+      status: 'waiting' | 'read' | 'failed';
+      error?: string; // a fixed code
+      edition?: string; // the date of the edition that carried it
+      where?: 'story' | 'cut' | 'rest'; // where in that edition it ended
+      storyId?: string;
+      trimId?: string;
+    }
+  >;
 }
 
 function isStr(v: unknown): v is string {

@@ -165,7 +165,7 @@ function story(id: string, headline = 'OpenAI ships story one') {
 }
 const cand = (storyId: string, primary: string, t: string, extra: string[] = []) => ({ storyId, primary, title: t, members: [primary, ...extra], attached: [], versions: [], keys: [], score: 1, signals: {}, key: primary, eligible: true, binding: { itemId: primary, url: `https://openai.com/a?id=${primary.slice(-1)}`, method: 'readability', digest: 'd'.repeat(64), file: 'x.txt', evidence: 'full', chars: 400 } })
 /** Every stage publish reads, saved in order with lineage, as the CLI would. */
-function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: boolean } = {}) {
+function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: boolean; cutTitle?: string } = {}) {
   ctx.reads = {}
   saveStage(ctx, 'fetch', fetchOut())
   loadStage(ctx, 'fetch')
@@ -175,7 +175,7 @@ function stagesFor(ctx: any, o: { headline?: string; title?: string; refill?: bo
   // and a fourth cluster ranked below the editor's list becomes a code-assigned trim
   saveStage(ctx, 'rank', { clusters: 3, trains: 0, candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', o.title ?? 'Story two, with a title that goes on for a long while about many things that do not fit')], rest: [cand('s-three', 'github-changelog:1', 'Hundred')], hnLookups: 0 })
   loadStage(ctx, 'rank')
-  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', 'Story two, with a title that goes on for a long while about many things that do not fit')], fetched: 2, failed: 0 })
+  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', o.cutTitle ?? 'Story two, with a title that goes on for a long while about many things that do not fit')], fetched: 2, failed: 0 })
   loadStage(ctx, 'fulltext')
   saveStage(ctx, 'edit', { picks: [{ id: 's-one', by: 'editor' }], cuts: { 's-two': 'roundup' }, duplicateOf: {}, model: 'm', cached: false, filled: 0 })
   loadStage(ctx, 'fulltext')
@@ -443,4 +443,20 @@ test('review 3 #5: a resumed run refuses to go on when an item row it snapshotte
   db.prepare("UPDATE items SET title = 'Corrected title' WHERE id = 'snap:1'").run()
   assert.deepEqual(rowsChangedSinceSnapshot(snap), ['snap:1'])
   assert.deepEqual(rowsChangedSinceSnapshot([{ id: 'snap:1', source_id: 's', canonical_url: 'x', noise: null }] as any), ['snap:1'], 'a snapshot without row digests cannot vouch for the rows')
+})
+
+// review 2026-12-06 finding 8: one post whose whole text is a tag never stops the edition
+test('finding 8 (2026-12-06): a cut post titled "[Update]" keeps a title, and the healthy story still publishes', () => {
+  assert.equal(shortTitle('[Update]'), '[Update]')
+  assert.equal(shortTitle('[AINews] [Update]'), '[AINews] [Update]')
+  assert.equal(shortTitle('   '), 'Untitled')
+  seed()
+  const ctx = ctxAt('2027-02-01T05:00:00Z')
+  stagesFor(ctx, { cutTitle: '[Update]' })
+  const r = publishStage(ctx)
+  assert.ok(!('unchanged' in r.out && r.out.unchanged))
+  const e = JSON.parse(readFileSync(join(ED, readManifest(ED)!.edition.file), 'utf8'))
+  assert.deepEqual(validateEdition(e), [])
+  assert.ok(e.trims.some((t: any) => t.title === '[Update]'))
+  assert.equal(e.stories.length, 1)
 })

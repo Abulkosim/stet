@@ -3,6 +3,7 @@ import { Readability } from '@mozilla/readability'
 import type { FullText, Item, Source } from './types.ts'
 import { ARTICLE_MAX_BYTES, blockedReason, fetchText } from './http.ts'
 import { decodeEntities, extractLinks, permalink, stripHtml, toIso } from './util.ts'
+import { mediaOf } from './media.ts'
 
 // Lifted from spikes/feeds/src/fullText.ts. Changes: the text itself is returned (the spike kept
 // only its length), and paragraph breaks survive so the writer sees structure.
@@ -20,6 +21,8 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
     return { ...base, ...rest, ...meta, ms: Math.round(performance.now() - t0), head: text?.slice(0, 160), text }
   }
 
+  // 0. A post on X or a video is never read as an article: its own reader reads it (src/media.ts)
+  if (!item.inlineIsPrimary && mediaOf(item.url)) return done({ ok: false, method: 'none', reason: 'media-url', mediaUrl: item.url, textLen: 0 })
   // 1. The source itself carries the primary text (changelog entry, release body). No second fetch.
   if (item.inlineIsPrimary) {
     const text = item.contentText ?? ''
@@ -47,6 +50,8 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
 
   // 3. Fetch the page and extract. No credentials, public addresses only (net.ts).
   const r = await fetchText(item.url, { timeoutMs: 30000, maxBytes: ARTICLE_MAX_BYTES })
+  // a link that redirected to a post or a video: not an article either
+  if (r.finalUrl && mediaOf(r.finalUrl)) return done({ ok: false, method: 'none', status: r.status, reason: 'media-url', mediaUrl: r.finalUrl, textLen: 0 })
   const blocked = blockedReason(r.status, r.body, r.error)
   if (blocked) return done({ ok: false, method: 'readability', status: r.status, reason: blocked, textLen: 0 })
   const ct = r.contentType ?? ''

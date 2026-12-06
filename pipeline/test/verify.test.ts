@@ -23,7 +23,7 @@ const recorded = new RecordedWriter(
   'claude-cli-verifier',
   rec.answers.map((a: any) => ({ match: (system: string, prompt: string) => sha(system + '\u0000' + prompt) === a.promptSha, output: a.output, model: a.model })),
 )
-const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source, openai/codex releases (release)' : 'commentary, Simon Willison (post)', body: body as string, truncated: false }))
+const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source' : 'commentary', kind: label === 'T1' ? 'release' : 'blog', sourceId: label === 'T1' ? 'gh-openai-codex' : 'simonwillison', source: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', credit: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', publisher: label === 'T1' ? 'OpenAI' : 'Simon Willison', body: body as string, truncated: false }))
 
 test('the recording was made with the current verifier prompt', () => {
   assert.equal(rec.system, sha(VERIFIER_SYSTEM), 'the verifier prompt changed: run `node scripts/verifier-live.ts --record`')

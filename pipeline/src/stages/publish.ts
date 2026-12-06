@@ -37,7 +37,9 @@ import type { JudgeOut } from './judgeStage.ts'
 import type { VerifyOut } from './verify.ts'
 import { buildRest } from '../rest.ts'
 import { itemKind, itemSourceName } from '../kinds.ts'
-import { markRead } from '../inbox.ts'
+import { inboxOutcomes, applyInboxOutcomes } from '../inbox.ts'
+import { isListingOnly, isVideo } from '../kinds.ts'
+import { getText } from '../texts.ts'
 
 export type { Manifest }
 
@@ -282,7 +284,15 @@ const TAIL_WORDS = /\s+(?:the|a|an|of|to|for|with|in|on|at|by|from|and|or|but|as
  * on a small word. No ellipsis: the data holds words only.
  */
 export function shortTitle(t: string, max = 60): string {
-  let s = t.replace(/\s+/g, ' ').trim()
+  // never empty: when shortening leaves nothing (a title that is only a tag), the original stands
+  const orig = String(t ?? '').replace(/\s+/g, ' ').trim()
+  const short = shorten(orig, max)
+  if (short) return short
+  if (!orig) return 'Untitled'
+  return orig.length <= max ? orig : orig.slice(0, max + 1).replace(/\s+\S*$/, '') || orig.slice(0, max)
+}
+function shorten(t: string, max: number): string {
+  let s = t
   s = s.replace(/^(?:\[[^\]]{1,30}\]\s*)+/, '')
   s = s.replace(/\s+[|·]\s+[^|·]{2,40}$/, '')
   s = s.replace(/\s+[-–—]\s+[^\-–—]{2,40}$/, (m) => (/\b(blog|news|newsletter|weblog|substack|medium|changelog)\b|\.(com|ai|dev|io|org)\b/i.test(m) ? '' : m))
@@ -403,7 +413,12 @@ function publish(ctx: RunCtx) {
   const storyOf = new Map<string, string>()
   for (const c of all) if (published.has(c.storyId)) for (const id of [...c.members, ...c.attached]) if (!storyOf.has(id)) storyOf.set(id, c.storyId)
   const windowRows = noise.window.map((w) => getItem(w.id)).filter((r): r is NonNullable<typeof r> => !!r)
-  const rest = buildRest(windowRows, ctx.sourceById, storyOf)
+  // links inside the extracted texts count as references too (the merger reads them the same way)
+  const textLinks = new Map(windowRows.map((r) => [r.id, getText(r.id)?.links ? (JSON.parse(getText(r.id)!.links || '[]') as string[]) : []]))
+  const rest = buildRest(windowRows, ctx.sourceById, storyOf, textLinks)
+  // where each link the reader sent ended: in a story, in the cuts, or (a video) in the deeper layer
+  const listing = new Set(windowRows.filter((r) => isListingOnly(r) || isVideo(r)).map((r) => r.id))
+  const inbox = inboxOutcomes(all, published, (id) => listing.has(id), windowRows.map((r) => r.id))
   const edition: Edition = {
     schemaVersion: SCHEMA_VERSION,
     number: 0,
@@ -437,7 +452,7 @@ function publish(ctx: RunCtx) {
   if (cur && cur.date === ctx.date) {
     const live = JSON.parse(readRef(dir, cur.edition)!.toString('utf8')) as Edition
     if (substance(live) === substance(edition)) {
-      markRead(windowIds, ctx.date)
+      applyInboxOutcomes(ctx.date, inbox)
       return { out: { number: edition.number, unchanged: true, manifest: cur }, line: `No. ${edition.number} for ${ctx.date} is unchanged (${stories.length} stories, ${trims.length} trims, ${noise.routine} routine); manifest.json left as it is` }
     }
   }
@@ -482,6 +497,8 @@ function publish(ctx: RunCtx) {
     }),
     refills: (verified.refills ?? []).map((r) => ({ ...r, why: 'a pick was cut; the next-ranked eligible candidate the editor did not pick was written in its place' })),
     trims: trims.map((t) => ({ id: t.id, reason: trimReason[t.id.replace(/^trim-/, '')].code, duplicateOf: trimReason[t.id.replace(/^trim-/, '')].duplicateOf ?? null, why: t.why })),
+    // the outcomes of the reader's links, committed with the edition and replayed after a crash
+    inbox,
   }
   const edBody = JSON.stringify(edition, null, 2) + '\n'
   const pvBody = JSON.stringify(provenance, null, 1) + '\n'
@@ -515,8 +532,8 @@ function publish(ctx: RunCtx) {
   const back = readManifest(dir)
   if (!back || back.edition.sha256 !== edRef.sha256) throw new Error('the manifest on disk is not the one just written')
   reconcileDb(back)
-  // a link the reader sent is read once it reached a published edition (a story, a cut, or merged into one)
-  markRead(windowIds, ctx.date)
+  // a link the reader sent is read once it reached a published edition: recorded where it ended
+  applyInboxOutcomes(ctx.date, inbox)
   return {
     out: { number: edition.number, file: edRef.file, stories: stories.length, trims: trims.length, manifest },
     line: `No. ${edition.number} for ${ctx.date}: ${stories.length} stories, ${trims.length} trims, ${noise.routine} routine, ${merged} merged (${counts.itemsSeen} seen); wrote editions/${edRef.file} and its provenance, switched manifest.json`,

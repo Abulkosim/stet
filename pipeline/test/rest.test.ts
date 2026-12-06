@@ -90,7 +90,7 @@ test('changelogs: one row per product, its latest version, a count with routine 
   assert.equal(c.items.find((i) => i.title === 'Claude Platform release notes')!.count, 1)
 })
 
-test('repos: repositories that shipped, and those two or more items linked', () => {
+test('repos: repositories items linked, not the ones that merely shipped', () => {
   const rows = [
     row({ source_id: 'gh-cc', title: 'v2.1.40', product: 'claude-code', version: '2.1.40' }),
     row({ source_id: 'blog', links: JSON.stringify(['https://github.com/acme/widget', 'https://github.com/acme', 'https://github.com/features/copilot']) }),
@@ -98,7 +98,7 @@ test('repos: repositories that shipped, and those two or more items linked', () 
     row({ source_id: 'blog', links: JSON.stringify(['https://github.com/lonely/one']) }),
   ]
   const r = buildRest(rows, sources, new Map()).find((s) => s.kind === 'repos')!
-  assert.deepEqual(r.items.map((i) => i.title).sort(), ['acme/widget', 'anthropics/claude-code'])
+  assert.deepEqual(r.items.map((i) => i.title).sort(), ['acme/widget', 'lonely/one'])
   assert.equal(r.items.find((i) => i.title === 'acme/widget')!.count, 2)
   assert.equal(r.items.find((i) => i.title === 'acme/widget')!.url, 'https://github.com/acme/widget')
 })
@@ -115,4 +115,63 @@ test('the sections pass the contract, with unique ids across sections and storyI
     trims: [], noise: [], rest,
   }
   assert.deepEqual(validateEdition(ed), [])
+})
+
+// review 2026-12-06 finding 1 and G: drafts are never shown or counted; the title is the latest
+// stable release; prereleases alone give the product name and "Prereleases only".
+test('changelogs: a draft never appears; prereleases alone give the product name and a note', () => {
+  const draftOnly = [row({ source_id: 'gh-cc', title: 'v2.0.0', product: 'claude-code', version: '2.0.0', noise: 'draft', url: 'https://github.com/anthropics/claude-code/releases/tag/untagged-abc', canonical_url: 'https://github.com/anthropics/claude-code/releases#draft-1' })]
+  const c1 = buildRest(draftOnly, sources, new Map()).find((s) => s.kind === 'changelogs')!
+  assert.equal(c1.items.length, 0, 'a draft-only window has no row')
+  const r1 = buildRest(draftOnly, sources, new Map()).find((s) => s.kind === 'repos')!
+  assert.equal(r1.items.length, 0, 'nor a repository row')
+  const pre = [
+    row({ source_id: 'gh-cc', title: 'v2.1.41-alpha.23', product: 'claude-code', version: '2.1.41-alpha.23', prerelease: 1, noise: 'prerelease-flag', url: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.41-alpha.23' }),
+    row({ source_id: 'gh-cc', title: 'v2.1.41-rc0', product: 'claude-code', version: '2.1.41-rc0', noise: 'prerelease-tag' }),
+    row({ source_id: 'gh-cc', title: 'v2.2.0', product: 'claude-code', version: '2.2.0', noise: 'draft' }),
+  ]
+  const c2 = buildRest(pre, sources, new Map()).find((s) => s.kind === 'changelogs')!
+  assert.equal(c2.items.length, 1)
+  assert.equal(c2.items[0].title, 'Claude Code')
+  assert.equal(c2.items[0].note, 'Prereleases only')
+  assert.equal(c2.items[0].count, 2, 'the draft is not counted')
+  assert.ok(!JSON.stringify(c2).includes('2.2.0'))
+  // a stable release and later prereleases: the stable one names the row and is linked
+  const mixed = [...pre, row({ source_id: 'gh-cc', title: 'v2.1.40', product: 'claude-code', version: '2.1.40', published: '2026-12-04T10:00:00.000Z', url: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.40' })]
+  const c3 = buildRest(mixed, sources, new Map()).find((s) => s.kind === 'changelogs')!
+  assert.equal(c3.items[0].title, 'Claude Code 2.1.40')
+  assert.equal(c3.items[0].url, 'https://github.com/anthropics/claude-code/releases/tag/v2.1.40')
+  assert.equal(c3.items[0].count, 3)
+  assert.equal(c3.items[0].note, undefined)
+})
+
+// review finding 15 and H: repos are discovery: repositories items linked (stored and extracted
+// links), counted by distinct referring items; a followed repository needs two other referrers.
+test('repos: discovery by distinct referring items, extracted links included, own release feed excluded', () => {
+  const p1 = post({ links: JSON.stringify(['https://github.com/acme/widget']) })
+  const p1sent = row({ ...p1, id: 'inbox:p1', source_id: 'inbox', meta: JSON.stringify({ kind: 'post', by: '@dev', name: 'Dev', evidence: 'full', sentByYou: true }) })
+  const a1 = row({ source_id: 'blog', title: 'Article one' })
+  const a2 = row({ source_id: 'blog', title: 'Article two' })
+  const rel = row({ source_id: 'gh-cc', title: 'v2.1.40', product: 'claude-code', version: '2.1.40', links: JSON.stringify(['https://github.com/anthropics/claude-code/issues/1']) })
+  const once = row({ source_id: 'blog', title: 'Mentions cc once', links: JSON.stringify(['https://github.com/anthropics/claude-code']) })
+  const textLinks = new Map([[a1.id, ['https://github.com/beta/tool']], [a2.id, ['https://github.com/beta/tool/tree/main']]])
+  const r = buildRest([p1, p1sent, a1, a2, rel, once], sources, new Map(), textLinks).find((s) => s.kind === 'repos')!
+  const by = Object.fromEntries(r.items.map((i) => [i.title, i.count]))
+  assert.equal(by['acme/widget'], 1, 'one post found twice is one referrer')
+  assert.equal(by['beta/tool'], 2, 'links found only in the extracted text count')
+  assert.equal(by['anthropics/claude-code'], undefined, 'a followed repository with one outside referrer is not listed; its own release feed does not count')
+  const twice = row({ source_id: 'blog', title: 'Mentions cc again', links: JSON.stringify(['https://github.com/anthropics/claude-code/pull/2']) })
+  const r2 = buildRest([rel, once, twice], sources, new Map()).find((s) => s.kind === 'repos')!
+  assert.deepEqual(r2.items.map((i) => [i.title, i.count]), [['anthropics/claude-code', 2]])
+})
+
+// I: post titles read as plain text: styled letters folded, thread counters gone, emoji kept, never empty
+test('post titles: styled Unicode letters folded, a leading thread counter stripped, emoji kept, never empty', async () => {
+  const { postTitle } = await import('../src/x.ts')
+  assert.equal(postTitle('𝗧𝗵𝗲 𝗽𝗿𝗼𝗺𝗶𝘀𝗲 of agents 🚀'), 'The promise of agents 🚀')
+  assert.equal(postTitle('1/ We are releasing a model'), 'We are releasing a model')
+  assert.equal(postTitle('1/7 We are releasing'), 'We are releasing')
+  assert.equal(postTitle('🧵'), '🧵')
+  assert.equal(postTitle('   '), 'Post on X')
+  assert.equal(postTitle('[Update]'), '[Update]')
 })

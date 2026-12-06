@@ -119,6 +119,11 @@ export function openDb(file = paths.db): DatabaseSync {
       edition TEXT,                   -- the date of the first edition it reached
       processed_at TEXT NOT NULL
     );
+    -- the reader's links (src/inbox.ts): each valid line once by URL, malformed lines by offset,
+    -- and one outcome per post id, video id or permalink, shared by every alias of it
+    CREATE TABLE IF NOT EXISTS inbox_links (url TEXT PRIMARY KEY, key TEXT NOT NULL, added_at TEXT, note TEXT, line_offset INTEGER);
+    CREATE TABLE IF NOT EXISTS inbox_bad (line_offset INTEGER PRIMARY KEY, code TEXT NOT NULL, url TEXT);
+    CREATE TABLE IF NOT EXISTS inbox_keys (key TEXT PRIMARY KEY, status TEXT NOT NULL, item_id TEXT, error TEXT, edition TEXT, where_ TEXT, story_id TEXT, trim_id TEXT, read_at TEXT, done_at TEXT);
     CREATE TABLE IF NOT EXISTS editions (
       date TEXT PRIMARY KEY,          -- one number per edition date, reserved before publishing
       number INTEGER NOT NULL UNIQUE,

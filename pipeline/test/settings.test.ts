@@ -80,12 +80,23 @@ test('an invalid settings file is ignored whole, with a recorded reason', () => 
   assert.match(cfg.settingsState().problem!, /not JSON/)
 })
 
-test('an added source with an address that is not public, or a GitHub URL that is not a repository, is never read', () => {
-  put({ ...base, sourcesAdded: [{ id: 'user-bad', name: 'Bad', type: 'github', url: 'https://github.com/only-owner', addedAt: '2026-12-06T00:00:00Z' }] })
-  const s = cfg.allSources().find((x) => x.source.id === 'user-bad')!
-  assert.equal(s.on, false)
-  assert.equal(s.error, 'bad-url')
-  assert.ok(!cfg.loadSources().some((x) => x.id === 'user-bad'))
+// review 2026-12-06 finding 13: nothing is half-applied
+test('an added source that cannot be read (a GitHub URL that is not a repository) makes the whole file invalid: all defaults, a fixed code', () => {
+  put({ ...base, depth: 4, sourcesAdded: [{ id: 'user-bad', name: 'Bad', type: 'github', url: 'https://github.com/only-owner', addedAt: '2026-12-06T00:00:00Z' }] })
+  assert.equal(cfg.loadEditionConfig().depth, 6, 'the valid depth change is not applied either')
+  assert.ok(!cfg.allSources().some((x) => x.source.id === 'user-bad'))
+  assert.ok(cfg.loadSources().some((x) => x.id === 'openai-news'), 'sourcesOff not applied')
+  assert.equal(cfg.settingsState().code, 'settings-invalid')
+  assert.match(cfg.settingsState().problem!, /sourcesAdded\[0\]\.url: bad-url/)
+  // an X account is not something the pipeline can follow
+  put({ ...base, sourcesAdded: [{ id: 'user-x', name: 'X', type: 'feed', url: 'https://x.com/someone', addedAt: '2026-12-06T00:00:00Z' }] })
+  assert.match(cfg.settingsState().problem!, /x-not-followable/)
+  // a YouTube channel added as a feed is read as a channel: listing only
+  put({ ...base, sourcesAdded: [{ id: 'user-yt', name: 'Chan', type: 'feed', url: 'https://www.youtube.com/@achannel', addedAt: '2026-12-06T00:00:00Z' }] })
+  assert.equal(cfg.loadSources().find((x) => x.id === 'user-yt')!.method, 'youtube')
+  // the name the reader typed is a display name, never the organisation a model is told
+  put(base)
+  assert.equal(cfg.loadSources().find((x) => x.id === 'user-example-blog')!.org, 'blog.example.org')
   // isPublicHttpUrl refuses an internal name, so validateSettings fails the whole file
   put({ ...base, sourcesAdded: [{ id: 'user-int', name: 'Int', type: 'feed', url: 'http://intranet.local/feed', addedAt: '2026-12-06T00:00:00Z' }] })
   assert.ok(!cfg.loadSources().some((x) => x.id === 'user-int'))

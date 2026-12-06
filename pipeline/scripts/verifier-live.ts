@@ -30,7 +30,7 @@ class Recorder extends ClaudeCliWriter {
   }
 }
 const verifier = new Recorder({ model: cfg.verifierModel, timeoutSec: cfg.writerTimeoutSec, name: 'claude-cli-verifier' })
-const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source, openai/codex releases (release)' : 'commentary, Simon Willison (post)', body, truncated: false }))
+const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source' : 'commentary', kind: label === 'T1' ? 'release' : 'blog', sourceId: label === 'T1' ? 'gh-openai-codex' : 'simonwillison', source: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', credit: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', publisher: label === 'T1' ? 'OpenAI' : 'Simon Willison', body, truncated: false }))
 
 let missed = 0
 const cases = [{ name: 'control (unmutated)', draft: good(), target: '' }, { name: 'clipped quote (code restores the qualifier)', draft: clippedQuote(), target: '' }, ...mutations()]

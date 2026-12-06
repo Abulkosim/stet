@@ -12,7 +12,7 @@
 // "could not verify". A quote the verifier does not support is dropped; the story stays.
 import { cachedComplete, type Evidence } from '../modelCache.ts'
 import { VERIFIER_SYSTEM, WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, headlineWhyPrompt, headlineWhySchema, type Verdict, type VerifierSentence } from '../prompts.ts'
-import { assembleStory, BindingError } from '../story.ts'
+import { assembleStory, BindingError, promptText } from '../story.ts'
 import { judge, clip, FACTUAL_CODES, inHeadlineOrWhy, touchesDelta, normaliseSegments, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
 import { storyInputs, writeOnce, writeStory, type StoryInputs } from './write.ts'
 import { judgeOne, type JudgedStory } from './judgeStage.ts'
@@ -88,7 +88,7 @@ export async function verifyDraft(verifier: Writer, model: string, result: Judge
   const sents: VerifierSentence[] = result.sentences.map((s) => ({ i: s.i, field: s.field, sentence: s.sentence, snippet: s.snippet, cites: s.text, notes: s.flags }))
   const qi = result.sentences.length
   if (result.quote) sents.push({ i: qi, field: 'quote', sentence: result.quote.text, snippet: '', cites: result.quote.label, notes: [], context: result.quote.context })
-  const prompt = verifierPrompt(sents, inp.texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })), !!inp.posts)
+  const prompt = verifierPrompt(sents, inp.texts.map(promptText), !!inp.posts)
   const expected = sents.map((s) => s.i)
   try {
     const r = await cachedComplete(verifier, 'verify', VERIFIER_SYSTEM, prompt, verifierSchema(), label, model, (o) => verifierAnswerProblems(o, expected))

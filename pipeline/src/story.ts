@@ -1,9 +1,10 @@
 // From a candidate to what the writer reads, and from the writer's draft to the contract's Story.
 import { getItem, type ItemRow } from './items.ts'
-import { getText, readText, readByDigest, withHeader, publishedForEdition, type TextBinding, type Evidence } from './texts.ts'
+import { getText, readText, readByDigest, withHeader, publishedForEdition, storeBody, type TextBinding, type Evidence } from './texts.ts'
+import type { TextRole } from './prompts.ts'
 import { subjectsFor, titleNames } from './subjects.ts'
 import { metaOf } from './items.ts'
-import { isPost, isVideo, sentByYou, itemKind, itemSourceName, promptSourceName } from './kinds.ts'
+import { isPost, isVideo, sentByYou, itemKind, itemSourceName, isListingOnly } from './kinds.ts'
 import { NOT_TRANSCRIBED } from './youtube.ts'
 import type { RunCtx } from './run.ts'
 import type { Candidate } from './stages/rank.ts'
@@ -19,7 +20,12 @@ export interface StoryText {
   label: string
   itemId: string
   url: string
-  role: string // shown to the writer: "primary source, OpenAI news (blog)"
+  role: TextRole // fixed by code
+  kind: SourceKind
+  sourceId: string
+  source: string // the source's display name (untrusted: a feed, an account or a reader chose it)
+  credit: string // who said it, as the edition prints it beside a quote from this text
+  publisher?: string // a configured source's organisation (config/sources.json): trusted; never a reader's or a feed's words
   body: string // header + (possibly cut) text
   chars: number // full fetched length
   truncated: boolean
@@ -32,9 +38,22 @@ export type BoundCandidate = Candidate & { binding: TextBinding | null }
 
 export class BindingError extends Error {}
 
+/** A story text as the prompts take it. */
+export const promptText = (t: StoryText) => ({ label: t.label, role: t.role, kind: t.kind, sourceId: t.sourceId, source: t.source, credit: t.credit, ...(t.publisher ? { publisher: t.publisher } : {}), body: t.body, truncated: t.truncated })
+
+/** A text no claim may cite: a listing (a video), a post X showed cut short, a sent link only listed. */
+export function citable(r: ItemRow): boolean {
+  if (isListingOnly(r) || isVideo(r)) return false
+  if (isPost(r) && metaOf(r).evidence !== 'full') return false
+  return true
+}
+
 /**
  * The texts of a story, primary first as T1. T1 is always the body the full-text stage bound to
  * the story (by digest); if that body is gone the story cannot be written or judged.
+ * Only citable texts are given: a video's listing and a post read cut short stay links ("also
+ * in", the deeper layer), never texts. A post's quoted post is a text of its own, with its own
+ * author and permalink, right after the post that quotes it.
  */
 export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
   const b = c.binding
@@ -70,10 +89,14 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     const cap = Math.min(isPrimary ? PRIMARY_CAP : OTHER_CAP, TOTAL_CAP - total)
     if (cap < 500) break
     const src = ctx.sourceById.get(r.source_id)!
+    const evidence: Evidence = isPrimary ? b.evidence : ((rec?.evidence as Evidence) ?? 'partial')
+    if (!isPrimary && (!citable(r) || evidence === 'listing')) continue
     const truncated = full.length > cap
+    // a post is citable only whole: one that would reach the writer cut is not given at all
+    if (!isPrimary && truncated && isPost(r)) continue
     const body = truncated ? full.slice(0, cap).replace(/\s+\S*$/, '') : full
     total += body.length
-    const role = `${isPrimary ? 'primary source' : src.role === 'aggregator' || isPost(r) || isVideo(r) ? 'commentary' : 'also covered by'}, ${promptSourceName(r, src)} (${itemKind(r, src)})`
+    const role: TextRole = isPrimary ? 'primary source' : src.role === 'aggregator' || isPost(r) ? 'commentary' : 'also covered by'
     const url = isPrimary ? b.url : rec!.url
     const headerRec = isPrimary ? (rec && rec.digest === b.digest ? rec : undefined) : rec
     out.push({
@@ -81,13 +104,27 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
       itemId: id,
       url,
       role,
+      kind: itemKind(r, src),
+      sourceId: src.id,
+      source: itemSourceName(r, src),
+      credit: itemSourceName(r, src),
+      ...(!src.added && src.method !== 'inbox' && !isPost(r) && !isVideo(r) && !sentByYou(r) ? { publisher: src.org } : {}),
       body: withHeader({ ...r, url }, src, headerRec, body),
       chars: full.length,
       truncated,
       digest,
       file: `${digest}.txt`,
-      evidence: isPrimary ? b.evidence : ((rec?.evidence as Evidence) ?? 'partial'),
+      evidence,
     })
+    // the post it quotes: someone else's words, a text of its own, citable only as theirs
+    const q = isPost(r) ? metaOf(r).quoted : undefined
+    if (q?.text && q.evidence === 'full' && /^@[A-Za-z0-9_]{1,15}$/.test(q.by) && TOTAL_CAP - total >= 500 && q.text.length <= OTHER_CAP) {
+      const credit = q.name ? `${q.name} (${q.by})` : q.by
+      const qbody = `Title: ${q.text.replace(/\s+/g, ' ').slice(0, 80)}\nSource: ${credit}, a post on X, quoted by ${metaOf(r).by ?? 'the post above'}\nURL: ${q.url}\n\n${q.text}`
+      const stored = storeBody(q.text)
+      total += q.text.length
+      out.push({ label: `T${out.length + 1}`, itemId: id, url: q.url, role: 'quoted post', kind: 'post', sourceId: src.id, source: credit, credit, body: qbody, chars: q.text.length, truncated: false, digest: stored.digest, file: `${stored.digest}.txt`, evidence: 'full' })
+    }
   }
   return out
 }
@@ -161,7 +198,9 @@ export function assembleStory(d: StoryDraft, c: BoundCandidate, texts: StoryText
   // them in; dropped when code cannot find them (never the story)
   const rq = storyQuote(d, Object.fromEntries(texts.map((t) => [t.label, t.body]))).quote
   const qt = rq ? texts.find((t) => t.label === rq.label) : undefined
-  const quote = rq && qt ? { text: rq.text, source: ctx.sourceById.get(getItem(qt.itemId)!.source_id)!.name } : undefined
+  // the credit printed beside the quote is derived from the text the passage was found in: a
+  // post's author, the quoted post's own author, a source's name; never the place it came through
+  const quote = rq && qt ? { text: rq.text, source: qt.credit } : undefined
   const s = c.signals
   return {
     id: c.storyId,

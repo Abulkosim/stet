@@ -43,22 +43,38 @@ const readJson = (f: string) => JSON.parse(readFileSync(join(CONFIG_DIR, f), 'ut
 // ---------- the reader's settings ----------
 
 export const settingsFile = () => join(DATA_DIR, 'settings.json')
-let settingsCache: { settings: Settings | null; problem: string | null } | null = null
+type SettingsState = { settings: Settings | null; problem: string | null; code: 'settings-invalid' | null }
+let settingsCache: SettingsState | null = null
 
-/** The reader's settings if the file is there and valid; otherwise null and, for a bad file, why. */
-export function settingsState(): { settings: Settings | null; problem: string | null } {
+/**
+ * The reader's settings if the file is there and valid; otherwise null and, for a bad file, why.
+ * Valid means the shared contract (validateSettings) and what only the pipeline can check: every
+ * added source is a source it can read (a feed, a YouTube channel, a GitHub repository at its URL)
+ * and no id is taken by a built-in source. Any problem: all defaults, nothing half-applied, and the
+ * fixed code "settings-invalid".
+ */
+export function settingsState(): SettingsState {
   if (settingsCache) return settingsCache
   const f = settingsFile()
-  if (!existsSync(f)) return (settingsCache = { settings: null, problem: null })
+  if (!existsSync(f)) return (settingsCache = { settings: null, problem: null, code: null })
+  const bad = (why: string): SettingsState => (settingsCache = { settings: null, problem: `data/settings.json ignored: ${why}`, code: 'settings-invalid' })
   let s: any
   try {
     s = JSON.parse(readFileSync(f, 'utf8'))
   } catch {
-    return (settingsCache = { settings: null, problem: 'data/settings.json is not JSON; ignored' })
+    return bad('not JSON')
   }
   const p = validateSettings(s)
-  if (p.length) return (settingsCache = { settings: null, problem: `data/settings.json ignored: ${p.slice(0, 3).join('; ')}` })
-  return (settingsCache = { settings: s as Settings, problem: null })
+  if (p.length) return bad(p.slice(0, 3).join('; '))
+  const builtIn = new Set([...(readJson('sources.json') as Source[]).map((x) => x.id), INBOX_SOURCE.id])
+  const sem: string[] = []
+  for (const [i, a] of (s.sourcesAdded as AddedSource[]).entries()) {
+    if (builtIn.has(a.id)) sem.push(`sourcesAdded[${i}].id: taken by a built-in source`)
+    const r = addedSource(a)
+    if ('error' in r) sem.push(`sourcesAdded[${i}].url: ${r.error}`)
+  }
+  if (sem.length) return bad(sem.slice(0, 3).join('; '))
+  return (settingsCache = { settings: s as Settings, problem: null, code: null })
 }
 /** Read the settings file again on next use (tests, and the tick between runs). */
 export function resetSettings() {
@@ -74,13 +90,24 @@ export const INBOX_SOURCE: Source = { id: 'inbox', name: 'Links you sent', type:
  */
 export function addedSource(a: AddedSource): { source: Source } | { error: string } {
   if (!isPublicHttpUrl(a.url)) return { error: 'bad-url' }
-  const common = { id: a.id, name: a.name, url: a.url, org: a.name, added: true, weight: 0.8 }
-  if (a.type === 'feed') return { source: { ...common, type: 'feed', method: 'rss', kind: 'blog' } }
-  if (a.type === 'youtube') {
-    const h = new URL(a.url).hostname.toLowerCase()
-    if (!/(^|\.)youtube\.com$/.test(h)) return { error: 'bad-url' }
-    return { source: { ...common, type: 'youtube', method: 'youtube', kind: 'video', weight: 0.6 } }
+  const host = new URL(a.url).hostname.toLowerCase()
+  // the reader typed the name: it is a display name, never a subject or an organisation a model
+  // is told as fact; the organisation is the site's host name
+  const common = { id: a.id, name: a.name, url: a.url, org: host.replace(/^www\./, ''), added: true, weight: 0.8 }
+  // a media URL is classified by what it is, whatever type the reader picked
+  const yt = /(^|\.)youtube\.com$/.test(host)
+  if (/(^|\.)(x|twitter)\.com$/.test(host)) return { error: 'x-not-followable' }
+  if (a.type === 'youtube' || (a.type === 'feed' && yt && !/^\/feeds\//.test(new URL(a.url).pathname))) {
+    if (!yt) return { error: 'bad-url' }
+    return { source: { ...common, type: 'youtube', method: 'youtube', kind: 'video', org: 'YouTube', weight: 0.6 } }
   }
+  if (a.type === 'feed' && yt) {
+    // a YouTube feed URL names its channel: read it as a channel (listing only)
+    const ch = new URL(a.url).searchParams.get('channel_id')
+    if (!ch || !/^UC[\w-]{22}$/.test(ch)) return { error: 'bad-url' }
+    return { source: { ...common, type: 'youtube', method: 'youtube', kind: 'video', org: 'YouTube', channelId: ch, url: `https://www.youtube.com/channel/${ch}`, weight: 0.6 } }
+  }
+  if (a.type === 'feed') return { source: { ...common, type: 'feed', method: 'rss', kind: 'blog' } }
   const u = new URL(a.url)
   const m = u.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/)
   if (u.hostname.toLowerCase() !== 'github.com' || !m) return { error: 'bad-url' }
@@ -100,7 +127,7 @@ export function allSources(): { source: Source; on: boolean; error?: string }[] 
     ids.add(a.id)
     const r = addedSource(a)
     if ('source' in r) out.push({ source: r.source, on: !off.has(a.id) })
-    else out.push({ source: { id: a.id, name: a.name, type: 'feed', method: 'rss', url: a.url, kind: 'blog', org: a.name, added: true }, on: false, error: r.error })
+    else out.push({ source: { id: a.id, name: a.name, type: 'feed', method: 'rss', url: a.url, kind: 'blog', org: 'unknown', added: true }, on: false, error: r.error })
   }
   return out
 }

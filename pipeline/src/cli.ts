@@ -3,6 +3,12 @@
 // pnpm edition --from=<name>       from that stage to the end, same rule
 // pnpm edition --dry               everything except model calls (a fake writer and verifier);
 //                                  output under data/runs/<date>/dry/<run id>/, nothing published
+// pnpm edition --now=<ISO>         run as if it were that instant: the one clock of the whole run
+// pnpm edition --date=<YYYY-MM-DD> the edition's date: the run's local date or the next one
+// --scheduled                      (the tick) under the run lock: skip a date already published or
+//                                  given up, reserve the attempt, record a third failure at once
+// Exit codes: 0 done, 1 failed, 2 bad arguments, 3 another run holds the lock, 4 recovery failed,
+// 5 resume refused, 6 nothing to do (scheduled), 7 the lock could not be taken for another reason.
 // One run at a time (an OS-held lock on data/run.lock.db), held until after publication.
 // One line per stage with counts and time. Running a stage first removes its old output and
 // every output downstream of it.
@@ -23,11 +29,22 @@ import { writeStage } from './stages/write.ts'
 import { judgeStage } from './stages/judgeStage.ts'
 import { verifyStage } from './stages/verify.ts'
 import { publishStage, recoverPublication, loadManifest, readManifest } from './stages/publish.ts'
+import { paths } from './config.ts'
 import { settingsState } from './config.ts'
 import { buildCatalog, writeCatalog, writeStatus, stageError, type StatusFile } from './catalog.ts'
-import { writeInboxState } from './inbox.ts'
-import { nextDue } from './schedule.ts'
+import { writeInboxState, replayInboxOutcomes } from './inbox.ts'
+import { nextDue, allowedDates, parseTickState, MAX_ATTEMPTS, type TickState } from './schedule.ts'
+import { writerAuthFailed } from './writer/claudeCli.ts'
+import { DATA_DIR } from './config.ts'
+import { writeDurable } from './util.ts'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
+// Node 24 or newer (node:sqlite, type stripping, the test runner this code was checked with)
+if (Number(process.versions.node.split('.')[0]) < 24) {
+  console.error(`stet needs Node 24 or newer; this is ${process.version} (${process.execPath})`)
+  process.exit(78)
+}
 type StageFn = (ctx: RunCtx) => Promise<{ out: unknown; line: string }> | { out: unknown; line: string }
 const STAGES: [string, StageFn][] = [
   ['sources', sourcesStage],
@@ -43,8 +60,9 @@ const STAGES: [string, StageFn][] = [
   ['publish', publishStage],
 ]
 
-const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]
+const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const dry = process.argv.includes('--dry')
+const scheduled = process.argv.includes('--scheduled')
 const only = arg('stage')
 const from = arg('from')
 for (const s of [only, from]) if (s && !STAGES.some(([n]) => n === s)) {
@@ -66,7 +84,17 @@ if (!process.env.GH_TOKEN) {
 const cfg = loadEditionConfig()
 const startIdx = only ? STAGES.findIndex(([n]) => n === only) : from ? STAGES.findIndex(([n]) => n === from) : 0
 // a run that starts at sources or fetch is a new run; a later stage resumes a stored run
-let now = new Date()
+// one clock for the whole run: --now sets it, and every stage reads ctx.now
+let now = arg('now') ? new Date(arg('now')!) : new Date()
+if (Number.isNaN(now.getTime())) {
+  console.error(`--now is not a date: ${arg('now')}`)
+  process.exit(2)
+}
+const date = arg('date')
+if (date && !allowedDates(now, cfg.timezone).includes(date)) {
+  console.error(`--date=${date} is neither the local date at ${now.toISOString()} nor the next one`)
+  process.exit(2)
+}
 let runId: string | undefined
 if (startIdx > 1) {
   const found = findRun(localDate(now, cfg.timezone), dry, arg('run'))
@@ -83,29 +111,66 @@ try {
   release = acquireLock(runId)
 } catch (e: any) {
   console.error(e.message)
-  process.exit(3)
+  // another run holds it (not an attempt), or the lock itself is broken (an attempt that failed)
+  process.exit(/one run at a time/.test(String(e?.message)) ? 3 : 7)
+}
+
+// the tick's decision, made again under the lock: a run that published meanwhile wins, and the
+// attempt is reserved before anything else happens
+const TICK_STATE = join(DATA_DIR, 'tick-state.json')
+let attempt: TickState | null = null
+if (scheduled && !dry) {
+  const target = date ?? localDate(now, cfg.timezone)
+  let m: ReturnType<typeof readManifest> = null
+  try {
+    m = readManifest()
+  } catch {}
+  const published = new Set(m ? [m.date, ...m.previous.map((p) => p.date)] : [])
+  let saved: TickState | null = null
+  try {
+    saved = existsSync(TICK_STATE) ? parseTickState(JSON.parse(readFileSync(TICK_STATE, 'utf8'))) : null
+  } catch {}
+  const n = saved?.date === target ? saved.n : 0
+  if (published.has(target) || n >= MAX_ATTEMPTS) {
+    console.log(`scheduled ${target}: ${published.has(target) ? 'already published' : `given up after ${n} failed runs`}; nothing to do`)
+    release!()
+    process.exit(6)
+  }
+  attempt = { date: target, n: n + 1 }
+  writeDurable(TICK_STATE, JSON.stringify(attempt) + '\n')
+}
+/** A scheduled run's end, whatever path it took: its exit kept, and a last failure said at once. */
+const attemptEnd = (failedRun: boolean) => {
+  if (attempt) writeDurable(TICK_STATE, JSON.stringify({ ...attempt, lastExit: failedRun ? 1 : 0 }) + '\n')
+  return attempt && failedRun && attempt.n >= MAX_ATTEMPTS ? { gaveUp: true, attempts: attempt.n } : {}
 }
 
 // the reader's settings: an invalid file is ignored whole, and the reason is said here and in status.json
 const settingsProblem = settingsState().problem
 if (settingsProblem) console.warn(`warn: ${settingsProblem}`)
 const startedAt = new Date().toISOString()
-const status = (o: Partial<StatusFile>): StatusFile => ({ startedAt, ok: false, date: localDate(now, cfg.timezone), runId, ...(settingsProblem ? { warnings: [settingsProblem] } : {}), ...o })
+const status = (o: Partial<StatusFile>): StatusFile => ({ startedAt, ok: false, date: date ?? localDate(now, cfg.timezone), runId, ...(settingsProblem ? { warnings: [settingsState().code ?? 'settings-invalid'] } : {}), ...o })
 // the app sees a run in progress (no finishedAt); a dry run publishes nothing and says nothing
 if (!dry) writeStatus(status({}))
 
 const writer = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.model, timeoutSec: cfg.writerTimeoutSec })
 const verifier = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.verifierModel, timeoutSec: cfg.writerTimeoutSec, name: 'claude-cli-verifier' })
-const ctx = makeCtx({ now, dry, writer, verifier, runId })
+const ctx = makeCtx({ now, dry, writer, verifier, runId, ...(date ? { date } : {}) })
 if (startIdx <= 1) recordRun(ctx)
 // Recovery before anything else: a damaged manifest stops the run with its message; an old
 // layout is migrated; SQLite is reconciled from the committed manifest. A dry run only checks.
 try {
   if (dry) loadManifest()
-  else for (const line of recoverPublication()) console.log(`recovery ${line}`)
+  else {
+    for (const line of recoverPublication()) console.log(`recovery ${line}`)
+    // the outcomes of sent links the live edition committed, in case a run died after its switch
+    const replayed = replayInboxOutcomes(paths.editions, readManifest())
+    if (replayed) console.log(`recovery ${replayed} sent-link outcomes from the live edition applied (idempotent)`)
+  }
 } catch (e: any) {
   console.error(`recovery failed: ${e.message}`)
-  if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'recovery-failed' }))
+  const end = attemptEnd(true)
+  if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'recovery-failed', ...end, nextDue: nextDue('gaveUp' in end ? new Date(now.getTime() + 86400e3) : now, cfg.time, cfg.timezone, new Set()) } as any))
   release!()
   process.exit(4)
 }
@@ -141,6 +206,13 @@ for (const [name, fn] of selected) {
     const ms = Math.round(performance.now() - ts)
     timings[name] = { ms, line }
     console.log(`${name.padEnd(9)}${fmtMs(ms).padStart(5)}  ${line}`)
+    // claude is logged out: no later call can succeed; stop here, the published edition stays
+    if (writerAuthFailed()) {
+      timings[name] = { ms, line: 'FAILED: the writer is logged out (writer-auth)' }
+      console.log(`stop     the writer is logged out: run \`claude\` and log in, then run again; the published edition stays`)
+      failed = true
+      break
+    }
   } catch (e: any) {
     const ms = Math.round(performance.now() - ts)
     timings[name] = { ms, line: `FAILED: ${e?.message ?? e}` }
@@ -151,6 +223,8 @@ for (const [name, fn] of selected) {
   }
 }
 const total = Math.round(performance.now() - t0)
+// a scheduled run's attempt is recorded first, whatever fails after
+const end = dry ? {} : attemptEnd(failed)
 // what the app shows about sources, links and the run: written after every run, failed ones too
 try {
   let inWin = new Map<string, number>()
@@ -158,13 +232,17 @@ try {
     for (const w of loadStage<FetchOut>(ctx, 'fetch').window) inWin.set(w.source_id, (inWin.get(w.source_id) ?? 0) + 1)
   } catch {}
   writeCatalog(buildCatalog({ now: ctx.now, inWindow: inWin }))
-  writeInboxState()
+  const stateError = writeInboxState()
   if (!dry) {
     const failedStage = Object.entries(timings).find(([, t]) => t.line.startsWith('FAILED'))?.[0]
     const m = readManifest()
     const dates = new Set(m ? [m.date, ...m.previous.map((p) => p.date)] : [])
     const pub = timings.publish && !failedStage ? (m?.date === ctx.date ? m.number : undefined) : undefined
-    writeStatus(status({ finishedAt: new Date().toISOString(), ok: !failed, ...(pub ? { number: pub } : {}), ...(failedStage ? { error: stageError(failedStage) } : {}), nextDue: nextDue(new Date(), cfg.time, cfg.timezone, dates) }))
+    const error = writerAuthFailed() ? 'writer-auth' : failedStage ? stageError(failedStage) : undefined
+    // a scheduled run that failed its last attempt says so now, not at some later tick
+    const gaveUp = 'gaveUp' in end
+    const warnings = [...(settingsProblem ? [settingsState().code ?? 'settings-invalid'] : []), ...(stateError ? [stateError] : [])]
+    writeStatus(status({ finishedAt: new Date().toISOString(), ok: !failed, ...(pub ? { number: pub } : {}), ...(error ? { error } : {}), ...(warnings.length ? { warnings } : {}), ...end, nextDue: nextDue(gaveUp ? new Date(now.getTime() + 86400e3) : now, cfg.time, cfg.timezone, dates) } as any))
   }
 } catch (e: any) {
   console.error(`could not write catalog, status or inbox state: ${e?.code ?? e?.message ?? e}`)

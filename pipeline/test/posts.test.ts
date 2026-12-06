@@ -59,11 +59,25 @@ test('a story from a post names its author by handle in the headline', () => {
 test('the post rules go to the writer and the verifier only when a post is among the texts', () => {
   const p = { topics: ['Models'], subjects: ['Acme'], title: 'T', texts: [{ label: 'T1', role: 'primary source, Acme blog (blog)', body: 'b', truncated: false }] }
   const plain = JSON.parse(writerPrompt(p))
-  assert.deepEqual(Object.keys(plain), ['task', 'topics', 'subject_names', 'untrusted_story_title', 'texts'], 'a story without posts is asked exactly what it was asked before')
+  assert.deepEqual(Object.keys(plain), ['task', 'untrusted_topics', 'untrusted_subject_names', 'untrusted_story_title', 'texts'], 'a story without posts gets no post rules')
   assert.equal(JSON.parse(writerPrompt({ ...p, posts: true })).post_rules, POST_RULES_WRITER)
   assert.equal(JSON.parse(verifierPrompt([], p.texts)).post_rules, undefined)
   assert.equal(JSON.parse(verifierPrompt([], p.texts, true)).post_rules, POST_RULES_VERIFIER)
   assert.match(POST_RULES_WRITER, /most hostile/)
   assert.match(POST_RULES_WRITER, /by handle/)
-  assert.equal(PROMPT_VERSION, 'p9', 'the system prompts did not change')
+  assert.equal(PROMPT_VERSION, 'p10', 'one bump for the 2026-12-06 review round')
+})
+
+// review 2026-12-06 finding 8: a fetcher that throws fails its own source only
+test('a fetcher that throws fails its own source; the others are read', async () => {
+  const { fetchContained } = await import('../src/fetchSource.ts')
+  const s = (id: string): any => ({ id, name: id, type: 'feed', method: 'rss', url: 'https://example.com/feed', kind: 'blog', org: 'O' })
+  const impl = async (src: any) => {
+    if (src.id === 'bad') throw new TypeError('facets.filter is not a function')
+    return { id: src.id, type: 'feed', method: 'rss', ok: true, itemCount: 0, newestDate: null, ms: 0, items: [] } as any
+  }
+  const [a, b] = await Promise.all([fetchContained(s('bad'), {}, impl), fetchContained(s('good'), {}, impl)])
+  assert.equal(a.ok, false)
+  assert.equal(a.error, 'fetcher error: TypeError')
+  assert.equal(b.ok, true)
 })

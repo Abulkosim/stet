@@ -7,14 +7,15 @@
 // A cut code that states a fact code can check (a duplicate of a pick, a roundup, a release, a
 // paper) is kept only when code finds that fact; otherwise it becomes the neutral code.
 import { getItem, metaOf, type ItemRow } from '../items.ts'
-import { isPost, itemKind, promptSourceName } from '../kinds.ts'
+import { isPost, itemKind, itemSourceName } from '../kinds.ts'
+import { topicHits } from './rank.ts'
 import { MIN_PRIMARY_CHARS } from './fulltext.ts'
 import { readByDigest, dateLabel } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut } from '../prompts.ts'
+import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut, type TopicData } from '../prompts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { ROUNDUP, titleTokens, jaccard, linkKeys } from './merge.ts'
-import { canonicalUrl } from '../util.ts'
+import { canonicalUrl, isReleaseId } from '../util.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { Candidate, RankOut } from './rank.ts'
 import type { Source } from '../types.ts'
@@ -111,7 +112,7 @@ export function factCut(c: Candidate): CutReason | null {
  * reason. Reasons that are facts code already holds (unfetched, too short) and the neutral reason
  * itself are not asked.
  */
-export async function checkCutReasons(w: Writer, model: string, items: CutCheckItem[], topics: string[]): Promise<{ kept: Record<string, CutReason>; refused: Record<string, { reason: CutReason; why: string }>; error?: string; cached?: boolean; evidence?: any }> {
+export async function checkCutReasons(w: Writer, model: string, items: CutCheckItem[], topics: TopicData[]): Promise<{ kept: Record<string, CutReason>; refused: Record<string, { reason: CutReason; why: string }>; error?: string; cached?: boolean; evidence?: any }> {
   const kept: Record<string, CutReason> = {}
   const refused: Record<string, { reason: CutReason; why: string }> = {}
   if (!items.length) return { kept, refused }
@@ -153,6 +154,41 @@ export function checkCut(code: CutReason, c: Candidate, opening: string, sourceB
   }
 }
 
+/**
+ * A candidate as the editor sees it. Names (titles, source and account names, topic matches) are
+ * data, in untrusted fields; source ids, kinds, the date in words and the signals are fixed by code.
+ */
+export function editorCandidateFor(c: Candidate & { binding?: { digest: string } | null }, ctx: Pick<RunCtx, 'sourceById' | 'topics'>): EditorCandidate {
+  const p = getItem(c.primary)!
+  const opening = (readByDigest(c.binding?.digest) || '').replace(/\s+/g, ' ').slice(0, 600)
+  const rows = [...c.members, ...c.attached].map((m) => getItem(m)!).filter(Boolean)
+  const names = [...new Set(rows.map((r) => itemSourceName(r, ctx.sourceById.get(r.source_id)!)))]
+  const sourceIds = [...new Set(rows.map((r) => r.source_id))]
+  const kinds = [...new Set(rows.map((r) => itemKind(r, ctx.sourceById.get(r.source_id)!)))]
+  const s = c.signals
+  // rounded, so a re-run a few hours later asks the same question and reuses the answer
+  const hn = s.hnPoints >= 100 ? Math.round(s.hnPoints / 50) * 50 : s.hnPoints >= 10 ? Math.round(s.hnPoints / 10) * 10 : s.hnPoints
+  const signals = [`${s.firstPartySources} first-party source${s.firstPartySources === 1 ? '' : 's'}`, hn ? `about ${hn} Hacker News points` : null, s.aggregators ? `${s.aggregators} aggregator${s.aggregators === 1 ? '' : 's'} link to it` : null, c.versions.length > 1 ? `${c.versions.length} releases: ${c.versions.filter(isReleaseId).join(', ')}` : null]
+    .filter(Boolean)
+    .join(', ')
+  return { id: c.storyId, title: c.title, sources: names, sourceIds, kinds, topicMatches: topicHits(`${c.title} ${opening}`, ctx.topics), published: dateLabel(p.published, p.date_precision), signals, opening }
+}
+
+/** A ranked-out cluster as the editor sees it: its id, kind and source id; its words untrusted. */
+export function rankedOutFor(c: Candidate, ctx: Pick<RunCtx, 'sourceById'>): RankedOut {
+  const p = getItem(c.primary)
+  const src = p ? ctx.sourceById.get(p.source_id) : undefined
+  const opening = String(p?.content_text || p?.summary_text || '').replace(/\s+/g, ' ').slice(0, 200)
+  return { id: c.storyId, title: c.title, source: p && src ? itemSourceName(p, src) : '', sourceId: p?.source_id ?? '', kind: p && src ? itemKind(p, src) : '', opening }
+}
+
+/** One assigned reason as the cut check sees it. */
+export function cutCheckItemFor(c: Candidate, code: CutReason, ctx: Pick<RunCtx, 'sourceById'>, opening: string, duplicateOfTitle?: string): CutCheckItem {
+  const p = getItem(c.primary)
+  const src = p ? ctx.sourceById.get(p.source_id) : undefined
+  return { id: c.storyId, title: c.title, source: p && src ? itemSourceName(p, src) : '', sourceId: p?.source_id ?? '', kind: p && src ? itemKind(p, src) : '', opening: opening.slice(0, 200), reason: code, ...(duplicateOfTitle !== undefined ? { duplicateOfTitle } : {}) }
+}
+
 export async function editStage(ctx: RunCtx) {
   const ft = loadStage<FullTextOut>(ctx, 'fulltext')
   // ft.candidates is in rank order (best first); that order is the fallback
@@ -160,17 +196,9 @@ export async function editStage(ctx: RunCtx) {
   const ranked = eligible.map((c) => c.storyId)
   const openings = new Map<string, string>()
   const cands: EditorCandidate[] = eligible.map((c) => {
-    const p = getItem(c.primary)!
-    const opening = (readByDigest(c.binding?.digest) || '').replace(/\s+/g, ' ').slice(0, 600)
-    openings.set(c.storyId, opening)
-    const names = [...new Set([...c.members, ...c.attached].map((m) => { const r = getItem(m)!; return promptSourceName(r, ctx.sourceById.get(r.source_id)!) }))]
-    const s = c.signals
-    // rounded, so a re-run a few hours later asks the same question and reuses the answer
-    const hn = s.hnPoints >= 100 ? Math.round(s.hnPoints / 50) * 50 : s.hnPoints >= 10 ? Math.round(s.hnPoints / 10) * 10 : s.hnPoints
-    const signals = [`${s.firstPartySources} first-party source${s.firstPartySources === 1 ? '' : 's'}`, hn ? `about ${hn} Hacker News points` : null, s.aggregators ? `${s.aggregators} aggregator${s.aggregators === 1 ? '' : 's'} link to it` : null, c.versions.length > 1 ? `${c.versions.length} releases: ${c.versions.join(', ')}` : null]
-      .filter(Boolean)
-      .join(', ')
-    return { id: c.storyId, title: c.title, sources: names, published: dateLabel(p.published, p.date_precision), signals, opening }
+    const e = editorCandidateFor(c, ctx)
+    openings.set(c.storyId, e.opening)
+    return e
   })
   // the ranked-out clusters get a reason code from the same call; they are never picks
   const rank = loadStage<RankOut>(ctx, 'rank')
@@ -179,11 +207,9 @@ export async function editStage(ctx: RunCtx) {
   const others: RankedOut[] = rest
     .filter((c) => !known.has(c.storyId))
     .map((c) => {
-      const p = getItem(c.primary)
-      const src = p ? ctx.sourceById.get(p.source_id) : undefined
-      const opening = String(p?.content_text || p?.summary_text || '').replace(/\s+/g, ' ').slice(0, 200)
-      openings.set(c.storyId, opening)
-      return { id: c.storyId, title: c.title, source: p && src ? promptSourceName(p, src) : '', kind: p && src ? itemKind(p, src) : '', opening }
+      const o = rankedOutFor(c, ctx)
+      openings.set(c.storyId, o.opening)
+      return o
     })
     .sort((a, b) => a.id.localeCompare(b.id))
   // The question lists candidates in a stable order (by id, not by score), so small score changes
@@ -194,7 +220,7 @@ export async function editStage(ctx: RunCtx) {
   let answer: any = null
   if (ranked.length) {
     try {
-      const r = await cachedComplete(ctx.writer, 'edit', EDITOR_SYSTEM, editorPrompt(depth, asked, others), editorSchema(asked.map((c) => c.id), others.map((o) => o.id)), 'edit', ctx.cfg.model)
+      const r = await cachedComplete(ctx.writer, 'edit', EDITOR_SYSTEM, editorPrompt(depth, asked, others, ctx.topics), editorSchema(asked.map((c) => c.id), others.map((o) => o.id)), 'edit', ctx.cfg.model)
       out.model = r.model
       out.cached = r.cached
       out.evidence = r.evidence
@@ -230,13 +256,10 @@ export async function editStage(ctx: RunCtx) {
   const items: CutCheckItem[] = Object.entries(out.cuts)
     .filter(([, code]) => !facts.has(code))
     .map(([id, code]) => {
-      const c = byId.get(id)!
-      const p = getItem(c.primary)
-      const src = p ? ctx.sourceById.get(p.source_id) : undefined
       const dup = out.duplicateOf[id]
-      return { id, title: c.title, source: p && src ? promptSourceName(p, src) : '', kind: p && src ? itemKind(p, src) : '', opening: (openings.get(id) ?? '').slice(0, 200), reason: code, ...(code === 'duplicate' && dup ? { duplicateOfTitle: titles.get(dup) ?? '' } : {}) }
+      return cutCheckItemFor(byId.get(id)!, code, ctx, openings.get(id) ?? '', code === 'duplicate' && dup ? titles.get(dup) ?? '' : undefined)
     })
-  const checked = await checkCutReasons(ctx.verifier, ctx.cfg.verifierModel, items, ctx.topics.map((t) => t.name))
+  const checked = await checkCutReasons(ctx.verifier, ctx.cfg.verifierModel, items, ctx.topics)
   out.refused = checked.refused
   out.cutCheck = { asked: items.length, ...(checked.cached !== undefined ? { cached: checked.cached } : {}), ...(checked.error ? { error: checked.error } : {}), ...(checked.evidence ? { evidence: checked.evidence } : {}) }
   for (const id of Object.keys(checked.refused)) {

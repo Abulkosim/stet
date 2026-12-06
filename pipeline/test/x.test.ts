@@ -61,14 +61,15 @@ test('FxTwitter: the self-thread in order, its head as the post, links expanded,
   assert.equal(p.headId, '10000')
   assert.equal(p.url, 'https://x.com/dev/status/10000')
   assert.deepEqual(p.posts.map((t) => t.id), ['10000', '20000', '30000'])
-  assert.deepEqual(p.links, ['https://blog.example.com/post'])
+  assert.deepEqual(p.links, ['https://blog.example.com/post', 'https://x.com/q/status/50000'])
   assert.equal(p.quoted?.handle, 'q')
   assert.equal(p.evidence, 'full')
   const it = x.postToItem(p, { id: 'x-ainews', name: 'AI News posts', type: 'x-links', method: 'x-links', url: 'https://latent.space/feeds/news.xml', kind: 'post', org: 'X' } as any)
   assert.equal(it.meta?.kind, 'thread')
   assert.equal(it.meta?.by, '@dev')
   assert.equal(it.canonicalUrl, 'https://x.com/i/status/10000')
-  assert.match(it.contentText!, /first[\s\S]*second[\s\S]*third[\s\S]*Quoted post by @q:\nquoted words/)
+  assert.equal(it.contentText, 'first https://blog.example.com/post\n\nsecond\n\nthird')
+  assert.equal(it.meta?.quoted?.text, 'quoted words')
   assert.equal(it.inlineIsPrimary, true)
   assert.equal(x.parseFx({ code: 404, message: 'NOT_FOUND' }, '1'), null)
 })
@@ -215,4 +216,86 @@ test('boundary: a post request carries the generic User-Agent and nothing person
     testHooks.allowLoopback = false
     s.server.closeAllConnections(); s.server.close()
   }
+})
+
+// ---------- review 2026-12-06 ----------
+
+// finding 5: the quoted post is someone else's words: kept apart, with its own author and permalink
+test('a quoted post is kept apart from the author\'s own words, with its own handle and permalink', () => {
+  const long = 'Bob explains the whole release in detail. '.repeat(10)
+  const p = x.parseFx(fx('40000', 'alice', 'Worth reading', { quote: { id: '40001', text: long, author: { screen_name: 'bob', name: 'Bob' } } }), '40000')!
+  assert.equal(x.postText(p), 'Worth reading', 'the post\'s own text is the author\'s words only')
+  assert.deepEqual({ ...p.quoted, text: undefined }, { id: '40001', handle: 'bob', name: 'Bob', url: 'https://x.com/bob/status/40001', text: undefined, evidence: 'full' })
+  const it = x.postToItem(p, { id: 'inbox', name: 'Links you sent', type: 'inbox', method: 'inbox', url: 'https://stet.invalid/inbox', kind: 'blog', org: 'You' } as any)
+  assert.equal(it.contentText, 'Worth reading')
+  assert.equal(it.meta?.quoted?.by, '@bob')
+  assert.equal(it.meta?.quoted?.url, 'https://x.com/bob/status/40001')
+  assert.equal(it.meta?.quoted?.text, long.trim())
+  assert.ok(it.links.includes('https://x.com/bob/status/40001'))
+})
+
+// finding 8: a malformed mirror answer is no post, never an exception
+test('malformed mirror answers are no post, not a thrown error', async () => {
+  assert.equal(x.parseFx({ status: { id: '40010', text: 'hi there', author: { screen_name: 'dev' }, created_at: 'Fri Dec 04 19:21:03 +0000 2026', raw_text: { facets: {} } } }, '40010')?.posts[0].text, 'hi there')
+  assert.doesNotThrow(() => x.parseFx({ status: { id: '40011', text: 'x', author: { screen_name: 'dev' }, created_at: 'Fri Dec 04 19:21:03 +0000 2026' }, thread: [null, 5, { id: '40011', text: 'x', author: { screen_name: 'dev' }, raw_text: { facets: [null, 3] } }] }, '40011'))
+  assert.doesNotThrow(() => x.parseEmbed({ id_str: '40012', text: 'y', user: { screen_name: 'dev' }, created_at: '2026-12-04T19:21:03.000Z', entities: { urls: {}, media: 7 } }, '40012'))
+  const state = new x.RouteState()
+  const r = await x.fetchPost('40013', 'dev', async () => ({ status: 200, body: '{"status":{"id":"40013","text":{"a":1},"author":"dev","quote":7},"thread":{"x":1}}' }), state)
+  assert.deepEqual(r, { error: 'no-post' })
+})
+
+// finding 12: the mirror must answer for the post asked for
+test('a mirror answer about another post is refused and never cached under the asked id', async () => {
+  const wrong: x.Getter = async (url) => (url.includes('fxtwitter') ? { status: 200, body: JSON.stringify(fx('67890', 'dev', 'another post')) } : url.includes('vxtwitter') ? { status: 200, body: JSON.stringify({ tweetID: '67890', user_screen_name: 'dev', text: 'another', date_epoch: 1796412063 }) } : { status: 200, body: JSON.stringify({ id_str: '67890', text: 'another', user: { screen_name: 'dev' }, created_at: '2026-12-04T19:21:03.000Z' }) })
+  const r = await x.getPosts([{ id: '12345', handle: 'dev' }], NOW, { get: wrong, pauseMs: 0, session: new x.XSession() })
+  assert.equal(r.posts.length, 0)
+  assert.equal(r.failed[0].error, 'wrong-post')
+  // a self-thread that contains the asked id is the right post
+  const thread = fx('12399', 'dev', 'head', { thread: [{ id: '12399', text: 'head', author: { screen_name: 'dev' } }, { id: '12400', text: 'second', author: { screen_name: 'dev' } }] })
+  assert.ok(x.parseFx(thread, '12400'))
+  assert.equal(x.parseFx(thread, '12401'), null)
+})
+
+// finding 12: one budget, one backoff and one in-flight lookup per id for the whole run
+test('one run-wide budget, concurrency and backoff for every caller; one lookup per id in flight', async () => {
+  let calls = 0, inFlight = 0, most = 0
+  const get: x.Getter = async (url) => {
+    calls++
+    inFlight++
+    most = Math.max(most, inFlight)
+    await new Promise((r) => setTimeout(r, 5))
+    inFlight--
+    const id = url.match(/thread\/(\d+)/)?.[1] ?? '0'
+    return { status: 200, body: JSON.stringify(fx(id, 'dev', `post ${id}`)) }
+  }
+  const s = new x.XSession({ cap: 5 })
+  const a = Array.from({ length: 4 }, (_, i) => ({ id: String(61000 + i), handle: 'dev' }))
+  const b = Array.from({ length: 4 }, (_, i) => ({ id: String(61002 + i), handle: 'dev' }))
+  const [ra, rb] = await Promise.all([x.getPosts(a, NOW, { get, pauseMs: 0, session: s }), x.getPosts(b, NOW, { get, pauseMs: 0, session: s })])
+  assert.equal(calls, 5, 'five fetches in all: the cap is the run\'s, and 61002 and 61003 were looked up once')
+  assert.ok(most <= 4)
+  assert.equal(ra.deferred + rb.deferred, 1)
+  // a route rested by one caller is rested for the next
+  const s2 = new x.XSession()
+  await x.getPosts([{ id: '62000', handle: 'dev' }], NOW, { get: async (u) => (u.includes('fxtwitter') ? { status: 429, body: '' } : { status: 404, body: '' }), pauseMs: 0, session: s2 })
+  const asked: string[] = []
+  await x.getPosts([{ id: '62001', handle: 'dev' }], NOW, { get: async (u) => (asked.push(u), { status: 404, body: '' }), pauseMs: 0, session: s2 })
+  assert.ok(!asked.some((u) => u.includes('fxtwitter')), 'the second caller skips the resting route')
+})
+
+// J: post text is kept 7 days after its window closes, then only id, author, time and permalink stay
+test('retention: a cached post keeps its text 7 days after its window closes, then only its facts', async () => {
+  const id = idAt('2026-11-20T00:00:00Z', 7)
+  await x.getPosts([{ id, handle: 'dev' }], NOW, { get: async () => ({ status: 200, body: JSON.stringify({ ...fx(id, 'dev', 'Secret words of an old post'), status: { ...fx(id, 'dev', 'Secret words of an old post').status, created_at: 'Fri Nov 20 00:00:00 +0000 2026', created_timestamp: undefined } }) }), pauseMs: 0, session: new x.XSession() })
+  openDb().prepare("INSERT OR REPLACE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, summary_text, content_text, links, inline_is_primary, prerelease, position, meta) VALUES ('x-ainews:x" + id + "', 'x-ainews', 'Secret words', 'https://x.com/dev/status/" + id + "', 'https://x.com/i/status/" + id + "', '2026-11-20T00:00:00.000Z', 'time', '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z', 'Secret words', 'Secret words of an old post', '[]', 1, 0, 0, '{\"kind\":\"post\",\"by\":\"@dev\",\"evidence\":\"full\"}')").run()
+  assert.equal(x.prunePostText(new Date('2026-11-28T00:00:00Z'), 48), 0, 'within 7 days of the window: kept')
+  assert.ok(x.prunePostText(new Date('2026-11-30T00:00:00Z'), 48) >= 1)
+  const row = openDb().prepare('SELECT json FROM x_posts WHERE id = ?').get(id) as any
+  assert.ok(!row.json.includes('Secret'))
+  assert.deepEqual(Object.keys(JSON.parse(row.json)).sort(), ['createdAt', 'handle', 'headId', 'id', 'pruned', 'url'])
+  const item = openDb().prepare("SELECT title, summary_text, content_text FROM items WHERE id = ?").get(`x-ainews:x${id}`) as any
+  assert.equal(item.content_text, null)
+  assert.equal(item.summary_text, null)
+  assert.ok(!item.title.includes('Secret'))
+  assert.equal(x.cachedPost(id, NOW), null, 'a pruned post is read again if it is ever asked for')
 })

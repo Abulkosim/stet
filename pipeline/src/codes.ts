@@ -1,6 +1,6 @@
 // Fixed error codes for what the app shows (catalog, status, inbox state): never a raw message,
 // which can carry addresses or text from a page.
-const KNOWN = /^(?:http-\d{3}|timeout|network|blocked-address|bad-url|bad-scheme|too-large|too-many-redirects|bad-redirect|dns-empty|not-a-feed|no-items|parse-error|paywall|no-text|blocked|rate-limited|not-json|no-post|no-title|not-youtube|no-channel-id|x-unreadable|bad-link|store-failed|[a-z]+-resting|failed|bad-id)$/
+const KNOWN = /^(?:http-\d{3}|timeout|network|blocked-address|bad-url|bad-scheme|too-large|too-many-redirects|bad-redirect|dns-empty|not-a-feed|no-items|parse-error|paywall|no-text|blocked|rate-limited|not-json|no-post|no-title|not-youtube|no-channel-id|x-unreadable|bad-link|store-failed|[a-z]+-resting|failed|bad-id|media-url|wrong-post|x-not-followable|deferred|not-json-line|line-too-long|writer-auth|settings-invalid|fetcher-error|recovery-failed|resume-refused|gave-up)$/
 
 export function errorCode(reason: string | null | undefined): string {
   const r = String(reason ?? '').trim()
@@ -18,5 +18,6 @@ export function errorCode(reason: string | null | undefined): string {
   if (/parsed 0 items|no valid items|no post could be read/i.test(r)) return 'no-items'
   if (/not a feed|expected markdown|^parse:/i.test(r)) return 'not-a-feed'
   if (/store failed/i.test(r)) return 'store-failed'
+  if (/fetcher error/i.test(r)) return 'fetcher-error'
   return 'failed'
 }

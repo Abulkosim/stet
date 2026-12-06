@@ -9,12 +9,13 @@
 // At the end the stage snapshots the run's window (id, source, canonical URL, noise class): the
 // counts of this run are computed from that snapshot, never again from the mutable item rows.
 import { openDb, tx } from '../db.ts'
-import { fetchSource } from '../fetchSource.ts'
+import { fetchContained } from '../fetchSource.ts'
 import { httpStats, saveMeta } from '../http.ts'
 import { itemProblem } from '../itemCheck.ts'
 import { windowItems, getItem, type ItemRow } from '../items.ts'
 import { sha256 } from '../util.ts'
 import { writeInboxState } from '../inbox.ts'
+import { beginXSession, prunePostText } from '../x.ts'
 import type { RunCtx } from '../run.ts'
 import type { Item, SourceResult } from '../types.ts'
 
@@ -53,7 +54,7 @@ export interface FetchOut {
   newItems: number
   requests: number
   notModified: number
-  paths?: { x: any[]; youtube: { channels: number; ok: number; videos: number; notStarted: number }; inbox: { links: number; new: number; read: number; failed: Record<string, number> } | null }
+  paths?: { x: any[]; youtube: { channels: number; ok: number; videos: number; notStarted: number }; inbox: { links: number; new: number; read: number; failed: Record<string, number>; deferred?: number; badLines?: number } | null; prunedPosts?: number }
 }
 
 /** Store one source's result in its own transaction. Returns what happened; never throws. */
@@ -113,6 +114,8 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
         }
       })
       writeState(ok, error ?? null, valid.length, newItems)
+      // a source's own rows that must land with its items, or not at all (the inbox's pending links)
+      r.commit?.(new Set(valid.map((it) => it.id)))
     })
   } catch (e: any) {
     // rolled back: nothing of this source was stored. Record a fixed failure on its own.
@@ -149,8 +152,11 @@ function keepAssignedId(it: Item & { idFrom?: string }, sourceId: string, batch:
 
 export async function fetchStage(ctx: RunCtx) {
   const db = openDb()
+  // one X budget for the whole run, whoever asks; post text past its retention goes first
+  beginXSession()
+  const pruned = prunePostText(ctx.now, ctx.cfg.windowHours)
   const before = { ...httpStats }
-  const results: SourceResult[] = await Promise.all(ctx.sources.map((s) => fetchSource(s, { window: ctx.window, now: ctx.now })))
+  const results: SourceResult[] = await Promise.all(ctx.sources.map((s) => fetchContained(s, { window: ctx.window, now: ctx.now })))
   saveMeta()
   const ins = db.prepare('INSERT INTO sources (id) VALUES (?) ON CONFLICT(id) DO NOTHING')
   for (const s of ctx.sources) ins.run(s.id)
@@ -178,15 +184,17 @@ export async function fetchStage(ctx: RunCtx) {
   out.paths = {
     x: x.map((e) => ({ issues: e.issues, links: e.links, inWindow: e.inWindow, cached: e.cached, fetched: e.fetched, failed: e.failed, failedCodes: e.failedCodes, deferred: e.deferred, routes: e.routes })),
     youtube: { channels: yt.length, ok: yt.filter((r) => r.ok).length, videos: yt.reduce((n, r) => n + r.items.length, 0), notStarted: yt.reduce((n, r) => n + ((r.extra as any)?.notStarted ?? 0), 0) },
-    inbox: ib[0] ? { links: ib[0].links, new: ib[0].new, read: ib[0].read, failed: ib[0].failed } : null,
+    inbox: ib[0] ? { links: ib[0].links, new: ib[0].new, read: ib[0].read, failed: ib[0].failed, deferred: ib[0].deferred, badLines: ib[0].badLines } : null,
+    prunedPosts: pruned,
   }
-  writeInboxState()
+  const stateError = writeInboxState()
+  if (stateError) console.error(`could not write data/inbox/state.json (${stateError})`)
   const failed = out.sources.filter((s) => !s.ok).map((s) => `${s.id} (${s.error})`)
   const invalid = out.sources.reduce((n, s) => n + s.invalid, 0)
   const p = out.paths!
   const xl = p.x.map((e) => `X: ${e.issues} AI News issues, ${e.links} post links, ${e.inWindow} made in the window: ${e.cached} cached, ${e.fetched} fetched, ${e.failed} failed${e.deferred ? `, ${e.deferred} left for the next run` : ''} (${Object.entries(e.routes ?? {}).map(([k, v]: any) => `${k} ${v.ok} ok/${v.failed} failed${v.rested ? `/${v.rested} rests` : ''}`).join(', ')})`).join('; ')
   const yl = `YouTube: ${p.youtube.ok}/${p.youtube.channels} channels, ${p.youtube.videos} videos listed${p.youtube.notStarted ? `, ${p.youtube.notStarted} not started` : ''}`
-  const il = p.inbox ? `inbox: ${p.inbox.links} links, ${p.inbox.new} new, ${p.inbox.read} read, ${Object.values(p.inbox.failed ?? {}).reduce((a: number, b: any) => a + b, 0)} failed` : 'inbox off'
+  const il = p.inbox ? `inbox: ${p.inbox.links} links, ${p.inbox.new} new, ${p.inbox.read} read, ${Object.values(p.inbox.failed ?? {}).reduce((a: number, b: any) => a + b, 0)} failed${p.inbox.deferred ? `, ${p.inbox.deferred} waiting for X budget` : ''}${p.inbox.badLines ? `, ${p.inbox.badLines} bad lines` : ''}${p.prunedPosts ? `; ${p.prunedPosts} old posts lost their text (retention)` : ''}` : 'inbox off'
   return {
     out,
     line: `${out.ok}/${ctx.sources.length} sources ok, ${out.items} items (${out.newItems} new${invalid ? `, ${invalid} invalid dropped` : ''}), ${out.requests} requests, ${out.notModified} answered 304, ${out.window.length} items in the window${failed.length ? `; failed: ${failed.join(', ')}` : ''}\n         ${[xl, yl, il].filter(Boolean).join('\n         ')}`,

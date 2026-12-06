@@ -30,14 +30,14 @@ export class FakeWriter implements Writer {
       const t1: string = msg.texts?.[0]?.untrusted_content ?? ''
       const title = t1.match(/^Title: (.*)$/m)?.[1] ?? 'Untitled'
       const st = msg.untrusted_story
-      const subject: string = msg.subject_names?.[0] ?? 'It'
+      const subject: string = msg.untrusted_subject_names?.[0] ?? 'It'
       const pubLine = t1.match(/^Published: .*$/m)?.[0] ?? ''
       const delta = schema.properties.delta ? { delta: { kind: 'added', segments: [{ t: 'text', s: `${subject} ` }, { t: 'ins', s: 'published an update' }, { t: 'text', s: '.' }] } } : {}
       const deltaClaim = schema.properties.delta ? [{ field: 'delta', sentence: `${subject} published an update.`, snippet: pubLine || `Title: ${title}`.slice(0, 200), text: 'T1' }] : []
       return { headline: st.headline, ...delta, why: st.why, claims: [{ field: 'headline', sentence: st.headline, snippet: `Title: ${title}`.slice(0, 200), text: 'T1' }, ...deltaClaim, ...sentences(st.why).map((x) => ({ field: 'why', sentence: x, snippet: x, text: 'T1' }))] }
     }
     const topics: string[] = schema.properties.topic.enum
-    const subject: string = msg.subject_names?.[0] ?? 'It'
+    const subject: string = msg.untrusted_subject_names?.[0] ?? 'It'
     const t1: string = msg.texts?.[0]?.untrusted_content ?? ''
     const title = t1.match(/^Title: (.*)$/m)?.[1] ?? 'Untitled'
     const pubLine = t1.match(/^Published: .*$/m)?.[0] ?? ''

@@ -5,7 +5,7 @@
 // once, and that is the only transport retry.
 import { cachedComplete } from '../modelCache.ts'
 import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
-import { buildTexts, subjectsForCandidate, assembleStory, BindingError, type BoundCandidate, type StoryText } from '../story.ts'
+import { buildTexts, subjectsForCandidate, assembleStory, BindingError, promptText, type BoundCandidate, type StoryText } from '../story.ts'
 import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure } from './judge.ts'
 import type { Evidence } from '../modelCache.ts'
 import { isReleaseId } from '../util.ts'
@@ -54,7 +54,7 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
     subjects,
     title: c.title,
     train: c.versions.length > 1 ? { product: src.productName ?? primary.product ?? src.name, versions: c.versions } : undefined,
-    texts: texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })),
+    texts: texts.map(promptText),
     posts,
   })
   const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []

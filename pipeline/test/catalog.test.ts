@@ -75,3 +75,22 @@ test('status: the last run, a fixed code when it failed, when the next edition i
   assert.equal(cat.stageError('verify'), 'stage-verify')
   assert.ok(!existsSync(join(DATA, 'status.json.tmp')))
 })
+
+// review 2026-12-06 finding 18: cadence claims rest on publication dates, never on when we first saw an entry
+test('quiet: undated entries discovered over five weeks never make a source "quiet"', () => {
+  const db = openDb()
+  const ins = db.prepare("INSERT OR REPLACE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, links, inline_is_primary, prerelease, position) VALUES (?, 'cursor-changelog', 't', ?, ?, NULL, NULL, ?, ?, '[]', 0, 0, 0)")
+  for (let w = 1; w <= 6; w++) {
+    const seen = new Date(NOW.getTime() - (8 + w * 7) * DAY).toISOString()
+    ins.run(`cc-undated-${w}`, `https://cursor.com/changelog#${w}`, `https://cursor.com/changelog#${w}`, seen, seen)
+  }
+  const c = cat.buildCatalog({ now: NOW, inWindow: new Map() })
+  assert.equal((c.sources.find((s) => s.id === 'cursor-changelog') as any).health, undefined)
+  // the same entries with real weekly publication dates are quiet, with the reason said
+  const dated = db.prepare("UPDATE items SET published = first_seen, date_precision = 'day' WHERE id LIKE 'cc-undated-%'")
+  dated.run()
+  const c2 = cat.buildCatalog({ now: NOW, inWindow: new Map() })
+  const cc = c2.sources.find((s) => s.id === 'cursor-changelog') as any
+  assert.equal(cc.health, 'quiet')
+  assert.match(cc.healthWhy, /published in \d of the 8 weeks/)
+})

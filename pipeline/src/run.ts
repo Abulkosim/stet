@@ -52,11 +52,12 @@ export function runsDir(date: string, dry: boolean): string {
   return join(paths.runs, date, dry ? 'dry' : '')
 }
 
-export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifier?: Writer; runId?: string }): RunCtx {
+export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifier?: Writer; runId?: string; date?: string }): RunCtx {
   const now = opts.now ?? new Date()
   const cfg = loadEditionConfig()
   const sources = loadSources()
-  const date = localDate(now, cfg.timezone)
+  // the edition's date: the run's local date, or the next one for a run in that edition's lead
+  const date = opts.date ?? localDate(now, cfg.timezone)
   const runId = opts.runId ?? newRunId(now)
   if (!/^[0-9TZ]+-[0-9a-f]{6}$/.test(runId)) throw new Error(`bad run id "${runId}"`)
   const dir = join(runsDir(date, opts.dry), runId)

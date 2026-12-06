@@ -387,3 +387,41 @@ test('review 3 #5: a stored article with no revision signal is fetched again on 
   assert.equal(reusableText({ ...have, content_hash: 'h1' }, { ...row, content_hash: 'h2' }, now, true), false, 'the hash changed: refetch')
   assert.equal(reusableText(have, row, now, false), false, 'the stored body is gone: refetch')
 })
+
+// review 2026-12-06 finding 9: a bodyless 304 labelled gzip is not decoded; the cached body is used
+test('finding 9 (2026-12-06): a gzip 200, then a 304 labelled gzip with no body, through the real cache path', async () => {
+  testHooks.allowLoopback = true
+  const body = JSON.stringify([{ id: 1, tag_name: 'v1.0.0', html_url: 'https://github.com/a/b/releases/tag/v1.0.0', body: 'notes' }])
+  let n = 0
+  const s = await serve((req, res) => {
+    n++
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304, { 'content-encoding': 'gzip', etag: '"v1"' })
+      return res.end()
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', etag: '"v1"' })
+    res.end(gzipSync(body))
+  })
+  try {
+    const a = await fetchText(`${s.url}/releases`, { conditional: true })
+    assert.equal(a.status, 200)
+    assert.equal(a.body, body)
+    const b = await fetchText(`${s.url}/releases`, { conditional: true })
+    assert.equal(b.error, undefined)
+    assert.equal(b.notModified, true)
+    assert.equal(b.body, body, 'the cached body')
+    // a truncated gzip 200 is still refused
+    const t = await serve((_req, res) => {
+      res.writeHead(200, { 'content-encoding': 'gzip' })
+      res.end(gzipSync(body).subarray(0, 12))
+    })
+    try {
+      await assert.rejects(safeGet(`${t.url}/x`), (e: any) => e instanceof NetError)
+    } finally {
+      t.server.close()
+    }
+  } finally {
+    s.server.close()
+    testHooks.allowLoopback = false
+  }
+})
