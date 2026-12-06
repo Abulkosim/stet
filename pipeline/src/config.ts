@@ -1,8 +1,13 @@
-// Paths and hand-edited configuration (config/*.json). STET_DATA_DIR moves the data folder,
-// STET_CONFIG_DIR the config folder (tests use both).
-import { readFileSync, mkdirSync } from 'node:fs'
+// Paths and configuration. STET_DATA_DIR moves the data folder, STET_CONFIG_DIR the config folder
+// (tests use both).
+// The defaults are the hand-edited files in config/; the reader's data/settings.json (written by the
+// app, shared/settings.ts) is read over them: time zone, edition time, depth, topics on or off,
+// sources off, sources added. A settings file that fails validateSettings is ignored whole, never
+// half-applied, and the reason is kept for status.json and the run line.
+import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Source } from './types.ts'
+import { validateSettings, isPublicHttpUrl, type Settings, type AddedSource } from '../../shared/settings.ts'
 
 export const ROOT = resolve(import.meta.dirname, '..', '..')
 export const DATA_DIR = process.env.STET_DATA_DIR ? resolve(process.env.STET_DATA_DIR) : join(ROOT, 'data')
@@ -35,15 +40,83 @@ export interface EditionConfig {
 
 const readJson = (f: string) => JSON.parse(readFileSync(join(CONFIG_DIR, f), 'utf8'))
 
+// ---------- the reader's settings ----------
+
+export const settingsFile = () => join(DATA_DIR, 'settings.json')
+let settingsCache: { settings: Settings | null; problem: string | null } | null = null
+
+/** The reader's settings if the file is there and valid; otherwise null and, for a bad file, why. */
+export function settingsState(): { settings: Settings | null; problem: string | null } {
+  if (settingsCache) return settingsCache
+  const f = settingsFile()
+  if (!existsSync(f)) return (settingsCache = { settings: null, problem: null })
+  let s: any
+  try {
+    s = JSON.parse(readFileSync(f, 'utf8'))
+  } catch {
+    return (settingsCache = { settings: null, problem: 'data/settings.json is not JSON; ignored' })
+  }
+  const p = validateSettings(s)
+  if (p.length) return (settingsCache = { settings: null, problem: `data/settings.json ignored: ${p.slice(0, 3).join('; ')}` })
+  return (settingsCache = { settings: s as Settings, problem: null })
+}
+/** Read the settings file again on next use (tests, and the tick between runs). */
+export function resetSettings() {
+  settingsCache = null
+}
+
+/** The inbox: links the reader sent (src/inbox.ts). A built-in source, on unless switched off. */
+export const INBOX_SOURCE: Source = { id: 'inbox', name: 'Links you sent', type: 'inbox', method: 'inbox', url: 'https://stet.invalid/inbox', kind: 'blog', org: 'You', weight: 1 }
+
+/**
+ * A source the reader added, as the fetchers read it, or why it cannot be read. A repository is
+ * read through its public releases feed, never with the GitHub token.
+ */
+export function addedSource(a: AddedSource): { source: Source } | { error: string } {
+  if (!isPublicHttpUrl(a.url)) return { error: 'bad-url' }
+  const common = { id: a.id, name: a.name, url: a.url, org: a.name, added: true, weight: 0.8 }
+  if (a.type === 'feed') return { source: { ...common, type: 'feed', method: 'rss', kind: 'blog' } }
+  if (a.type === 'youtube') {
+    const h = new URL(a.url).hostname.toLowerCase()
+    if (!/(^|\.)youtube\.com$/.test(h)) return { error: 'bad-url' }
+    return { source: { ...common, type: 'youtube', method: 'youtube', kind: 'video', weight: 0.6 } }
+  }
+  const u = new URL(a.url)
+  const m = u.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/)
+  if (u.hostname.toLowerCase() !== 'github.com' || !m) return { error: 'bad-url' }
+  const repo = `${m[1]}/${m[2]}`
+  return { source: { ...common, type: 'github-releases-atom', method: 'github-atom', url: `https://github.com/${repo}/releases.atom`, repo, kind: 'release', org: m[1], productName: m[2] } }
+}
+
+/** Every source the pipeline knows, switched on or not: config/, the inbox, and the reader's. */
+export function allSources(): { source: Source; on: boolean; error?: string }[] {
+  const st = settingsState().settings
+  const off = new Set(st?.sourcesOff ?? [])
+  const out: { source: Source; on: boolean; error?: string }[] = []
+  for (const s of [...(readJson('sources.json') as Source[]), INBOX_SOURCE]) out.push({ source: s, on: s.enabled !== false && !off.has(s.id) })
+  const ids = new Set(out.map((o) => o.source.id))
+  for (const a of st?.sourcesAdded ?? []) {
+    if (ids.has(a.id)) continue
+    ids.add(a.id)
+    const r = addedSource(a)
+    if ('source' in r) out.push({ source: r.source, on: !off.has(a.id) })
+    else out.push({ source: { id: a.id, name: a.name, type: 'feed', method: 'rss', url: a.url, kind: 'blog', org: a.name, added: true }, on: false, error: r.error })
+  }
+  return out
+}
+
 export function loadSources(): Source[] {
-  return (readJson('sources.json') as Source[]).filter((s) => s.enabled !== false)
+  return allSources().filter((s) => s.on).map((s) => s.source)
 }
 export function loadTopics(): Topic[] {
+  const st = settingsState().settings
+  if (st) return st.topics.filter((t) => t.on).map((t) => ({ name: t.name, keywords: t.keywords }))
   return readJson('topics.json').topics
 }
 export function loadEditionConfig(): EditionConfig {
   const d: EditionConfig = { timezone: 'Asia/Tashkent', time: '07:00', depth: 6, windowHours: 48, candidates: 25, model: 'opus', verifierModel: 'sonnet', writerTimeoutSec: 300 }
-  return { ...d, ...readJson('edition.json') }
+  const st = settingsState().settings
+  return { ...d, ...readJson('edition.json'), ...(st ? { timezone: st.timezone, time: st.time, depth: st.depth } : {}) }
 }
 
 /** The reader's local date (YYYY-MM-DD) in a time zone. */

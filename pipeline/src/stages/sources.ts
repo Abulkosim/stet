@@ -3,7 +3,7 @@ import { openDb } from '../db.ts'
 import type { RunCtx } from '../run.ts'
 import type { Source } from '../types.ts'
 
-const METHODS = ['rss', 'html-list', 'sitemap', 'md-dated', 'md-changelog', 'github-api', 'github-atom']
+const METHODS = ['rss', 'html-list', 'sitemap', 'md-dated', 'md-changelog', 'github-api', 'github-atom', 'x-links', 'youtube', 'inbox']
 const KINDS = ['blog', 'changelog', 'release', 'docs', 'paper', 'video', 'post', 'thread', 'repo']
 
 export function checkSources(sources: Source[]): string[] {
@@ -26,6 +26,7 @@ export function checkSources(sources: Source[]): string[] {
     if ((s.method === 'html-list' || s.method === 'sitemap') && !s.linkPattern) p('html-list needs linkPattern')
     if (s.method === 'github-api' && !s.repo) p('github-api needs repo')
     if (s.method === 'md-changelog' && !s.product) p('md-changelog needs product')
+    if (s.method === 'youtube' && !s.added && !/^UC[\w-]{22}$/.test(s.channelId ?? '')) p('youtube needs a channelId (UC...), not a handle')
   }
   return problems
 }

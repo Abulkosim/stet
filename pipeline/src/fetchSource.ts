@@ -6,6 +6,9 @@ import { parseMarkdown } from './fetchers/markdown.ts'
 import { annotateAtomItems, parseGithubApi, cacheableReleases } from './fetchers/github.ts'
 import { classifyNoise } from './stages/noise.ts'
 import { itemProblem } from './itemCheck.ts'
+import { fetchXLinks } from './x.ts'
+import { fetchYoutube } from './youtube.ts'
+import { fetchInbox } from './inbox.ts'
 
 // Lifted from spikes/feeds/src/fetchSource.ts. Changes: the noise rule runs on every item,
 // and a GitHub repo whose first page has no stable release also asks /releases/latest.
@@ -20,7 +23,13 @@ const ACCEPT: Record<string, string> = {
 }
 
 // The seam: one source config in, normalised items out. Never throws.
-export async function fetchSource(source: Source, opts: { probe?: boolean } = {}): Promise<SourceResult> {
+// X links, YouTube and the inbox need the run's window and time; the other methods do not.
+export async function fetchSource(source: Source, opts: { probe?: boolean; window?: { from: Date; to: Date }; now?: Date } = {}): Promise<SourceResult> {
+  const now = opts.now ?? new Date()
+  const window = opts.window ?? { from: new Date(now.getTime() - 48 * 3600e3), to: now }
+  if (source.method === 'x-links') return fetchXLinks(source, { window, now })
+  if (source.method === 'youtube') return fetchYoutube(source, { now })
+  if (source.method === 'inbox') return fetchInbox(source, { window, now })
   const t0 = performance.now()
   const base: SourceResult = { id: source.id, type: source.type, method: source.method, ok: false, itemCount: 0, newestDate: null, ms: 0, items: [] }
   // GitHub credentials go only with a configured GitHub releases source, never with anything else

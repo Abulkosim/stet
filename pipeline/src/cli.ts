@@ -22,7 +22,11 @@ import { editStage } from './stages/edit.ts'
 import { writeStage } from './stages/write.ts'
 import { judgeStage } from './stages/judgeStage.ts'
 import { verifyStage } from './stages/verify.ts'
-import { publishStage, recoverPublication, loadManifest } from './stages/publish.ts'
+import { publishStage, recoverPublication, loadManifest, readManifest } from './stages/publish.ts'
+import { settingsState } from './config.ts'
+import { buildCatalog, writeCatalog, writeStatus, stageError, type StatusFile } from './catalog.ts'
+import { writeInboxState } from './inbox.ts'
+import { nextDue } from './schedule.ts'
 
 type StageFn = (ctx: RunCtx) => Promise<{ out: unknown; line: string }> | { out: unknown; line: string }
 const STAGES: [string, StageFn][] = [
@@ -82,6 +86,14 @@ try {
   process.exit(3)
 }
 
+// the reader's settings: an invalid file is ignored whole, and the reason is said here and in status.json
+const settingsProblem = settingsState().problem
+if (settingsProblem) console.warn(`warn: ${settingsProblem}`)
+const startedAt = new Date().toISOString()
+const status = (o: Partial<StatusFile>): StatusFile => ({ startedAt, ok: false, date: localDate(now, cfg.timezone), runId, ...(settingsProblem ? { warnings: [settingsProblem] } : {}), ...o })
+// the app sees a run in progress (no finishedAt); a dry run publishes nothing and says nothing
+if (!dry) writeStatus(status({}))
+
 const writer = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.model, timeoutSec: cfg.writerTimeoutSec })
 const verifier = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.verifierModel, timeoutSec: cfg.writerTimeoutSec, name: 'claude-cli-verifier' })
 const ctx = makeCtx({ now, dry, writer, verifier, runId })
@@ -93,6 +105,7 @@ try {
   else for (const line of recoverPublication()) console.log(`recovery ${line}`)
 } catch (e: any) {
   console.error(`recovery failed: ${e.message}`)
+  if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'recovery-failed' }))
   release!()
   process.exit(4)
 }
@@ -108,6 +121,7 @@ if (startIdx > 1) {
   }
   if (changed.length) {
     console.error(`run ${ctx.runId} cannot be resumed: ${changed.length} item rows changed since its fetch (${changed.slice(0, 3).join(', ')}); run the whole edition`)
+    if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'resume-refused' }))
     release!()
     process.exit(5)
   }
@@ -137,6 +151,24 @@ for (const [name, fn] of selected) {
   }
 }
 const total = Math.round(performance.now() - t0)
+// what the app shows about sources, links and the run: written after every run, failed ones too
+try {
+  let inWin = new Map<string, number>()
+  try {
+    for (const w of loadStage<FetchOut>(ctx, 'fetch').window) inWin.set(w.source_id, (inWin.get(w.source_id) ?? 0) + 1)
+  } catch {}
+  writeCatalog(buildCatalog({ now: ctx.now, inWindow: inWin }))
+  writeInboxState()
+  if (!dry) {
+    const failedStage = Object.entries(timings).find(([, t]) => t.line.startsWith('FAILED'))?.[0]
+    const m = readManifest()
+    const dates = new Set(m ? [m.date, ...m.previous.map((p) => p.date)] : [])
+    const pub = timings.publish && !failedStage ? (m?.date === ctx.date ? m.number : undefined) : undefined
+    writeStatus(status({ finishedAt: new Date().toISOString(), ok: !failed, ...(pub ? { number: pub } : {}), ...(failedStage ? { error: stageError(failedStage) } : {}), nextDue: nextDue(new Date(), cfg.time, cfg.timezone, dates) }))
+  }
+} catch (e: any) {
+  console.error(`could not write catalog, status or inbox state: ${e?.code ?? e?.message ?? e}`)
+}
 const calls = [...writer.calls, ...verifier.calls]
 const cost = calls.reduce((a, c) => a + (c.costUsd ?? 0), 0)
 const per = (w: { calls: { ms: number; costUsd?: number; ok: boolean; model?: string }[] }, n: string) =>

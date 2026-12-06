@@ -97,6 +97,28 @@ export function openDb(file = paths.db): DatabaseSync {
       model TEXT,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS x_posts (
+      id TEXT PRIMARY KEY,            -- the post id asked for
+      ok INTEGER NOT NULL,
+      json TEXT,                      -- the post as read (src/x.ts XPost); kept forever
+      error TEXT,                     -- a fixed code when no route could read it
+      route TEXT,
+      fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS kv (
+      key TEXT PRIMARY KEY,           -- e.g. youtube channel ids resolved from a URL
+      value TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS inbox (
+      url TEXT PRIMARY KEY,           -- as the reader sent it
+      added_at TEXT NOT NULL,
+      status TEXT NOT NULL,           -- read | failed
+      item_id TEXT,
+      error TEXT,                     -- a fixed code when failed
+      edition TEXT,                   -- the date of the first edition it reached
+      processed_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS editions (
       date TEXT PRIMARY KEY,          -- one number per edition date, reserved before publishing
       number INTEGER NOT NULL UNIQUE,
@@ -114,6 +136,7 @@ export function openDb(file = paths.db): DatabaseSync {
   addColumn('texts', 'digest', 'TEXT')
   addColumn('texts', 'evidence', 'TEXT')
   addColumn('editions', 'run_id', 'TEXT')
+  addColumn('items', 'meta', 'TEXT') // JSON ItemMeta: kind, author, evidence of posts, videos, sent links
   migrate(db)
   return db
 }

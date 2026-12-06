@@ -35,6 +35,9 @@ import type { FullTextOut } from './fulltext.ts'
 import type { EditOut } from './edit.ts'
 import type { JudgeOut } from './judgeStage.ts'
 import type { VerifyOut } from './verify.ts'
+import { buildRest } from '../rest.ts'
+import { itemKind, itemSourceName } from '../kinds.ts'
+import { markRead } from '../inbox.ts'
 
 export type { Manifest }
 
@@ -375,7 +378,7 @@ function publish(ctx: RunCtx) {
     const published = publishedForEdition(r.published, r.date_precision)
     const binding = inFulltext.get(c.storyId)?.binding
     trimReason[c.storyId] = { code, ...(code === 'duplicate' ? { duplicateOf: dup } : {}) }
-    trims.push({ id: `trim-${c.storyId}`, title: shortTitle(c.title), source: src.name, kind: src.kind as SourceKind, url: binding?.url ?? r.url, ...(published ? { published } : {}), why })
+    trims.push({ id: `trim-${c.storyId}`, title: shortTitle(c.title), source: itemSourceName(r, src), kind: itemKind(r, src), url: binding?.url ?? r.url, ...(published ? { published } : {}), why })
   }
 
   // every item seen is accounted for: a story, a cut, routine noise, or merged into one of them
@@ -395,6 +398,12 @@ function publish(ctx: RunCtx) {
   if (counts.itemsSeen !== counts.kept + counts.cut + counts.merged) {
     throw new Error(`counts do not reconcile: ${counts.itemsSeen} seen, ${counts.kept} kept + ${counts.cut} cut + ${counts.merged} merged; rerun from noise`)
   }
+  // the deeper layer: every post, video, product and repository of the window, by code
+  const published = new Set(stories.map((s) => s.id))
+  const storyOf = new Map<string, string>()
+  for (const c of all) if (published.has(c.storyId)) for (const id of [...c.members, ...c.attached]) if (!storyOf.has(id)) storyOf.set(id, c.storyId)
+  const windowRows = noise.window.map((w) => getItem(w.id)).filter((r): r is NonNullable<typeof r> => !!r)
+  const rest = buildRest(windowRows, ctx.sourceById, storyOf)
   const edition: Edition = {
     schemaVersion: SCHEMA_VERSION,
     number: 0,
@@ -406,6 +415,7 @@ function publish(ctx: RunCtx) {
     stories,
     trims,
     noise: noise.noise,
+    rest,
   }
   if (!stories.length) throw new Error('no story passed the judge and the verifier; nothing published')
 
@@ -427,6 +437,7 @@ function publish(ctx: RunCtx) {
   if (cur && cur.date === ctx.date) {
     const live = JSON.parse(readRef(dir, cur.edition)!.toString('utf8')) as Edition
     if (substance(live) === substance(edition)) {
+      markRead(windowIds, ctx.date)
       return { out: { number: edition.number, unchanged: true, manifest: cur }, line: `No. ${edition.number} for ${ctx.date} is unchanged (${stories.length} stories, ${trims.length} trims, ${noise.routine} routine); manifest.json left as it is` }
     }
   }
@@ -504,6 +515,8 @@ function publish(ctx: RunCtx) {
   const back = readManifest(dir)
   if (!back || back.edition.sha256 !== edRef.sha256) throw new Error('the manifest on disk is not the one just written')
   reconcileDb(back)
+  // a link the reader sent is read once it reached a published edition (a story, a cut, or merged into one)
+  markRead(windowIds, ctx.date)
   return {
     out: { number: edition.number, file: edRef.file, stories: stories.length, trims: trims.length, manifest },
     line: `No. ${edition.number} for ${ctx.date}: ${stories.length} stories, ${trims.length} trims, ${noise.routine} routine, ${merged} merged (${counts.itemsSeen} seen); wrote editions/${edRef.file} and its provenance, switched manifest.json`,

@@ -6,7 +6,9 @@
 // is not used at all: the whole ranked list is the edition, as when the editor fails.
 // A cut code that states a fact code can check (a duplicate of a pick, a roundup, a release, a
 // paper) is kept only when code finds that fact; otherwise it becomes the neutral code.
-import { getItem, type ItemRow } from '../items.ts'
+import { getItem, metaOf, type ItemRow } from '../items.ts'
+import { isPost, itemKind, promptSourceName } from '../kinds.ts'
+import { MIN_PRIMARY_CHARS } from './fulltext.ts'
 import { readByDigest, dateLabel } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
 import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut } from '../prompts.ts'
@@ -86,8 +88,21 @@ export function sameStory(a: Candidate, b: Candidate): boolean {
 }
 
 /** Why a candidate without usable primary text is cut: the fetch failed, or the text is too short. */
-export function ineligibleReason(c: { reason?: string; shortText?: boolean }): CutReason {
-  return c.shortText ? 'too-short' : 'unfetched'
+export function ineligibleReason(c: { reason?: string; shortText?: boolean; cut?: CutReason }): CutReason {
+  return c.cut ?? (c.shortText ? 'too-short' : 'unfetched')
+}
+
+/**
+ * A ranked-out item whose fate code already knows, so the editor is not asked about it: a video
+ * alone (never a story), a post read cut short, a post too short to be a story's text.
+ */
+export function factCut(c: Candidate): CutReason | null {
+  if (c.listing) return 'not-transcribed'
+  const p = getItem(c.primary)
+  if (!p || !isPost(p)) return null
+  if (metaOf(p).evidence !== 'full') return 'post-cut-short'
+  if ((p.content_text ?? '').length < MIN_PRIMARY_CHARS) return 'too-short'
+  return null
 }
 
 /**
@@ -148,7 +163,7 @@ export async function editStage(ctx: RunCtx) {
     const p = getItem(c.primary)!
     const opening = (readByDigest(c.binding?.digest) || '').replace(/\s+/g, ' ').slice(0, 600)
     openings.set(c.storyId, opening)
-    const names = [...new Set([...c.members, ...c.attached].map((m) => ctx.sourceById.get(getItem(m)!.source_id)!.name))]
+    const names = [...new Set([...c.members, ...c.attached].map((m) => { const r = getItem(m)!; return promptSourceName(r, ctx.sourceById.get(r.source_id)!) }))]
     const s = c.signals
     // rounded, so a re-run a few hours later asks the same question and reuses the answer
     const hn = s.hnPoints >= 100 ? Math.round(s.hnPoints / 50) * 50 : s.hnPoints >= 10 ? Math.round(s.hnPoints / 10) * 10 : s.hnPoints
@@ -160,13 +175,15 @@ export async function editStage(ctx: RunCtx) {
   // the ranked-out clusters get a reason code from the same call; they are never picks
   const rank = loadStage<RankOut>(ctx, 'rank')
   const rest = rank.rest ?? [] // unfetched candidates get the code-checked 'unfetched' below
+  const known = new Map(rest.map((c) => [c.storyId, factCut(c)] as const).filter((x): x is [string, CutReason] => !!x[1]))
   const others: RankedOut[] = rest
+    .filter((c) => !known.has(c.storyId))
     .map((c) => {
       const p = getItem(c.primary)
       const src = p ? ctx.sourceById.get(p.source_id) : undefined
       const opening = String(p?.content_text || p?.summary_text || '').replace(/\s+/g, ' ').slice(0, 200)
       openings.set(c.storyId, opening)
-      return { id: c.storyId, title: c.title, source: src?.name ?? '', kind: src?.kind ?? '', opening }
+      return { id: c.storyId, title: c.title, source: p && src ? promptSourceName(p, src) : '', kind: p && src ? itemKind(p, src) : '', opening }
     })
     .sort((a, b) => a.id.localeCompare(b.id))
   // The question lists candidates in a stable order (by id, not by score), so small score changes
@@ -206,8 +223,9 @@ export async function editStage(ctx: RunCtx) {
   for (const id of Object.keys(out.duplicateOf)) if (out.cuts[id] !== 'duplicate') delete out.duplicateOf[id]
   const call = ctx.writer.calls.at(-1)
   for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = ineligibleReason(c)
+  for (const [id, code] of known) out.cuts[id] = code
   // every reason that is a judgement gets checked against what the item shows, in one call
-  const facts = new Set<CutReason>([NEUTRAL_CUT, 'unfetched', 'too-short'])
+  const facts = new Set<CutReason>([NEUTRAL_CUT, 'unfetched', 'too-short', 'not-transcribed', 'post-cut-short'])
   const titles = new Map([...ft.candidates, ...(rank.rest ?? [])].map((c) => [c.storyId, c.title]))
   const items: CutCheckItem[] = Object.entries(out.cuts)
     .filter(([, code]) => !facts.has(code))
@@ -216,7 +234,7 @@ export async function editStage(ctx: RunCtx) {
       const p = getItem(c.primary)
       const src = p ? ctx.sourceById.get(p.source_id) : undefined
       const dup = out.duplicateOf[id]
-      return { id, title: c.title, source: src?.name ?? '', kind: src?.kind ?? '', opening: (openings.get(id) ?? '').slice(0, 200), reason: code, ...(code === 'duplicate' && dup ? { duplicateOfTitle: titles.get(dup) ?? '' } : {}) }
+      return { id, title: c.title, source: p && src ? promptSourceName(p, src) : '', kind: p && src ? itemKind(p, src) : '', opening: (openings.get(id) ?? '').slice(0, 200), reason: code, ...(code === 'duplicate' && dup ? { duplicateOfTitle: titles.get(dup) ?? '' } : {}) }
     })
   const checked = await checkCutReasons(ctx.verifier, ctx.cfg.verifierModel, items, ctx.topics.map((t) => t.name))
   out.refused = checked.refused

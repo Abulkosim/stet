@@ -10,7 +10,8 @@ import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure }
 import type { Evidence } from '../modelCache.ts'
 import { isReleaseId } from '../util.ts'
 import { loadStage, type RunCtx } from '../run.ts'
-import { getItem } from '../items.ts'
+import { getItem, metaOf } from '../items.ts'
+import { isPost } from '../kinds.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { EditOut } from './edit.ts'
 
@@ -32,6 +33,7 @@ export interface WriteOut {
 }
 
 export interface StoryInputs {
+  posts: boolean // a post on X is among the texts: the post rules go with every call
   texts: StoryText[]
   subjects: string[]
   base: string
@@ -44,6 +46,7 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
   const topics = ctx.topics.map((t) => t.name)
   const texts = buildTexts(c, ctx)
   const subjects = subjectsForCandidate(c, ctx)
+  const posts = texts.some((t) => { const r = getItem(t.itemId); return !!r && isPost(r) })
   const primary = getItem(c.primary)!
   const src = ctx.sourceById.get(primary.source_id)!
   const base = writerPrompt({
@@ -52,9 +55,12 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
     title: c.title,
     train: c.versions.length > 1 ? { product: src.productName ?? primary.product ?? src.name, versions: c.versions } : undefined,
     texts: texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })),
+    posts,
   })
   const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []
-  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics, ...(versions.length > 1 ? { versions } : {}) } }
+  // a story from a post is what its author says, attributed by handle
+  const author = isPost(primary) ? metaOf(primary).by : undefined
+  return { posts, texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics, ...(versions.length > 1 ? { versions } : {}), ...(author ? { author } : {}) } }
 }
 
 /** One writer call and its code verdict. Throws only for a writer failure (with a code). */

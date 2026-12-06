@@ -44,6 +44,8 @@ export interface SourceStatus {
   lastOk?: string; // ISO 8601
   lastError?: string; // a fixed code, e.g. "http-404", "timeout", "not-a-feed"
   itemsInWindow: number;
+  health?: 'failing' | 'quiet'; // failing: three runs in a row; quiet: silent for a week when it used to publish weekly
+  failures?: number; // failed runs in a row
 }
 
 export interface Catalog {
@@ -61,6 +63,10 @@ export interface RunStatus {
   number?: number;
   error?: string; // a fixed code
   nextDue?: string; // ISO 8601
+  runId?: string;
+  warnings?: string[]; // fixed codes, e.g. "settings-invalid": the reader's settings were ignored
+  attempts?: number; // tries made for this date by the schedule
+  gaveUp?: boolean; // the schedule stopped retrying this date
 }
 
 export interface InboxLink {

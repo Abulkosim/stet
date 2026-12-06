@@ -57,6 +57,7 @@ export interface JudgeContext {
   topics: string[] // allowed topic names
   versions?: string[] // a release train's versions, newest first
   cutShort?: string[] // labels of texts capped before their end
+  author?: string // when the primary source is a post on X: its author's handle, which the headline must name
 }
 
 /** A quote as published: whole source sentences in the source's own characters. */
@@ -136,6 +137,7 @@ export const FAILURE_RULES = {
   'train-versions': 'This story covers several releases: whatChanged must say which versions it covers, newest and oldest.',
   'docs-pointer': 'Do not send the reader to the docs or notes. State what the text says.',
   'headline-long': 'The headline is longer than 80 characters.',
+  'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in subject_names, and say what the author says or shows.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
   'details-count': 'details must have 2 to 6 items.',
@@ -627,6 +629,7 @@ export function judge(d: StoryDraft, story: Story, ctx: JudgeContext, cleared: S
   checkLengths(d, r)
   checkStyle(d, ctx, r)
   checkContract(story, r)
+  if (ctx.author && !d.headline.toLowerCase().includes(ctx.author.toLowerCase())) fail(r, 'post-attribution', `headline must name the post's author, ${ctx.author}`, { field: 'headline' })
   r.failures = [...new Set(r.failures)]
   const seenCodes = new Set<string>()
   r.codes = r.codes.filter((c) => {

@@ -23,7 +23,9 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   // 1. The source itself carries the primary text (changelog entry, release body). No second fetch.
   if (item.inlineIsPrimary) {
     const text = item.contentText ?? ''
-    return done({ ok: text.length > 0, method: source.method === 'github-api' ? 'github-api-body' : 'source-body', evidence: 'full', textLen: text.length, text, reason: text.length ? undefined : 'empty body' })
+    // a post read through the embed endpoint is cut (partial); a video is its listing only
+    const method = source.method === 'github-api' ? 'github-api-body' : item.meta?.kind === 'video' ? 'video-listing' : item.meta?.by ? `x-post (${item.meta.route ?? 'unknown'})` : 'source-body'
+    return done({ ok: text.length > 0, method, evidence: item.meta?.evidence ?? 'full', textLen: text.length, text, reason: text.length ? undefined : 'empty body' })
   }
   // 2. A configured entry source (its feed entries are fragments of one changelog page) whose
   //    item links to a fragment of that same page: the feed entry is the entry's primary text.

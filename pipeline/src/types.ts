@@ -12,8 +12,11 @@ export type Method =
   | 'md-changelog' // markdown CHANGELOG split into versions
   | 'github-api' // GitHub REST releases (authenticated)
   | 'github-atom' // github.com/<repo>/releases.atom (no auth)
+  | 'x-links' // a feed whose issues link posts on X; each post fetched by id (src/x.ts)
+  | 'youtube' // a channel's long-form and live feeds, by channel id (src/youtube.ts)
+  | 'inbox' // links the reader sent, data/inbox/links.jsonl (src/inbox.ts)
 
-export type SourceType = 'feed' | 'page' | 'repo-changelog' | 'github-releases' | 'github-releases-atom'
+export type SourceType = 'feed' | 'page' | 'repo-changelog' | 'github-releases' | 'github-releases-atom' | 'x-links' | 'youtube' | 'inbox'
 
 export interface Source {
   id: string
@@ -46,6 +49,21 @@ export interface Source {
   repo?: string
   mainPackage?: string // monorepos tagging pkg@x.y.z: keep only this package
   rollup?: boolean // build-number repos: one daily roll-up instead of per-release items
+  // youtube
+  channelId?: string // UC..., stored, never a handle (handles move)
+  // added by the reader in data/settings.json
+  added?: boolean
+}
+
+/** What an item is beyond its source: set for posts, videos and links the reader sent. */
+export interface ItemMeta {
+  kind?: SourceKind // post, thread, video, or the kind of a sent article
+  by?: string // "@handle" for a post
+  name?: string // the account's or channel's display name
+  evidence?: 'full' | 'partial' | 'listing' // what the stored text is
+  route?: string // how a post was read: fxtwitter, vxtwitter, embed
+  sentByYou?: boolean // the reader sent this link
+  note?: string // a few plain words for the deeper layer
 }
 
 export interface Item {
@@ -66,6 +84,7 @@ export interface Item {
   prerelease?: boolean
   noise?: string | null // why the noise rule would drop it, null = keep
   contentHash?: string
+  meta?: ItemMeta
 }
 
 export interface HttpInfo {

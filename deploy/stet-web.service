@@ -1,0 +1,21 @@
+# The app on 127.0.0.1:5311, reading the editions under STET_DATA_DIR.
+# A systemd user unit; see deploy/README.md. Build first: pnpm --dir web build
+[Unit]
+Description=Stet: the web app
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/work/stet/web
+# STET_DATA_DIR and STET_OWNER_KEY come from here; the file is outside git
+EnvironmentFile=%h/.config/stet/stet.env
+Environment=HOST=127.0.0.1
+Environment=PORT=5311
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=400M
+
+[Install]
+WantedBy=default.target

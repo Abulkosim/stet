@@ -1,7 +1,10 @@
 // From a candidate to what the writer reads, and from the writer's draft to the contract's Story.
 import { getItem, type ItemRow } from './items.ts'
 import { getText, readText, readByDigest, withHeader, publishedForEdition, type TextBinding, type Evidence } from './texts.ts'
-import { subjectsFor } from './subjects.ts'
+import { subjectsFor, titleNames } from './subjects.ts'
+import { metaOf } from './items.ts'
+import { isPost, isVideo, sentByYou, itemKind, itemSourceName, promptSourceName } from './kinds.ts'
+import { NOT_TRANSCRIBED } from './youtube.ts'
 import type { RunCtx } from './run.ts'
 import type { Candidate } from './stages/rank.ts'
 import { storyQuote, type StoryDraft } from './stages/judge.ts'
@@ -70,7 +73,7 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     const truncated = full.length > cap
     const body = truncated ? full.slice(0, cap).replace(/\s+\S*$/, '') : full
     total += body.length
-    const role = `${isPrimary ? 'primary source' : src.role === 'aggregator' ? 'commentary' : 'also covered by'}, ${src.name} (${src.kind})`
+    const role = `${isPrimary ? 'primary source' : src.role === 'aggregator' || isPost(r) || isVideo(r) ? 'commentary' : 'also covered by'}, ${promptSourceName(r, src)} (${itemKind(r, src)})`
     const url = isPrimary ? b.url : rec!.url
     const headerRec = isPrimary ? (rec && rec.digest === b.digest ? rec : undefined) : rec
     out.push({
@@ -92,7 +95,19 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
 /** Names the delta may open with: the organisation and product of the cluster's own sources. */
 export function subjectsForCandidate(c: Candidate, ctx: RunCtx): string[] {
   const rows = [...new Set([c.primary, ...c.members])].map((m) => getItem(m)!).filter(Boolean)
-  return subjectsFor(rows.map((r) => ({ source: ctx.sourceById.get(r.source_id)! })))
+  const primary = getItem(c.primary)
+  // a post is only its author's word: the story names the author by handle, and only that
+  if (primary && isPost(primary)) {
+    const by = metaOf(primary).by
+    return by && /^@[A-Za-z0-9_]{1,15}$/.test(by) ? [by] : []
+  }
+  // posts, videos and sent links say nothing about who a story is about: their sources are not names
+  const named = rows.filter((r) => !isPost(r) && !isVideo(r) && !sentByYou(r))
+  const out = subjectsFor(named.map((r) => ({ source: ctx.sourceById.get(r.source_id)! })))
+  // a sent article that leads its story: the names in its own title
+  // (a page's title is untrusted: only short plain names, which cannot carry an instruction)
+  if (primary && sentByYou(primary) && !out.length) out.push(...titleNames(primary.title).filter((n) => /^[A-Za-z0-9][A-Za-z0-9 .+-]{1,29}$/.test(n) && n.split(' ').length <= 3).slice(0, 6))
+  return out
 }
 
 function noteFor(r: ItemRow, ctx: RunCtx, c: Candidate): string | undefined {
@@ -107,7 +122,11 @@ function noteFor(r: ItemRow, ctx: RunCtx, c: Candidate): string | undefined {
 export function sourceRef(r: ItemRow, ctx: RunCtx, note?: string, url = r.url): SourceRef {
   const src = ctx.sourceById.get(r.source_id)!
   const published = publishedForEdition(r.published, r.date_precision)
-  return { name: src.name, kind: src.kind as SourceKind, url, ...(published ? { published } : {}), ...(note ? { note } : {}) }
+  // a video says it was not transcribed; a sent link says so
+  const m = metaOf(r)
+  const notes = [note, isVideo(r) ? NOT_TRANSCRIBED : null, m.sentByYou ? 'sent by you' : null].filter((x): x is string => !!x)
+  const n = [...new Set(notes)].join('; ')
+  return { name: itemSourceName(r, src), kind: itemKind(r, src), url, ...(published ? { published } : {}), ...(n ? { note: n } : {}) }
 }
 
 /** Evidence the edition may claim: the bound primary's, and never "full" for a text cut short. */

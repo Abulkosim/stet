@@ -3,13 +3,14 @@
 // URLs, recency, match with config/topics.json, aggregators that corroborate it.
 // Releases of one product in the window travel together as one candidate (a release train):
 // three Claude Code patch releases are one story about the newest, with the others alongside.
-import { getItem, type ItemRow } from '../items.ts'
+import { getItem, metaOf, type ItemRow } from '../items.ts'
 import { hnFor } from '../hn.ts'
 import { getText, readText } from '../texts.ts'
 import { sha1, slugify } from '../util.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { MergeOut, StoredCluster } from './merge.ts'
 import type { Source } from '../types.ts'
+import { itemKind, isListingOnly, sentByYou } from '../kinds.ts'
 
 export interface Candidate {
   key: string // the primary item's id
@@ -21,6 +22,8 @@ export interface Candidate {
   versions: string[] // release train, newest first
   keys: string[]
   score: number
+  listing?: boolean // every member is a listing only (videos): never a story, cut as not transcribed
+  sentByYou?: boolean // the reader sent one of its items: ranked up, never dropped silently
   signals: {
     firstPartySources: number
     weight: number
@@ -49,7 +52,7 @@ export function choosePrimary(rows: ItemRow[], sourceById: Map<string, Source>):
     const sb = sourceById.get(b.source_id)!
     const agg = Number(sa.role === 'aggregator') - Number(sb.role === 'aggregator')
     if (agg) return agg
-    const k = (KIND_PRIORITY[sb.kind] ?? 0) - (KIND_PRIORITY[sa.kind] ?? 0)
+    const k = (KIND_PRIORITY[itemKind(b, sb)] ?? 0) - (KIND_PRIORITY[itemKind(a, sa)] ?? 0)
     if (k) return k
     const w = (sb.weight ?? 1) - (sa.weight ?? 1)
     if (w) return w
@@ -81,6 +84,18 @@ export function topicHits(text: string, topics: { name: string; keywords: string
  */
 export function storyIdFor(primaryItemId: string, src: Pick<Source, 'productName' | 'org' | 'name'>): string {
   return `${slugify(src.productName ?? src.org ?? src.name).slice(0, 40).replace(/-$/, '')}-${sha1(primaryItemId).slice(0, 10)}`
+}
+
+/** Who a story id is named after: a post's author, a sent article's site, else the source. */
+function idSource(r: ItemRow, src: Source): Pick<Source, 'productName' | 'org' | 'name'> {
+  const m = metaOf(r)
+  if (m.by) return { org: m.by.replace(/^@/, ''), name: m.by }
+  if (m.sentByYou) {
+    try {
+      return { org: new URL(r.url).hostname.replace(/^www\./, ''), name: src.name }
+    } catch {}
+  }
+  return src
 }
 
 export async function rankStage(ctx: RunCtx) {
@@ -121,7 +136,7 @@ export async function rankStage(ctx: RunCtx) {
     const title = versions.length && src.productName && bareTag ? `${src.productName} ${versions[0]}` : primary.title
     cands.push({
       key: primary.id,
-      storyId: storyIdFor(primary.id, src),
+      storyId: storyIdFor(primary.id, idSource(primary, src)),
       title,
       primary: primary.id,
       members: allRows.map((r) => r.id),
@@ -129,6 +144,8 @@ export async function rankStage(ctx: RunCtx) {
       versions,
       keys: [...new Set(cs.flatMap((c) => c.keys))],
       score: 0,
+      ...(allRows.every(isListingOnly) ? { listing: true } : {}),
+      ...([...allRows, ...rowsOf(attached)].some(sentByYou) ? { sentByYou: true } : {}),
       signals: {
         firstPartySources: firstParty.size,
         weight: Math.max(...allRows.map((r) => ctx.sourceById.get(r.source_id)!.weight ?? 1)),
@@ -152,7 +169,8 @@ export async function rankStage(ctx: RunCtx) {
       1.5 * Math.max(0, 1 - s.newestHoursAgo / ctx.cfg.windowHours) +
       0.6 * Math.min(4, s.topics.length) +
       0.75 * Math.min(2, s.aggregators) +
-      0.5 * Math.min(2, c.versions.length - 1) -
+      0.5 * Math.min(2, c.versions.length - 1) +
+      (c.sentByYou ? 3 : 0) -
       thin
     )
   }
@@ -160,7 +178,7 @@ export async function rankStage(ctx: RunCtx) {
   cands.sort((a, b) => b.score - a.score)
   // Hacker News for the strongest 40: the primary URL and up to two others without a fragment
   let hnLookups = 0
-  const top = cands.slice(0, 40)
+  const top = cands.filter((c) => !c.listing).slice(0, 40)
   await Promise.all(
     top.map(async (c) => {
       const urls = rowsOf([c.primary, ...c.members.filter((m) => m !== c.primary)])
@@ -176,6 +194,8 @@ export async function rankStage(ctx: RunCtx) {
   )
   for (const c of top) c.score = score(c)
   cands.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
-  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: cands.slice(0, ctx.cfg.candidates), rest: cands.slice(ctx.cfg.candidates), hnLookups }
+  // a video alone is never a story: it goes to the rest, where it is cut as not transcribed
+  const writable = cands.filter((c) => !c.listing)
+  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: writable.slice(0, ctx.cfg.candidates), rest: [...writable.slice(ctx.cfg.candidates), ...cands.filter((c) => c.listing)], hnLookups }
   return { out, line: `${cands.length} candidates after ${trains} release trains, ${hnLookups} Hacker News lookups, kept top ${out.candidates.length} (scores ${out.candidates[0]?.score.toFixed(1)} to ${out.candidates.at(-1)?.score.toFixed(1)})` }
 }

@@ -8,7 +8,8 @@ import { openDb } from './db.ts'
 import { paths } from './config.ts'
 import { fetchFullText } from './fullText.ts'
 import { sha256, writeAtomic, permalink } from './util.ts'
-import type { ItemRow } from './items.ts'
+import { metaOf, type ItemRow } from './items.ts'
+import { sourceLine } from './kinds.ts'
 import type { Item, Source } from './types.ts'
 
 export type Evidence = 'full' | 'partial' | 'listing'
@@ -60,6 +61,7 @@ export function rowToItem(r: ItemRow): Item {
     version: r.version ?? undefined,
     noise: r.noise,
     contentHash: r.content_hash ?? undefined,
+    ...(r.meta ? { meta: metaOf(r) } : {}),
   }
 }
 
@@ -174,7 +176,7 @@ export function publishedForEdition(iso: string | null, precision: string | null
 /** The text a writer sees and the judge checks: a metadata header from the fetch, then the body. */
 export function withHeader(r: ItemRow, source: Source, rec: TextRec | undefined, body: string): string {
   const title = rec?.page_title && source.method === 'html-list' ? rec.page_title : r.title
-  const lines = [`Title: ${title}`, `Source: ${source.name}`]
+  const lines = [`Title: ${title}`, `Source: ${sourceLine(r, source)}`]
   if (r.date_precision === 'lastmod') {
     const lm = r.published ? new Date(r.published) : null
     if (lm && !Number.isNaN(lm.getTime())) lines.push(`Sitemap last modified (not a publication date): ${MONTHS[lm.getUTCMonth()]} ${lm.getUTCDate()}, ${lm.getUTCFullYear()}`)

@@ -163,6 +163,9 @@ export function canonicalUrl(raw: string, base?: string, keepFragment = false): 
   }
   u.protocol = 'https:'
   u.hostname = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^blog\.github\.com$/, 'github.blog')
+  // a post on X has one form, whatever the host, handle, case or trailing /photo/1 of the link
+  const post = /^(?:x\.com|twitter\.com|mobile\.twitter\.com|mobile\.x\.com)$/.test(u.hostname) ? u.pathname.match(/^\/(?:[A-Za-z0-9_]{1,15}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/) : null
+  if (post) return `https://x.com/i/status/${post[1]}`
   if (!keepFragment || u.hash === '#') u.hash = ''
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
   u.searchParams.sort()

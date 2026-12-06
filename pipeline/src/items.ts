@@ -22,6 +22,18 @@ export interface ItemRow {
   prerelease: number
   noise: string | null
   position: number
+  meta?: string | null // JSON ItemMeta
+}
+
+/** An item row's meta (kind, author, evidence), or an empty object. */
+export function metaOf(r: Pick<ItemRow, 'meta'> | undefined | null): import('./types.ts').ItemMeta {
+  if (!r?.meta) return {}
+  try {
+    const m = JSON.parse(r.meta)
+    return m && typeof m === 'object' && !Array.isArray(m) ? m : {}
+  } catch {
+    return {}
+  }
 }
 
 export function getItem(id: string): ItemRow | undefined {
@@ -35,5 +47,14 @@ export function windowItems(ctx: RunCtx): ItemRow[] {
   // a cheap pre-filter: dated items from two days before the window on, and anything first seen in it
   const floor = new Date(ctx.window.from.getTime() - 2 * 86400e3).toISOString()
   const rows = db.prepare('SELECT * FROM items WHERE (published >= ? OR published IS NULL OR first_seen >= ? OR date_precision IN (\'month\', \'lastmod\')) AND first_seen <= ?').all(floor, ctx.window.from.toISOString(), ctx.window.to.toISOString()) as unknown as ItemRow[]
-  return rows.filter((r) => ctx.sourceById.has(r.source_id) && inWindow(r, firstFetched.get(r.source_id) ?? null, ctx.window))
+  return rows.filter((r) => {
+    const s = ctx.sourceById.get(r.source_id)
+    if (!s) return false
+    // a link the reader sent is in the window from when it was read, whatever its own date
+    if (s.method === 'inbox') {
+      const seen = Date.parse(r.first_seen)
+      return seen >= ctx.window.from.getTime() && seen <= ctx.window.to.getTime()
+    }
+    return inWindow(r, firstFetched.get(r.source_id) ?? null, ctx.window)
+  })
 }

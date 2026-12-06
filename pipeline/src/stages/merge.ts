@@ -176,6 +176,7 @@ export function multiSource(corpus: MergeItem[], clusters: Cluster[]): Cluster[]
 import { openDb } from '../db.ts'
 import { getItem, type ItemRow } from '../items.ts'
 import { ensureText } from '../texts.ts'
+import { isPost, isVideo } from '../kinds.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { NoiseOut } from './noise.ts'
 
@@ -225,7 +226,8 @@ export async function mergeStage(ctx: RunCtx) {
     product: r.product ?? undefined,
     version: r.version ?? undefined,
     t: r.published ? Date.parse(r.published) : null,
-    aggregator: ctx.sourceById.get(r.source_id)!.role === 'aggregator' || ROUNDUP.test(r.title),
+    // a post or a video attaches to a story and never joins two; alone, it is a candidate of its own
+    aggregator: ctx.sourceById.get(r.source_id)!.role === 'aggregator' || ROUNDUP.test(r.title) || isPost(r) || isVideo(r),
     attachOnly: !ids.has(r.id),
   }))
   const clusters = cluster(corpus)

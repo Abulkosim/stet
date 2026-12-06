@@ -1,0 +1,12 @@
+# Every 15 minutes; a tick missed while the machine was off runs at boot.
+[Unit]
+Description=Stet: tick every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+RandomizedDelaySec=30
+Unit=stet-tick.service
+
+[Install]
+WantedBy=timers.target

@@ -83,12 +83,12 @@ export interface VerifyOut {
 }
 
 /** Ask the verifier about one judged draft. An answer that breaks its contract fails closed. */
-export async function verifyDraft(verifier: Writer, model: string, result: JudgeResult, inp: Pick<StoryInputs, 'texts'>, label: string): Promise<VerifyRound> {
+export async function verifyDraft(verifier: Writer, model: string, result: JudgeResult, inp: Pick<StoryInputs, 'texts'> & { posts?: boolean }, label: string): Promise<VerifyRound> {
   const t0 = performance.now()
   const sents: VerifierSentence[] = result.sentences.map((s) => ({ i: s.i, field: s.field, sentence: s.sentence, snippet: s.snippet, cites: s.text, notes: s.flags }))
   const qi = result.sentences.length
   if (result.quote) sents.push({ i: qi, field: 'quote', sentence: result.quote.text, snippet: '', cites: result.quote.label, notes: [], context: result.quote.context })
-  const prompt = verifierPrompt(sents, inp.texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })))
+  const prompt = verifierPrompt(sents, inp.texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })), !!inp.posts)
   const expected = sents.map((s) => s.i)
   try {
     const r = await cachedComplete(verifier, 'verify', VERIFIER_SYSTEM, prompt, verifierSchema(), label, model, (o) => verifierAnswerProblems(o, expected))
