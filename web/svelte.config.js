@@ -8,7 +8,8 @@ export default {
     alias: { $shared: '../shared' },
     // The whole stylesheet goes into the page, so the first paint needs one request.
     inlineStyleThreshold: 64 * 1024,
-    serviceWorker: { register: true },
+    // the font licences are served beside the fonts but not kept for offline reading
+    serviceWorker: { register: true, files: (f) => !/\.DS_Store|\.txt$/.test(f) },
     prerender: { entries: ['/saved', '/offline'] },
     version: { pollInterval: 0 },
   },
