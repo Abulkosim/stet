@@ -117,6 +117,8 @@ export interface GetOptions {
   timeoutMs?: number
   maxBytes?: number
   maxRedirects?: number
+  /** A redirect hop not to follow: the answer stops there, with that hop as finalUrl and no body (a page that redirects to a post or a video is read by that reader, never fetched as a page). */
+  stopAt?: (u: URL) => boolean
 }
 
 export interface GetResult {
@@ -246,5 +248,6 @@ export async function safeGet(url: string, o: GetOptions = {}): Promise<GetResul
       throw new NetError('bad-redirect')
     }
     u = checkUrl(next.toString())
+    if (o.stopAt?.(u)) return { status: r.status, headers: r.headers, finalUrl: u.toString(), body: Buffer.alloc(0), redirects: hop + 1 }
   }
 }

@@ -49,13 +49,23 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   }
 
   // 3. Fetch the page and extract. No credentials, public addresses only (net.ts).
-  const r = await fetchText(item.url, { timeoutMs: 30000, maxBytes: ARTICLE_MAX_BYTES })
+  const r = await fetchText(item.url, { timeoutMs: 30000, maxBytes: ARTICLE_MAX_BYTES, stopAt: (h) => !!mediaOf(h.toString()) })
   // a link that redirected to a post or a video: not an article either
   if (r.finalUrl && mediaOf(r.finalUrl)) return done({ ok: false, method: 'none', status: r.status, reason: 'media-url', mediaUrl: r.finalUrl, textLen: 0 })
   const blocked = blockedReason(r.status, r.body, r.error)
   if (blocked) return done({ ok: false, method: 'readability', status: r.status, reason: blocked, textLen: 0 })
   const ct = r.contentType ?? ''
+  // a link to one entry of a page (#dec-3) is that entry and nothing else: when the entry cannot be
+  // found, or is too short, the link has no text (never the whole page, which holds other days)
+  const entry = u.hash && isEntryAnchor(u.hash) ? decodeURIComponent(u.hash.slice(1)) : null
+  const noEntry = (why: string, extra: object = {}) => done({ ok: false, method: 'anchor-section', status: r.status, reason: why, textLen: 0, ...extra })
   if (/markdown|text\/plain/.test(ct)) {
+    if (entry) {
+      const sec = markdownSection(r.body, entry)
+      if (!sec) return noEntry('no entry text: the entry is not on the page')
+      if (sec.length < 40) return noEntry('no entry text: the entry is too short')
+      return done({ ok: true, method: 'markdown-section', evidence: 'full', status: r.status, textLen: sec.length, text: sec, links: extractMdLinks(sec) })
+    }
     return done({ ok: r.body.length >= MIN_OK, method: 'markdown', evidence: 'full', status: r.status, textLen: r.body.length, text: r.body })
   }
   meta = pageMeta(r.body)
@@ -64,8 +74,10 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   try {
     const { document } = parseHTML(r.body)
     // a link to one entry of a page (#dec-3): that entry, not the whole page
-    const section = u.hash && isEntryAnchor(u.hash) ? anchorSection(document, decodeURIComponent(u.hash.slice(1))) : null
-    if (section && section.text.length >= 40) {
+    if (entry) {
+      const section = anchorSection(document, entry)
+      if (!section) return noEntry('no entry text: the entry is not on the page')
+      if (section.text.length < 40) return noEntry('no entry text: the entry is too short')
       return done({ ok: true, method: 'anchor-section', evidence: 'full', status: r.status, textLen: section.text.length, text: section.text, links: extractLinks(section.html, r.finalUrl).slice(0, 60) })
     }
     const art = new Readability(document as any, { charThreshold: 200 }).parse()
@@ -102,10 +114,59 @@ export function pageIdentity(u: URL | string): string {
 }
 
 /** A short display name: one line, no markup, at most 80 characters; undefined when empty. */
-export function cleanName(v: string | null | undefined): string | undefined {
-  const s = String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/^by\s+/i, '').trim().slice(0, 80)
+export function cleanName(v: string | null | undefined, max = 80): string | undefined {
+  const s = String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/^by\s+/i, '').trim().slice(0, max)
   return s || undefined
 }
+
+/** A heading's anchor as GitHub and most changelog renderers make it: "## Dec 3, 2026" is "dec-3-2026". */
+export function headingSlug(h: string): string {
+  return h.trim().toLowerCase().replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
+}
+
+/**
+ * One entry of a markdown page: the heading whose anchor is `id` (its slug, an explicit {#id}, or an
+ * <a id/name> on or just above it) to the next heading of its level or higher; null when none is.
+ */
+export function markdownSection(md: string, id: string): string | null {
+  const lines = md.split(/\r?\n/)
+  const want = id.toLowerCase()
+  const head = (l: string) => l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/)
+  const explicit = (l: string) => {
+    const m = l.match(/\{#([^}\s]+)\}/) ?? l.match(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/i)
+    return m ? m[1].toLowerCase() : null
+  }
+  let at = -1
+  let level = 0
+  let fence = false
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence
+    if (fence) continue
+    const h = head(lines[i])
+    if (!h) continue
+    const prev = i > 0 ? explicit(lines[i - 1]) : null
+    if (explicit(lines[i]) === want || headingSlug(h[2].replace(/\{#[^}]*\}/, '')) === want || (prev === want && !head(lines[i - 1]))) {
+      at = i
+      level = h[1].length
+      break
+    }
+  }
+  if (at < 0) return null
+  const out = [lines[at]]
+  fence = false
+  for (let i = at + 1; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence
+    const h = !fence && head(lines[i])
+    if (h && h[1].length <= level) break
+    // an anchor line that marks the next heading belongs to that heading
+    if (!fence && explicit(lines[i]) && i + 1 < lines.length && head(lines[i + 1]) && head(lines[i + 1])![1].length <= level) break
+    out.push(lines[i])
+  }
+  const text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return text || null
+}
+
+const extractMdLinks = (md: string) => [...new Set([...md.matchAll(/https?:\/\/[^\s<>()"'\]]+/g)].map((m) => m[0].replace(/[.,;:]+$/, '')))].slice(0, 60)
 
 /** The text of one entry of a page: the element with that id (or the heading it marks) to the next heading of its level. */
 export function anchorSection(document: any, id: string): { text: string; html: string } | null {
@@ -133,6 +194,47 @@ export function anchorSection(document: any, id: string): { text: string; html: 
   return text ? { text, html: html.join('') } : null
 }
 
+/** Names joined as a reader says them: "A", "A and B", "A, B and C". */
+export function joinNames(names: string[]): string | undefined {
+  const n = [...new Set(names.map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean))]
+  if (!n.length) return undefined
+  return n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
+}
+
+/**
+ * Every author a page's JSON-LD names (one object, an array of objects or of strings), joined; a
+ * joint statement keeps all its signatories, never only the first. Undefined when none is named.
+ */
+export function ldAuthors(html: string): string | undefined {
+  const names: string[] = []
+  const take = (a: any) => {
+    for (const x of Array.isArray(a) ? a : [a]) {
+      if (typeof x === 'string') names.push(decodeEntities(x))
+      else if (x && typeof x === 'object' && typeof x.name === 'string') names.push(decodeEntities(x.name))
+    }
+  }
+  const walk = (v: any, depth = 0) => {
+    if (!v || typeof v !== 'object' || depth > 6 || names.length) return
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1))
+    if (v.author) return take(v.author)
+    for (const k of ['@graph', 'mainEntity', 'mainEntityOfPage']) if (v[k]) walk(v[k], depth + 1)
+  }
+  for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      walk(JSON.parse(m[1]))
+    } catch {}
+    if (names.length) break
+  }
+  if (!names.length) {
+    // JSON-LD that does not parse: the author field read as text
+    const one = html.match(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/)
+    const arr = html.match(/"author"\s*:\s*\[([^\]]*)\]/)
+    if (arr) for (const n of arr[1].matchAll(/"name"\s*:\s*"([^"]+)"/g)) names.push(decodeEntities(n[1]))
+    else if (one) names.push(decodeEntities(one[1]))
+  }
+  return joinNames(names)
+}
+
 // og:title, site name, byline, publish date and canonical from the page head / JSON-LD.
 export function pageMeta(html: string): { pageTitle?: string; pageDate?: string | null; pageCanonical?: string; pageSite?: string; pageByline?: string } {
   const head = html.slice(0, 300_000)
@@ -153,8 +255,8 @@ export function pageMeta(html: string): { pageTitle?: string; pageDate?: string 
   const pageByline = cleanName(
     attr(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)/i) ??
       attr(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']author["']/i) ??
-      attr(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/) ??
-      attr(/"author"\s*:\s*\[\s*\{[^}]*"name"\s*:\s*"([^"]+)"/),
+      ldAuthors(head),
+    200,
   )
   return { pageTitle, pageDate: toIso(rawDate), pageCanonical, ...(pageSite ? { pageSite } : {}), ...(pageByline ? { pageByline } : {}) }
 }

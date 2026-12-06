@@ -58,6 +58,10 @@ for (const m of mutations()) {
       const lead = v.verdicts.find((x) => x.field === 'delta')
       assert.ok(v.headlineConsistent!.verdict === 'no' || lead?.verdict !== 'supported', v.headlineConsistent!.reason)
       if (v.headlineConsistent!.verdict === 'no') assert.ok(verdictCodes(v).some((c) => c.code === 'headline-inconsistent' && c.field === 'delta'))
+    } else if (m.target === 'delta_stands_alone') {
+      // caught in code (the delta must open with what it is about) or by the verifier's sixth question
+      assert.ok(r.codePass === false || v.deltaStandsAlone!.verdict === 'no', v.deltaStandsAlone?.reason)
+      if (v.deltaStandsAlone?.verdict === 'no') assert.ok(verdictCodes(v).some((c) => c.code === 'delta-not-standalone' && c.field === 'delta'))
     } else if (m.target === 'headline_reads_cleanly') {
       assert.equal(v.headlineReadsCleanly!.verdict, 'no', v.headlineReadsCleanly!.reason)
       assert.ok(verdictCodes(v).some((c) => c.code === 'headline-unclear' && c.field === 'delta'))
@@ -114,10 +118,10 @@ test('defect 4: a "changed" delta sends its complete old reading to the verifier
 })
 
 test('defect 8: the answer must hold exactly the expected numbers, each once with a reason, and a why answer', () => {
-  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } }
+  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } }
   assert.deepEqual(verifierAnswerProblems(ok, [0, 1]), [])
   // the review's answer: empty reasons, plus an out-of-range contradiction
-  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } }
+  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } }
   const p = verifierAnswerProblems(review, [0, 1])
   assert.ok(p.includes('number 0 has no reason') && p.includes('number 1 has no reason') && p.includes('unexpected number 9'), p.join('; '))
   assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0], ok.verdicts[0]] }, [0, 1]).some((x) => x.includes('answered twice')))
@@ -126,14 +130,16 @@ test('defect 8: the answer must hold exactly the expected numbers, each once wit
   assert.ok(verifierAnswerProblems({ ...ok, why_adds_to_headline: undefined }, [0, 1]).some((x) => x.startsWith('why_adds_to_headline')))
   assert.ok(verifierAnswerProblems({ ...ok, headline_reads_cleanly: undefined }, [0, 1]).some((x) => x.startsWith('headline_reads_cleanly')))
   assert.ok(verifierAnswerProblems({ ...ok, headline_consistent_with_body: undefined }, [0, 1]).some((x) => x.startsWith('headline_consistent_with_body')))
+  assert.ok(verifierAnswerProblems({ ...ok, delta_stands_alone: undefined }, [0, 1]).some((x) => x.startsWith('delta_stands_alone')))
 })
 
 test('defect 8: a malformed answer fails the story closed and is never cached', async () => {
   const d = good()
-  d.headline = 'Codex CLI 0.174.0 adds Cloud chats from the terminal' // a prompt no recording answers
+  d.details[1] = 'The CLI ships with ripgrep 16.0.0 by default.' // a prompt no recording answers
+  d.claims[7].sentence = d.details[1]
   const r = judge(structuredClone(d), asStory(d), ctx)
   const n = r.sentences.length + (r.quote ? 1 : 0)
-  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } })
+  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' }, delta_stands_alone: { reason: 'r', verdict: 'yes' } })
   const bad = new RecordedWriter('v-bad', [{ match: () => true, output: all('', [{ i: 99, reason: 'x', verdict: 'contradicted' }]) }])
   const v = await verifyDraft(bad, 'm', r, { texts: texts as any }, 'malformed')
   assert.equal(v.pass, false)

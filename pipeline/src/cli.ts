@@ -32,7 +32,7 @@ import { verifyStage } from './stages/verify.ts'
 import { publishStage, recoverPublication, loadManifest, readManifest } from './stages/publish.ts'
 import { paths, isLiveDataDir, scratchCopy } from './config.ts'
 import { settingsState } from './config.ts'
-import { buildCatalog, writeCatalog, writeStatus, stageError, type StatusFile } from './catalog.ts'
+import { buildCatalog, writeCatalog, writeStatus, stageError, windowCounts, type StatusFile } from './catalog.ts'
 import { writeInboxState, replayReceipts } from './inbox.ts'
 import { nextDue, allowedDates, parseTickState, MAX_ATTEMPTS, type TickState } from './schedule.ts'
 import { writerAuthFailed } from './writer/claudeCli.ts'
@@ -66,12 +66,12 @@ const dry = process.argv.includes('--dry')
 
 // A dry run, or a run on an injected clock, never changes the live data folder (pruning, receipts,
 // state files, the database): run against the live folder, it runs on a fresh copy of it instead
-// and says where. The live folder is data/ (or STET_LIVE_DATA_DIR); any other STET_DATA_DIR is the
-// caller's own folder and is used as it is.
+// and says where. The live folder is the configured data folder (STET_DATA_DIR, else data/); only a
+// folder said to be isolated (STET_ISOLATED=1, or STET_LIVE_DATA_DIR naming another) is used as it is.
 if ((dry || arg('now')) && isLiveDataDir() && !process.env.STET_SCRATCH) {
   const scratch = scratchCopy()
   console.log(`${dry ? '--dry' : '--now'}: running on a copy of the data folder at ${scratch}; the live data folder is not changed`)
-  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, STET_DATA_DIR: scratch, STET_SCRATCH: '1' } })
+  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, STET_DATA_DIR: scratch, STET_SCRATCH: '1', STET_ISOLATED: '1' } })
   process.exit(r.status ?? 1)
 }
 const scheduled = process.argv.includes('--scheduled')
@@ -246,7 +246,7 @@ const end = dry ? {} : attemptEnd(failed)
 try {
   let inWin = new Map<string, number>()
   try {
-    for (const w of loadStage<FetchOut>(ctx, 'fetch').window) inWin.set(w.source_id, (inWin.get(w.source_id) ?? 0) + 1)
+    inWin = windowCounts(loadStage<FetchOut>(ctx, 'fetch').window)
   } catch {}
   writeCatalog(buildCatalog({ now: ctx.now, inWindow: inWin }))
   const stateError = writeInboxState()

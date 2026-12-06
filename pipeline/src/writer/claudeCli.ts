@@ -75,12 +75,23 @@ export interface RunOut {
   ms: number
 }
 
-// what the CLI says when it has no login: no call can succeed until someone logs in again
-// a structured answer first (an HTTP 401 from the API, an authentication error type); else only
-// the CLI's own top-level diagnostics, at the start of a line (never "MCP server is not logged in"
-// in the middle of a message)
-const LOGGED_OUT = /^(?:not logged in|invalid api key|please run \/login|oauth token (?:has )?(?:expired|been revoked)|failed to authenticate)\b/im
-const loggedOutText = (...parts: string[]) => parts.some((p) => LOGGED_OUT.test(p.slice(0, 2000)))
+// what the CLI says when it has no login: no call can succeed until someone logs in again.
+// A structured answer first (an HTTP 401 from the API, an authentication error type); else only a
+// complete, known top-level diagnostic of the CLI's own: the whole text (stdout, stderr or the
+// envelope's result) is that one line. A dependency's message ("MCP connection failed" followed by
+// "Not logged in to Linear", or "MCP server is not logged in") is never a logout.
+const LOGGED_OUT = [
+  /^not logged in(?: · please run \/login)?\.?$/i,
+  /^invalid api key(?: · please run \/login)?\.?$/i,
+  /^please run \/login\.?$/i,
+  /^oauth token (?:has )?(?:expired|been revoked)(?:[.:·][^\n]*)?$/i,
+  /^failed to authenticate(?:[.:·][^\n]*)?$/i,
+]
+const loggedOutText = (...parts: string[]) =>
+  parts.some((p) => {
+    const t = p.trim()
+    return t.length > 0 && t.length <= 500 && !/[\r\n]/.test(t) && LOGGED_OUT.some((re) => re.test(t))
+  })
 const structuredAuth = (j: Record<string, any>) => j.api_error_status === 401 || j.error?.type === 'authentication_error' || j.error === 'authentication_error'
 
 /** Decide what one CLI run produced. Pure, so every failure shape can be tested. */

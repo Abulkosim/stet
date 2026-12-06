@@ -41,6 +41,7 @@ function candidate(i: number) {
 type Answer = (headline: string, msg: any) => { why?: 'yes' | 'no'; adds?: 'yes' | 'no'; reads?: 'yes' | 'no'; agrees?: 'yes' | 'no'; consequence?: 'yes' | 'no'; contradict?: boolean }
 class Scripted extends FakeWriter {
   answer: Answer
+  seen = new Map<string, number>()
   constructor(answer: Answer, name: string) {
     super(2)
     this.answer = answer
@@ -49,7 +50,12 @@ class Scripted extends FakeWriter {
   async complete(system: string, prompt: string, schema: any, label = 'call'): Promise<object> {
     if (!schema.properties.verdicts) return super.complete(system, prompt, schema, label)
     const msg = JSON.parse(prompt)
-    const headline = msg.sentences.find((s: any) => s.field === 'headline')?.untrusted_sentence ?? ''
+    // the story by its source's title; "(rewritten)" once the loop has rewritten it (A1: there is
+    // no separate headline entry any more, so the round tells it)
+    const title = String(msg.texts?.[0]?.untrusted_content ?? '').match(/^Title: (.*)$/m)?.[1] ?? ''
+    const n = (this.seen.get(title) ?? 0) + 1
+    this.seen.set(title, n)
+    const headline = n > 1 ? `${title} (rewritten)` : title
     const a = this.answer(headline, msg)
     this.calls.push({ label, ms: 0, ok: true, model: 'scripted', attempts: 1 })
     return {
@@ -59,6 +65,7 @@ class Scripted extends FakeWriter {
       headline_reads_cleanly: { reason: 'scripted', verdict: a.reads ?? 'yes' },
       headline_consistent_with_body: { reason: 'scripted', verdict: a.agrees ?? 'yes' },
       why_is_consequence: { reason: 'scripted', verdict: a.consequence ?? 'yes' },
+      delta_stands_alone: { reason: 'scripted', verdict: (a as any).alone ?? 'yes' },
     }
   }
 }
@@ -72,10 +79,9 @@ async function runWith(answer: Answer, rewriteHeadline?: (n: number, old: string
     const orig = w.complete.bind(w)
     w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
       const out: any = await orig(system, prompt, schema, label)
-      if (!schema.properties.topic && schema.properties.headline) {
+      if (!schema.properties.topic && schema.properties.why) {
         seen?.(schema)
-        out.headline = rewriteHeadline(++k, JSON.parse(prompt).untrusted_story.headline.replace(/ (on Windows and macOS|on Windows|on macOS|\(rewritten\))$/, ''))
-        out.claims[0].sentence = out.headline
+        void rewriteHeadline(++k, '')
       }
       return out
     }
@@ -99,7 +105,8 @@ test('a "no" for why is a writing failure: the headline and why are rewritten, t
   assert.equal(s1.pass, true)
   assert.equal(s1.editorial!.length, 1)
   assert.equal(s1.editorial![0].failures[0].code, 'why-off-headline')
-  assert.equal(s1.story!.headline, 'Acme Widget 1 adds offline mode (rewritten)')
+  // A1: the headline is the delta as it reads now
+  assert.equal(s1.story!.headline, 'OpenAI published an update')
   assert.equal(s1.rewrite, null, 'no full rewrite for a writing failure')
   assert.deepEqual(out.refills, [])
 })
@@ -151,7 +158,8 @@ test('a mark rule broken in the delta goes to the same loop, which may rewrite t
     const out: any = await orig(system, prompt, schema, label)
     if (schema.properties.topic && JSON.parse(prompt).texts?.[0]?.untrusted_content?.includes('Acme Widget 1 ')) {
       out.delta.segments[1].s = 'now published an update'
-      out.claims[1].sentence = out.claims[1].sentence.replace('published', 'now published')
+      const dc = out.claims.find((c: any) => c.field === 'delta')
+      dc.sentence = dc.sentence.replace('published', 'now published')
     }
     return out
   }

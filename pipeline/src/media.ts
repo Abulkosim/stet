@@ -63,8 +63,20 @@ const listingBudget = () => budget ?? (budget = new ListingBudget())
 
 const timedGet: Get = (u) => fetchText(u, { accept: 'application/json', timeoutMs: LISTING_TIMEOUT_MS, maxBytes: 200_000 })
 
+// one lookup in flight per video id, whoever asks (every feed of the run and the inbox): a feed
+// that lists one video forty times spends one read of the budget, not forty
+const inflight = new Map<string, Promise<Listing | { error: string } | null>>()
+
 /** A video's listing: from the cache, else read within the run's budget; null when not read this run. */
-export async function videoListing(videoId: string, now: Date, get: Get = timedGet, b = listingBudget()): Promise<Listing | { error: string } | null> {
+export function videoListing(videoId: string, now: Date, get: Get = timedGet, b = listingBudget()): Promise<Listing | { error: string } | null> {
+  const going = inflight.get(videoId)
+  if (going) return going
+  const p = lookupListing(videoId, now, get, b).finally(() => inflight.delete(videoId))
+  inflight.set(videoId, p)
+  return p
+}
+
+async function lookupListing(videoId: string, now: Date, get: Get, b: ListingBudget): Promise<Listing | { error: string } | null> {
   const db = openDb()
   const key = `listing:${videoId}`
   const hit = db.prepare('SELECT value, at FROM kv WHERE key = ?').get(key) as any
@@ -174,29 +186,57 @@ export async function routeMedia(items: Item[], source: Source, now: Date, deps:
 /**
  * A stored item whose page redirected to a post or a video: read by that reader, as for a sent
  * link. A post's text is its author's own words (full when read whole); a video is its listing.
- * The item's meta becomes the post's or the video's, so it is never treated as an article.
+ * Returns what that reader found (`mediaMeta`: kind, author, evidence) and the post's or video's
+ * own URL (`resolvedUrl`); the caller (src/texts.ts ensureText) keeps both with the text and puts
+ * them on the item (applyResolved), so it is never treated as an article.
  */
-export async function readMediaAsText(r: ItemRow, mediaUrl: string, now: Date, deps: MediaDeps = {}): Promise<FullText> {
+export async function readMediaAsText(r: ItemRow, mediaUrl: string, now: Date, deps: MediaDeps = {}): Promise<FullText & { mediaMeta?: Record<string, unknown>; resolvedUrl?: string }> {
   const m = mediaOf(mediaUrl)
   const base = { itemId: r.id, url: r.url, ms: 0, snippetLen: 0 }
-  const setMeta = (meta: object) => openDb().prepare('UPDATE items SET meta = ? WHERE id = ?').run(JSON.stringify(meta), r.id)
   if (m?.kind === 'x') {
     const got = await getPosts([{ id: m.id, handle: m.handle }], now, { get: deps.postGet, session: deps.session, pauseMs: 0 })
     const p = got.posts[0]
     if (!p) {
-      setMeta({ kind: 'post', ...(m.handle ? { by: `@${m.handle}` } : {}), evidence: 'listing', unread: true, note: 'post could not be read' })
-      return { ...base, ok: false, method: 'x-post', reason: got.deferred ? 'deferred' : 'x-unreadable', textLen: 0, mediaUrl }
+      const mediaMeta = { kind: 'post', ...(m.handle ? { by: `@${m.handle}` } : {}), evidence: 'listing', unread: true, note: 'post could not be read' }
+      return { ...base, ok: false, method: 'x-post', reason: got.deferred ? 'deferred' : 'x-unreadable', textLen: 0, mediaUrl, mediaMeta, resolvedUrl: permalinkOf(mediaUrl) }
     }
     const it = postToItem(p, { id: r.source_id } as Source)
-    setMeta(it.meta ?? {})
     const text = it.contentText ?? ''
-    return { ...base, ok: text.length > 0, method: `x-post (${p.route})`, evidence: it.meta?.evidence ?? 'full', textLen: text.length, text } as FullText & { text: string }
+    return { ...base, ok: text.length > 0, method: `x-post (${p.route})`, evidence: it.meta?.evidence ?? 'full', textLen: text.length, text, mediaMeta: { ...(it.meta ?? {}) }, resolvedUrl: it.url } as FullText & { text: string }
   }
   if (m?.kind === 'video') {
     const l = await videoListing(m.videoId, now, deps.get)
-    setMeta({ kind: 'video', evidence: 'listing', note: 'Not transcribed', ...(l && !('error' in l) ? { name: l.channel } : {}) })
+    const mediaMeta = { kind: 'video', evidence: 'listing', note: 'Not transcribed', ...(l && !('error' in l) ? { name: l.channel } : {}) }
     const text = l && !('error' in l) ? l.title : ''
-    return { ...base, ok: text.length > 0, method: 'video-listing', evidence: 'listing', textLen: text.length, text } as FullText & { text: string }
+    return { ...base, ok: text.length > 0, method: 'video-listing', evidence: 'listing', textLen: text.length, text, mediaMeta, resolvedUrl: l && !('error' in l) ? l.url : `https://www.youtube.com/watch?v=${m.videoId}` } as FullText & { text: string }
   }
   return { ...base, ok: false, method: 'none', reason: 'media-url', textLen: 0, mediaUrl }
+}
+
+const permalinkOf = (u: string) => {
+  const p = parseStatusUrl(u)
+  return p ? `https://x.com/${p.handle ?? 'i'}/status/${p.id}` : u
+}
+
+/**
+ * The item's meta as the reader of the page it redirected to found it, with what the feed said kept
+ * apart (`feedMeta`, the stored string): src/stages/fetch.ts digests a row by its feed meta, so the
+ * resolution, made inside a run or restored at a refresh, never changes a snapshotted row.
+ */
+export function resolvedMeta(mediaMeta: Record<string, unknown>, resolvedUrl: string, feedMeta: string | null): string {
+  return JSON.stringify({ ...mediaMeta, resolved: resolvedUrl, feedMeta })
+}
+
+/** Put a text's resolution on its item, keeping the feed's own meta; nothing when it is already there. */
+export function applyResolved(itemId: string, mediaMeta: Record<string, unknown>, resolvedUrl: string) {
+  const db = openDb()
+  const row = db.prepare('SELECT meta FROM items WHERE id = ?').get(itemId) as any
+  if (!row) return
+  let cur: any = null
+  try {
+    cur = row.meta ? JSON.parse(row.meta) : null
+  } catch {}
+  const feedMeta = cur && typeof cur === 'object' && 'resolved' in cur ? (cur.feedMeta ?? null) : (row.meta ?? null)
+  const next = resolvedMeta(mediaMeta, resolvedUrl, feedMeta)
+  if (next !== row.meta) db.prepare('UPDATE items SET meta = ? WHERE id = ?').run(next, itemId)
 }

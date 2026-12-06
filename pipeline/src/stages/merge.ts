@@ -216,13 +216,24 @@ export async function mergeStage(ctx: RunCtx) {
       if (rec.ok) textsFetched++
     }),
   )
-  const textLinks = new Map((db.prepare('SELECT item_id, links FROM texts').all() as any[]).map((t) => [t.item_id, JSON.parse(t.links || '[]') as string[]]))
+  // one damaged links field (not JSON, not a list) is read as no links: it never stops the merge
+  const linksOf = (raw: string | null, id: string): string[] => {
+    if (!raw) return []
+    try {
+      const v = JSON.parse(raw)
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      console.error(`texts.links of ${id} is not JSON; read as no links`)
+      return []
+    }
+  }
+  const textLinks = new Map((db.prepare('SELECT item_id, links FROM texts').all() as any[]).map((t) => [t.item_id, linksOf(t.links, t.item_id)]))
   const corpus: MergeItem[] = rows.map((r) => ({
     id: r.id,
     sourceId: r.source_id,
     title: r.title,
     canonicalUrl: r.canonical_url,
-    links: [...new Set([...JSON.parse(r.links || '[]'), ...(textLinks.get(r.id) ?? [])])],
+    links: [...new Set([...linksOf(r.links, r.id), ...(textLinks.get(r.id) ?? [])])],
     product: r.product ?? undefined,
     version: r.version ?? undefined,
     t: r.published ? Date.parse(r.published) : null,

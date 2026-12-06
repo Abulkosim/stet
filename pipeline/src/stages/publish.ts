@@ -42,6 +42,10 @@ import { INBOX_SOURCE } from '../config.ts'
 import { sha1 } from '../util.ts'
 import { isPost } from '../kinds.ts'
 import { getText } from '../texts.ts'
+import { postTitle, itemCredit } from '../titles.ts'
+import { cleanByline } from '../story.ts'
+import { metaOf, type ItemRow } from '../items.ts'
+import type { Source } from '../types.ts'
 
 export type { Manifest }
 
@@ -293,6 +297,16 @@ export function shortTitle(t: string, max = 110): string {
   if (!orig) return 'Untitled'
   return orig.length <= max ? orig : orig.slice(0, max + 1).replace(/\s+\S*$/, '') || orig.slice(0, max)
 }
+/** A7: a trim's title names the thing: a post by its first sentence that names it, anything else by its title. */
+function trimTitleFor(r: ItemRow, c: Candidate): string {
+  if (!isPost(r)) return shortTitle(c.title)
+  const hints = [...new Set((c.title.match(/\b[A-Za-z][A-Za-z.]*\d[\w.]*(?:-[\w.]+)*\b/g) ?? []))]
+  return postTitle(r.content_text ?? '', { max: 110, hints, linkTitle: metaOf(r).linkTitle ?? null, fallback: c.title })
+}
+/** A7: the credit a trim prints, from the item: the repository a release URL names, a guest author on a configured host. */
+function trimCredit(r: ItemRow, src: Source): string {
+  return itemCredit(r, src, cleanByline(getText(r.id)?.page_byline), itemSourceName(r, src))
+}
 /** A post's trim title: its first full sentence (shortened like any title when longer). */
 export function postTrimTitle(text: string, fallback: string): string {
   const plain = String(text ?? '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -358,54 +372,77 @@ const withSent = (note?: string) => (!note ? SENT : new RegExp(SENT, 'i').test(n
 
 /**
  * Where each sent link is in what will be published, found by URL identity in the rendered
- * stories, trims and deeper layer; a link found nowhere gets a trim of its own, so the reader can
- * always find it. Marks every rendered place of a sent link "sent by you".
+ * stories, trims and deeper layer. One disposition per item: every key resolved to an item (a
+ * link and its aliases) gets the same place. An item found nowhere is placed where it was counted:
+ * the story or trim of the candidate it alone made (`soleOf`), else (it was counted as merged into
+ * another report) a trim of its own, so the reader can always find it; `added` counts those, each
+ * one an item that leaves "merged" for "cut". Marks every rendered place of a sent link "sent by you".
  */
-export function placeSentLinks(e: { stories: Edition['stories']; trims: Trim[]; rest: Edition['rest'] }, links: SentLink[], ctx: Pick<RunCtx, 'sourceById'>): { receipts: Receipt[]; added: number } {
-  const byIdentity = new Map<string, SentLink[]>()
+export function placeSentLinks(e: { stories: Edition['stories']; trims: Trim[]; rest: Edition['rest'] }, links: SentLink[], ctx: Pick<RunCtx, 'sourceById'>, soleOf: Map<string, { where: 'story'; storyId: string } | { where: 'cut'; trimId: string }> = new Map()): { receipts: Receipt[]; added: number } {
+  // the URLs each item is known by: its own and every one sent for it
+  const keysOf = new Map<string, SentLink[]>()
+  for (const l of links) keysOf.set(l.itemId, [...(keysOf.get(l.itemId) ?? []), l])
+  const byIdentity = new Map<string, Set<string>>()
   for (const l of links) for (const u of l.urls) {
     const k = urlIdentity(u)
-    byIdentity.set(k, [...(byIdentity.get(k) ?? []).filter((x) => x.key !== l.key), l])
+    byIdentity.set(k, (byIdentity.get(k) ?? new Set()).add(l.itemId))
   }
-  const receipts = new Map<string, Receipt>()
-  const found = (url: string) => byIdentity.get(urlIdentity(url)) ?? []
+  type Place = Omit<Receipt, 'key' | 'itemId'>
+  const place = new Map<string, Place>()
+  const found = (url: string) => [...(byIdentity.get(urlIdentity(url)) ?? [])]
   for (const s of e.stories) {
     for (const ref of [s.primary, ...s.alsoIn]) {
-      const ls = found(ref.url)
-      if (!ls.length) continue
+      const items = found(ref.url)
+      if (!items.length) continue
       ref.note = withSent(ref.note)
-      for (const l of ls) if (!receipts.has(l.key)) receipts.set(l.key, { key: l.key, itemId: l.itemId, where: 'story', storyId: s.id })
+      for (const id of items) if (!place.has(id)) place.set(id, { where: 'story', storyId: s.id })
     }
   }
   for (const t of e.trims) {
-    const ls = found(t.url)
-    if (!ls.length) continue
+    const items = found(t.url)
+    if (!items.length) continue
     if (!/^Sent by you/.test(t.why)) t.why = `Sent by you; ${t.why}`
-    for (const l of ls) if (!receipts.has(l.key)) receipts.set(l.key, { key: l.key, itemId: l.itemId, where: 'cut', trimId: t.id })
+    for (const id of items) if (!place.has(id)) place.set(id, { where: 'cut', trimId: t.id })
   }
   for (const sec of e.rest) {
     for (const it of sec.items) {
-      const ls = found(it.url)
-      if (!ls.length) continue
+      const items = found(it.url)
+      if (!items.length) continue
       it.note = withSent(it.note)
-      for (const l of ls) if (!receipts.has(l.key)) receipts.set(l.key, { key: l.key, itemId: l.itemId, where: 'rest', restId: it.id })
+      for (const id of items) if (!place.has(id)) place.set(id, { where: 'rest', restId: it.id })
     }
   }
   let added = 0
-  for (const l of links) {
-    if (receipts.has(l.key)) continue
-    const r = getItem(l.itemId)
+  for (const [itemId, ls] of keysOf) {
+    if (place.has(itemId)) continue
+    const sole = soleOf.get(itemId)
+    if (sole) {
+      // the candidate this item alone made is rendered under another URL: that is where it is
+      if (sole.where === 'cut') {
+        const t = e.trims.find((x) => x.id === sole.trimId)
+        if (t && !/^Sent by you/.test(t.why)) t.why = `Sent by you; ${t.why}`
+      }
+      place.set(itemId, sole)
+      continue
+    }
+    const r = getItem(itemId)
     if (!r) continue
     const src = ctx.sourceById.get(r.source_id) ?? INBOX_SOURCE
     const published = publishedForEdition(r.published, r.date_precision)
-    const id = `trim-sent-${sha1(l.key).slice(0, 10)}`
+    // named by the item's first key (the links come sorted by key): stable across reruns
+    const id = `trim-sent-${sha1(ls[0].key).slice(0, 10)}`
     if (!e.trims.some((t) => t.id === id)) {
       e.trims.push({ id, title: isPost(r) ? postTrimTitle(r.content_text ?? '', r.title) : shortTitle(r.title), source: itemSourceName(r, src), kind: itemKind(r, src), url: r.url, ...(published ? { published } : {}), why: 'Sent by you; not among today\'s stories' })
       added++
     }
-    receipts.set(l.key, { key: l.key, itemId: l.itemId, where: 'cut', trimId: id })
+    place.set(itemId, { where: 'cut', trimId: id })
   }
-  return { receipts: [...receipts.values()].sort((a, b) => a.key.localeCompare(b.key)), added }
+  const receipts: Receipt[] = []
+  for (const l of links) {
+    const p = place.get(l.itemId)
+    if (p) receipts.push({ key: l.key, itemId: l.itemId, ...p } as Receipt)
+  }
+  return { receipts: receipts.sort((a, b) => a.key.localeCompare(b.key)), added }
 }
 
 const substance = (e: Edition) => JSON.stringify({ ...e, generatedAt: '', window: null })
@@ -465,10 +502,23 @@ function publish(ctx: RunCtx) {
   const written = new Map(verified.stories.map((v) => [v.storyId, v]))
   const trims: Trim[] = []
   const trimReason: Record<string, { code: CutReason; duplicateOf?: string }> = {}
+  // a candidate folded into a published story whose sources list it: no trim of its own; its
+  // items are that story's (A2, E1), counted as merged
+  const storyById = new Map(stories.map((st) => [st.id, st]))
+  const folded = new Map<string, string>()
   for (const c of all) {
     if (storyNo.has(c.storyId)) continue
     const wv = written.get(c.storyId)
-    let code: CutReason = wv ? ((wv.cutCode as CutReason) ?? 'unverified') : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
+    const code0 = wv ? wv.cutCode : edit.cuts[c.storyId]
+    const into = code0 === 'duplicate' ? (wv?.duplicateOf ?? edit.duplicateOf?.[c.storyId]) : undefined
+    const host = into ? storyById.get(into) : undefined
+    const pr = getItem(c.primary)
+    if (into && host && pr && [host.primary, ...host.alsoIn].some((x) => x.url === pr.url || x.url === inFulltext.get(c.storyId)?.binding?.url)) folded.set(c.storyId, into)
+  }
+  for (const c of all) {
+    if (storyNo.has(c.storyId) || folded.has(c.storyId)) continue
+    const wv = written.get(c.storyId)
+    let code: CutReason = wv ? ((wv.cutCode as CutReason) ?? 'draft-invalid') : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
     let why: string = CUT_REASONS[code]
     // a duplicate or a reaction names the story it belongs to, and links there; one whose story
     // was not published is neutral
@@ -486,17 +536,26 @@ function publish(ctx: RunCtx) {
     const published = publishedForEdition(r.published, r.date_precision)
     const binding = inFulltext.get(c.storyId)?.binding
     trimReason[c.storyId] = { code, ...(code === 'duplicate' || code === 'reaction' ? { duplicateOf: dup } : {}) }
-    trims.push({ id: `trim-${c.storyId}`, title: isPost(r) ? postTrimTitle(r.content_text ?? '', c.title) : shortTitle(c.title), source: itemSourceName(r, src), kind: itemKind(r, src), url: binding?.url ?? r.url, ...(published ? { published } : {}), why })
+    trims.push({ id: `trim-${c.storyId}`, title: trimTitleFor(r, c), source: trimCredit(r, src), kind: itemKind(r, src), url: binding?.url ?? r.url, ...(published ? { published } : {}), why })
   }
 
   // every item seen is accounted for: a story, a cut, routine noise, or merged into one of them
   const windowIds = new Set(noise.window.filter((w) => !w.noise).map((w) => w.id))
   const claimed = new Set<string>()
   let merged = 0
+  // an item that alone makes its candidate counts as that story or trim; any other is merged
+  const soleOf = new Map<string, { where: 'story'; storyId: string } | { where: 'cut'; trimId: string }>()
+  const storyIds = new Set(stories.map((s) => s.id))
+  const trimIds = new Set(trims.map((t) => t.id))
   for (const c of all) {
     const mine = [...c.members, ...c.attached].filter((id) => windowIds.has(id) && !claimed.has(id))
     for (const id of mine) claimed.add(id)
-    merged += Math.max(0, mine.length - 1)
+    // a candidate folded into a story (no trim, no story of its own): every item is merged
+    merged += folded.has(c.storyId) ? mine.length : Math.max(0, mine.length - 1)
+    // (only a candidate that is rendered: a story, or a trim of its own; one folded into a story
+    // without a trim counts every item as merged)
+    if (mine.length === 1 && storyIds.has(c.storyId)) soleOf.set(mine[0], { where: 'story', storyId: c.storyId })
+    else if (mine.length === 1 && trimIds.has(`trim-${c.storyId}`)) soleOf.set(mine[0], { where: 'cut', trimId: `trim-${c.storyId}` })
   }
   const unaccounted = [...windowIds].filter((id) => !claimed.has(id))
   if (unaccounted.length) throw new Error(`${unaccounted.length} items of the window are in no story or cut (${unaccounted.slice(0, 3).join(', ')}); rerun from merge`)
@@ -512,8 +571,9 @@ function publish(ctx: RunCtx) {
   const rest = buildRest(windowRows, ctx.sourceById, storyOf, textLinks)
   // every link the reader sent, placed in what is rendered: a story's sources, a trim, a row of the
   // deeper layer, or a trim of its own; "sent by you" is said wherever it appears
-  const placed = placeSentLinks({ stories, trims, rest }, linksToPlace(ctx.date), ctx)
-  if (placed.added) merged -= Math.min(merged, placed.added)
+  // only links whose item this run counted (its window snapshot): any other keeps waiting
+  const placed = placeSentLinks({ stories, trims, rest }, linksToPlace(ctx.date, windowIds), ctx, soleOf)
+  merged -= placed.added
   const counts = { sourcesRead: noise.sourcesRead, itemsSeen: noise.itemsSeen, routine: noise.routine, kept: stories.length, cut: trims.length + noise.routine, merged }
   if (counts.itemsSeen !== counts.kept + counts.cut + counts.merged) {
     throw new Error(`counts do not reconcile: ${counts.itemsSeen} seen, ${counts.kept} kept + ${counts.cut} cut + ${counts.merged} merged; rerun from noise`)
@@ -594,10 +654,23 @@ function publish(ctx: RunCtx) {
         verifier: v.rounds.map((r) => ({ model: r.model, cached: r.cached, error: r.error ?? null, pass: r.pass, evidence: r.evidence ?? null, whyExplainsHeadline: r.whyExplainsHeadline, headlineReadsCleanly: r.headlineReadsCleanly ?? null, headlineConsistent: r.headlineConsistent ?? null, whyAddsToHeadline: r.whyAddsToHeadline ?? null, quote: r.quote, verdicts: r.verdicts })),
         rewriteAfterVerifier: v.rewrite,
         headlineAndWhyRewrites: v.editorial ?? [],
+        // the editorial decisions and their evidence: the brief tried, the sentences cut, the form
+        // published, the fold, and every editorial verdict of each round
+        form: v.form ?? (v.pass ? 'full' : null),
+        brief: v.brief ?? null,
+        pruned: v.pruned ?? null,
+        cutCode: v.pass ? null : (v.cutCode ?? null),
+        duplicateOf: v.duplicateOf ?? null,
+        editorialVerdicts: v.rounds.map((r) => ({ whyIsConsequence: r.whyIsConsequence ?? null, deltaStandsAlone: r.deltaStandsAlone ?? null })),
         delta: v.story ? deltaText(v.story.delta) : null,
       }
     }),
     refills: (verified.refills ?? []).map((r) => ({ ...r, why: 'a pick was cut; the next-ranked eligible candidate the editor did not pick was written in its place' })),
+    folds: verified.folds ?? [],
+    origins: edit.origins ?? {},
+    secondLook: verified.secondLook ?? null,
+    order: verified.order ?? null,
+    foldedIntoStories: Object.fromEntries(folded),
     // a sent link's own trim has no candidate behind it: its reason is that it was sent
     trims: trims.map((t) => {
       const r = trimReason[t.id.replace(/^trim-/, '')]
@@ -639,7 +712,7 @@ function publish(ctx: RunCtx) {
   if (!back || back.edition.sha256 !== edRef.sha256) throw new Error('the manifest on disk is not the one just written')
   reconcileDb(back)
   // a link the reader sent is read once it reached a published edition: recorded where it is
-  applyReceipts(ctx.date, edRef.sha256, inbox)
+  applyReceipts(ctx.date, edRef.sha256, inbox, new Date(), true)
   return {
     out: { number: edition.number, file: edRef.file, stories: stories.length, trims: trims.length, manifest },
     line: `No. ${edition.number} for ${ctx.date}: ${stories.length} stories, ${trims.length} trims, ${noise.routine} routine, ${merged} merged (${counts.itemsSeen} seen); wrote editions/${edRef.file} and its provenance, switched manifest.json`,

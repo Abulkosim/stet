@@ -1,6 +1,6 @@
 // From a candidate to what the writer reads, and from the writer's draft to the contract's Story.
 import { getItem, type ItemRow } from './items.ts'
-import { getText, readText, readByDigest, withHeader, publishedForEdition, storeBody, type TextBinding, type Evidence, type TextRec } from './texts.ts'
+import { getText, textRecForDigest, readText, readByDigest, withHeader, publishedForEdition, storeBody, type TextBinding, type Evidence, type TextRec } from './texts.ts'
 import type { Source } from './types.ts'
 import type { TextRole } from './prompts.ts'
 import { subjectsFor, titleNames } from './subjects.ts'
@@ -141,6 +141,7 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
   let total = 0
   const bodies: string[] = []
   const versions = new Set<string>()
+  const cosigners = new Set<string>()
   const ids = [c.primary, ...c.members.filter((m) => m !== c.primary), ...c.attached.slice(0, 2)]
   for (const id of ids) {
     const r = getItem(id)
@@ -162,6 +163,10 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     // of the same release would then lose to
     const evidence: Evidence = isPrimary ? b.evidence : ((rec?.evidence as Evidence) ?? 'partial')
     if (!isPrimary && (!citable(r) || evidence === 'listing')) continue
+    if (!isPrimary && /\bjoint statement\b/i.test(r.title ?? '') && /\bjoint statement\b/i.test(pr.title ?? '') && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') cosigners.add(src.org)
+    // A2: a recap, roundup or newsletter is never cited: a claim is cited from the text of the one
+    // who made it. The recap stays "also in"; the originals it links are attached (stages/edit.ts)
+    if (!isPrimary && src.role === 'aggregator') continue
     const truncated = full.length > cap
     // a post is citable only whole: one that would reach the writer cut is not given at all
     if (!isPrimary && truncated && isPost(r)) continue
@@ -169,7 +174,11 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     const ver = r.version ? `${r.product}@${r.version}` : null
     if (!isPrimary) {
       if (ver && versions.has(ver)) continue
-      if (bodies.some((x) => x.includes(sig) || sig.includes(x.slice(0, 200)))) continue
+      if (bodies.some((x) => x.includes(sig) || sig.includes(x.slice(0, 200)))) {
+        // the same statement on another organisation's site: a joint statement, signed by both
+        if (out[0] && bodies[0] && (bodies[0].includes(sig) || sig.includes(bodies[0].slice(0, 200))) && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') cosigners.add(src.org)
+        continue
+      }
     }
     if (ver) versions.add(ver)
     bodies.push(sig)
@@ -177,8 +186,10 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     total += body.length
     const role: TextRole = isPrimary ? 'primary source' : src.role === 'aggregator' || isPost(r) ? 'commentary' : 'also covered by'
     const url = isPrimary ? b.url : rec!.url
+    // the byline and site name are the bound body's own: a newer, different body's never serve it
     const headerRec = isPrimary ? (rec && rec.digest === b.digest ? rec : undefined) : rec
-    const sp = speakerOf(r, src, headerRec ?? rec, url)
+    // the byline is the one recorded with this exact body (text_meta), never a later fetch's
+    const sp = speakerOf(r, src, isPrimary ? textRecForDigest(id, b.digest) : rec, url)
     out.push({
       label: `T${out.length + 1}`,
       itemId: id,
@@ -210,6 +221,12 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
       total += q.text.length
       out.push({ label: `T${out.length + 1}`, itemId: id, url: q.url, role: 'quoted post', kind: 'post', sourceId: src.id, source: credit, credit, speaker: credit, host: 'x.com', body: qbody, chars: q.text.length, truncated: false, digest: stored.digest, file: `${stored.digest}.txt`, evidence: 'full' })
     }
+  }
+  // a joint statement: credited to every organisation that published it as its own
+  if (out[0] && out[0].publisher && cosigners.size) {
+    const orgs = [out[0].publisher, ...[...cosigners].filter((o) => o !== out[0].publisher)]
+    const joint = orgs.length === 2 ? orgs.join(' and ') : `${orgs.slice(0, -1).join(', ')} and ${orgs.at(-1)}`
+    out[0] = { ...out[0], credit: joint, speaker: joint }
   }
   return out
 }

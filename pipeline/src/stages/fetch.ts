@@ -16,7 +16,8 @@ import { windowItems, getItem, type ItemRow } from '../items.ts'
 import { sha256 } from '../util.ts'
 import { writeInboxState } from '../inbox.ts'
 import { beginXSession, prunePostText } from '../x.ts'
-import { beginListingBudget } from '../media.ts'
+import { beginListingBudget, resolvedMeta } from '../media.ts'
+import { resolvedForRefresh } from '../texts.ts'
 import type { RunCtx } from '../run.ts'
 import type { Item, SourceResult } from '../types.ts'
 
@@ -31,9 +32,23 @@ export interface WindowSnap {
   row?: string // digest of the row's content when snapshotted: a resumed run checks it
 }
 
-/** The parts of an item row later stages read: title, links, dates, version, body. */
+/**
+ * The parts of an item row later stages read: title, links, dates, version, body. The meta as the
+ * source gave it: a page's resolution to a post or a video (src/media.ts applyResolved, made by a
+ * later stage of the same run or restored at a refresh) comes from its text, which the run binds by
+ * digest, so it never makes a snapshotted row look changed.
+ */
 function rowDigest(r: ItemRow): string {
-  return sha256(JSON.stringify([r.title, r.url, r.canonical_url, r.published, r.date_precision, r.product, r.version, r.content_hash, r.summary_text, r.content_text, r.links, r.noise, r.prerelease, r.meta ?? null]))
+  return sha256(JSON.stringify([r.title, r.url, r.canonical_url, r.published, r.date_precision, r.product, r.version, r.content_hash, r.summary_text, r.content_text, r.links, r.noise, r.prerelease, feedMetaOf(r.meta ?? null)]))
+}
+function feedMetaOf(meta: string | null): string | null {
+  if (!meta || !meta.includes('"resolved"')) return meta
+  try {
+    const m = JSON.parse(meta)
+    return m && typeof m === 'object' && 'resolved' in m ? (m.feedMeta ?? null) : meta
+  } catch {
+    return meta
+  }
 }
 export function snapshotRow(r: ItemRow): WindowSnap {
   return { id: r.id, source_id: r.source_id, canonical_url: r.canonical_url, noise: r.noise, row: rowDigest(r) }
@@ -107,11 +122,16 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
         summary_text = ?, content_text = ?, inline_is_primary = ?, links = ?, product = ?, version = ?, prerelease = ?, noise = ?, position = ?, meta = ? WHERE id = ? AND source_id = ?`)
       valid.forEach((it, pos) => {
         it.id = keepAssignedId(it, r.id, seen)
-        const row = [it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos, it.meta ? JSON.stringify(it.meta) : null] as const
+        // a page that redirected to a post or a video keeps what its text found (author, kind,
+        // evidence) through an unchanged refresh: the feed's copy never makes it an article again
+        const feedMeta = it.meta ? JSON.stringify(it.meta) : null
+        const res = resolvedForRefresh(it.id, it.url, it.contentHash ?? null)
+        const metaStr = res ? resolvedMeta(res.mediaMeta, res.resolvedUrl, feedMeta) : feedMeta
+        const row = [it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos, metaStr] as const
         if (exists.get(it.id)) update.run(...row, it.id, r.id)
         else {
           newItems++
-          insert.run(it.id, r.id, it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos, it.meta ? JSON.stringify(it.meta) : null)
+          insert.run(it.id, r.id, it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos, metaStr)
         }
       })
       writeState(ok, error ?? null, valid.length, newItems)

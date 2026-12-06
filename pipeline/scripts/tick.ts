@@ -8,7 +8,7 @@
 // does not count as an attempt. The edition date is the one the schedule is about (an edition at
 // 00:10 runs from 23:50 for the next date), and --now is passed on: one clock for the whole run.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DATA_DIR, loadEditionConfig, settingsState, paths, isLiveDataDir } from '../src/config.ts'
@@ -62,6 +62,7 @@ if (settingsState().problem) console.warn(`tick: settings ignored (${settingsSta
 // --dry, nor with an injected clock on the live data folder.
 if (!d.due && !dry && (!nowArg || !isLiveDataDir())) settle()
 function settle() {
+  pauseBeforeLock()
   let release: () => void
   try {
     release = acquireLock(`tick-${now.toISOString().replace(/[-:.]/g, '')}`)
@@ -72,15 +73,34 @@ function settle() {
   try {
     // a reserved attempt that never ended (its process was killed): with the lock free, no run is
     // making it, so it is a failed attempt, and the last one is said in status.json now
+    // the live manifest read again under the lock: a run may have replaced the edition since the
+    // first look, and only the live revision's receipts are replayed
+    let live: ReturnType<typeof readManifest> = null
+    try {
+      live = readManifest()
+    } catch (e: any) {
+      console.error(`tick: ${e?.message ?? e}`)
+      return
+    }
+    const nowPublished = new Set(live ? [live.date, ...live.previous.map((p) => p.date)] : [])
     const saved = parseTickState(readJson(STATE))
-    if (saved && saved.lastExit === undefined && !published.has(saved.date)) endAttempt(saved, 'interrupted')
-    const r = replayReceipts(paths.editions, m)
+    if (saved && saved.lastExit === undefined && !nowPublished.has(saved.date)) endAttempt(saved, 'interrupted')
+    const r = replayReceipts(paths.editions, live)
     if (r.error) console.error(`tick: the live edition's sent-link receipts: ${r.error}`)
     const st = writeInboxState()
     if (st) console.error(`tick: ${st}`)
   } finally {
     release()
   }
+}
+
+/** Test hook: wait between the first look and taking the lock (a run may switch the manifest then). */
+function pauseBeforeLock() {
+  const f = process.env.STET_PAUSE_BEFORE_TICK_LOCK
+  if (!f) return
+  writeFileSync(`${f}.ready`, String(process.pid))
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  while (!existsSync(`${f}.go`)) Atomics.wait(wait, 0, 0, 50)
 }
 
 /** A failed attempt the run itself could not record: counted, and the last one given up in status.json. */
@@ -113,13 +133,13 @@ if (code === 6) {
   console.log(`${tag} nothing to do once the lock was held (published meanwhile, or given up)`)
   process.exit(0)
 }
-if (code === 7 && !dry) {
+if (code === 7 && !dry && !(nowArg && isLiveDataDir())) {
   // the lock storage itself failed: the run never reserved its attempt, so the tick counts it
   const saved = parseTickState(readJson(STATE))
   const n = (saved?.date === d.date ? saved.n : 0) + 1
   endAttempt({ date: d.date, n }, 'lock-failed')
 }
-const after = dry ? null : parseTickState(readJson(STATE))
+const after = dry || (nowArg && isLiveDataDir()) ? null : parseTickState(readJson(STATE))
 const n = after?.date === d.date ? after.n : 0
 console.log(`${tag} edition ${code === 0 ? 'done' : `failed (exit ${code}); ${n && n < MAX_ATTEMPTS ? 'tried again at the next tick' : 'giving up for this date'}`}${n ? `, attempt ${n} of ${MAX_ATTEMPTS}` : ''}`)
 process.exit(code === 0 ? 0 : 1)

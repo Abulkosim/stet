@@ -16,7 +16,7 @@ const CLI = join(ROOT, 'src', 'cli.ts')
 const settings = (time: string) =>
   writeFileSync(join(DATA, 'reader', 'settings.json'), JSON.stringify({ schemaVersion: 1, timezone: 'UTC', time, depth: 5, topics: [{ name: 'Models', keywords: ['model'], on: true }], sourcesOff: [], sourcesAdded: [] }))
 // GH_TOKEN set so the run never asks `gh`; nothing here reaches the network
-const run = (file: string, args: string[]) => spawnSync(process.execPath, [file, ...args], { cwd: ROOT, env: { ...process.env, STET_DATA_DIR: DATA, GH_TOKEN: 'unused' }, encoding: 'utf8', timeout: 60000 })
+const run = (file: string, args: string[]) => spawnSync(process.execPath, [file, ...args], { cwd: ROOT, env: { ...process.env, STET_DATA_DIR: DATA, STET_ISOLATED: '1', GH_TOKEN: 'unused' }, encoding: 'utf8', timeout: 60000 })
 const readJ = (f: string) => JSON.parse(readFileSync(join(DATA, f), 'utf8'))
 // a real published edition (2026-12-06) as the fixture, when this checkout has one
 const LIVE = join(ROOT, '..', 'data', 'editions')
@@ -91,7 +91,7 @@ const fresh = (tz: string, time: string) => {
   writeFileSync(join(d, 'settings.json'), st)
   return d
 }
-const runIn = (d: string, file: string, args: string[]) => spawnSync(process.execPath, [file, ...args], { cwd: ROOT, env: { ...process.env, STET_DATA_DIR: d, GH_TOKEN: 'unused' }, encoding: 'utf8', timeout: 60000 })
+const runIn = (d: string, file: string, args: string[]) => spawnSync(process.execPath, [file, ...args], { cwd: ROOT, env: { ...process.env, STET_DATA_DIR: d, STET_ISOLATED: '1', GH_TOKEN: 'unused' }, encoding: 'utf8', timeout: 60000 })
 const readIn = (d: string, f: string) => JSON.parse(readFileSync(join(d, f), 'utf8'))
 
 test('P2 date: at noon Dec 7, --date=2026-12-08 is refused for a 07:00 edition; at 23:55 it is allowed for a 00:10 one', () => {

@@ -1,5 +1,5 @@
-// Paths and configuration. STET_DATA_DIR moves the data folder, STET_CONFIG_DIR the config folder
-// (tests use both).
+// Paths and configuration. STET_DATA_DIR moves the data folder (the live one, unless STET_ISOLATED=1
+// or STET_LIVE_DATA_DIR says otherwise), STET_CONFIG_DIR the config folder (tests use both).
 // The defaults are the hand-edited files in config/; the reader's data/reader/settings.json (written
 // by the app, the only writer of data/reader/; the pipeline only reads there) is read over them: time zone, edition time, depth, topics on or off,
 // sources off, sources added. A settings file that fails validateSettings is ignored whole, never
@@ -15,9 +15,14 @@ export const ROOT = resolve(import.meta.dirname, '..', '..')
 export const DATA_DIR = process.env.STET_DATA_DIR ? resolve(process.env.STET_DATA_DIR) : join(ROOT, 'data')
 export const CONFIG_DIR = process.env.STET_CONFIG_DIR ? resolve(process.env.STET_CONFIG_DIR) : join(ROOT, 'config')
 
-/** The folder the published edition lives in: data/, or STET_LIVE_DATA_DIR. */
-export const LIVE_DATA_DIR = process.env.STET_LIVE_DATA_DIR ? resolve(process.env.STET_LIVE_DATA_DIR) : join(ROOT, 'data')
-export const isLiveDataDir = () => DATA_DIR === LIVE_DATA_DIR
+/**
+ * The folder the published edition lives in: the configured data folder (STET_DATA_DIR, else
+ * data/), unless STET_LIVE_DATA_DIR names another one. A folder is isolated (a test's or a scratch
+ * copy's own) only when that is said: STET_ISOLATED=1, or STET_LIVE_DATA_DIR naming another folder.
+ * A dry run or an injected clock on the live folder runs on a copy of it (src/cli.ts).
+ */
+export const LIVE_DATA_DIR = process.env.STET_LIVE_DATA_DIR ? resolve(process.env.STET_LIVE_DATA_DIR) : DATA_DIR
+export const isLiveDataDir = () => process.env.STET_ISOLATED !== '1' && DATA_DIR === LIVE_DATA_DIR
 
 /**
  * A fresh copy of the live data folder for a dry run or an injected clock: the database through
@@ -25,9 +30,9 @@ export const isLiveDataDir = () => DATA_DIR === LIVE_DATA_DIR
  */
 export function scratchCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), 'stet-scratch-'))
-  cpSync(LIVE_DATA_DIR, dir, { recursive: true, filter: (src) => !/(?:stet\.db(?:-wal|-shm)?|run\.lock(?:\.db)?)$/.test(src) })
-  if (existsSync(join(LIVE_DATA_DIR, 'stet.db'))) {
-    const db = new DatabaseSync(join(LIVE_DATA_DIR, 'stet.db'), { readOnly: true })
+  cpSync(DATA_DIR, dir, { recursive: true, filter: (src) => !/(?:stet\.db(?:-wal|-shm)?|run\.lock(?:\.db)?)$/.test(src) })
+  if (existsSync(join(DATA_DIR, 'stet.db'))) {
+    const db = new DatabaseSync(join(DATA_DIR, 'stet.db'), { readOnly: true })
     try {
       db.exec(`VACUUM INTO '${join(dir, 'stet.db').replace(/'/g, "''")}'`)
     } finally {

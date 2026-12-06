@@ -221,7 +221,7 @@ export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, ho
       return { item: listedVideoItem(v, id, INBOX_SOURCE.id, { ...sentMeta, note: 'Not transcribed; sent by you' }) }
     }
     // an article, read like any feed entry's page
-    const ft = await (deps.article ?? fetchFullText)({ id, sourceId: INBOX_SOURCE.id, title: '', url, canonicalUrl: canonicalUrl(url), published: null, links: [] }, INBOX_SOURCE)
+    const ft = await (deps.article ?? fetchFullText)({ id, sourceId: INBOX_SOURCE.id, title: '', url, canonicalUrl: canonicalUrl(url, undefined, true), published: null, links: [] }, INBOX_SOURCE)
     // it redirected to a post or a video: that reader reads it, once, under the post's or video's
     // own key; a submission already read under that key shares its item
     if (!ft.ok && ft.mediaUrl && hops === 0) {
@@ -243,7 +243,7 @@ export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, ho
         sourceId: INBOX_SOURCE.id,
         title,
         url,
-        canonicalUrl: canonicalUrl(url),
+        canonicalUrl: canonicalUrl(url, undefined, true),
         published: ft.pageDate ?? null,
         datePrecision: ft.pageDate ? 'time' : null,
         summaryText: ft.text.slice(0, 500),
@@ -316,12 +316,19 @@ export async function fetchInbox(source: Source, ctx: { window: { from: Date; to
     extra: { emptyOk: true, links: (db.prepare('SELECT COUNT(*) AS n FROM inbox_links').get() as any).n, new: todo.length, read: items.length, failed, deferred, badLines: scanned.bad },
     items,
     // inside the fetch stage's transaction, after the items: a pending row only for an item stored
+    // a new alias of an item a published edition already placed shares that item's disposition: it
+    // is read where the item is, and the visible edition need not change for it
     commit: (stored: Set<string>) => {
       const put = db.prepare('INSERT OR IGNORE INTO inbox_keys (key, status, item_id, error, resolved, read_at) VALUES (?, ?, ?, ?, ?, ?)')
+      const putDone = db.prepare("INSERT OR IGNORE INTO inbox_keys (key, status, item_id, error, resolved, read_at, edition, edition_sha, where_, story_id, trim_id, rest_id, done_at) VALUES (?, 'done', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       const exists = db.prepare('SELECT 1 FROM items WHERE id = ?')
+      const placed = db.prepare("SELECT * FROM inbox_keys WHERE item_id = ? AND status = 'done' AND edition IS NOT NULL ORDER BY edition DESC, done_at DESC LIMIT 1")
       for (const r of rows) {
         if (r.status === 'pending' && !stored.has(r.item_id!) && !exists.get(r.item_id!)) put.run(r.key, 'failed', null, 'invalid-item', null, at)
-        else put.run(r.key, r.status, r.item_id, r.error, r.resolved ?? null, at)
+        else if (r.status === 'pending' && placed.get(r.item_id!)) {
+          const d = placed.get(r.item_id!) as any
+          putDone.run(r.key, r.item_id, r.resolved ?? null, at, d.edition, d.edition_sha, d.where_, d.story_id, d.trim_id, d.rest_id, d.done_at ?? at)
+        } else put.run(r.key, r.status, r.item_id, r.error, r.resolved ?? null, at)
       }
     },
   }
@@ -353,13 +360,20 @@ export interface SentLink {
 
 /**
  * The links whose receipts this edition decides: those waiting, and those an earlier edition of
- * the same date placed (a replaced edition is reconciled, never left pointing at its old version).
+ * the same date placed (a replaced edition is reconciled, never left pointing at its old version);
+ * of those, only the ones whose item is in the run's window snapshot (`inWindow`): the edition
+ * counts what it places. Any other stays as it is (waiting for an edition that has its item).
  */
-export function linksToPlace(date: string): SentLink[] {
+export function linksToPlace(date: string, inWindow?: Set<string>): SentLink[] {
   const db = openDb()
   const rows = db.prepare("SELECT k.key AS key, k.item_id AS item_id, i.url AS url FROM inbox_keys k JOIN items i ON i.id = k.item_id WHERE k.item_id IS NOT NULL AND (k.status = 'pending' OR (k.status = 'done' AND k.edition = ?)) ORDER BY k.key").all(date) as any[]
   const subs = db.prepare('SELECT url FROM inbox_links WHERE key = ?')
-  return rows.map((r) => ({ key: r.key, itemId: r.item_id, urls: [...new Set([r.url, ...(subs.all(r.key) as any[]).map((x) => x.url as string)])] }))
+  return rows.filter((r) => !inWindow || inWindow.has(r.item_id)).map((r) => ({ key: r.key, itemId: r.item_id, urls: [...new Set([r.url, ...(subs.all(r.key) as any[]).map((x) => x.url as string)])] }))
+}
+
+/** Ids of items a published edition of this date placed: a same-day replacement keeps them in its window. */
+export function placedOnDate(date: string): Set<string> {
+  return new Set((openDb().prepare("SELECT item_id FROM inbox_keys WHERE status = 'done' AND edition = ? AND item_id IS NOT NULL").all(date) as any[]).map((r) => r.item_id as string))
 }
 
 /** One link's identity for matching against a rendered URL: its canonical form, anchor kept. */
@@ -368,12 +382,30 @@ export const urlIdentity = (u: string) => {
   return k ?? canonicalUrl(u, undefined, true)
 }
 
-/** Record an edition's receipts. A key already done for an earlier date keeps its first edition. */
-export function applyReceipts(date: string, sha: string | null, receipts: Receipt[], at = new Date()) {
+/**
+ * Record an edition's receipts. A key already done for an earlier date keeps its first edition.
+ * A receipt is the disposition of its item: every key resolved to that item (an alias sent later)
+ * shares it. With `whole` (the receipts are a published revision's complete set), a key that an
+ * earlier revision of the same date placed and this one does not is waiting again: the live
+ * edition does not carry it.
+ */
+export function applyReceipts(date: string, sha: string | null, receipts: Receipt[], at = new Date(), whole = false) {
   const db = openDb()
-  const upd = db.prepare("UPDATE inbox_keys SET status = 'done', edition = ?, edition_sha = ?, where_ = ?, story_id = ?, trim_id = ?, rest_id = ?, done_at = ? WHERE key = ? AND (status = 'pending' OR (status = 'done' AND edition = ?))")
+  const set = "SET status = 'done', edition = ?, edition_sha = ?, where_ = ?, story_id = ?, trim_id = ?, rest_id = ?, done_at = ?"
+  const open = "(status = 'pending' OR (status = 'done' AND edition = ?))"
+  const upd = db.prepare(`UPDATE inbox_keys ${set} WHERE key = ? AND ${open}`)
+  const updItem = db.prepare(`UPDATE inbox_keys ${set} WHERE item_id = ? AND ${open}`)
   tx(() => {
+    const byItem = new Map<string, Receipt>()
+    for (const o of receipts) if (typeof o.itemId === 'string' && !byItem.has(o.itemId)) byItem.set(o.itemId, o)
+    for (const [itemId, o] of byItem) updItem.run(date, sha, o.where, o.storyId ?? null, o.trimId ?? null, o.restId ?? null, at.toISOString(), itemId, date)
     for (const o of receipts) upd.run(date, sha, o.where, o.storyId ?? null, o.trimId ?? null, o.restId ?? null, at.toISOString(), o.key, date)
+    if (whole) {
+      const keys = new Set(receipts.map((o) => o.key))
+      const stale = db.prepare("SELECT key, item_id FROM inbox_keys WHERE status = 'done' AND edition = ?").all(date) as any[]
+      const back = db.prepare("UPDATE inbox_keys SET status = 'pending', edition = NULL, edition_sha = NULL, where_ = NULL, story_id = NULL, trim_id = NULL, rest_id = NULL, done_at = NULL WHERE key = ?")
+      for (const k of stale) if (!keys.has(k.key) && !(k.item_id && byItem.has(k.item_id))) back.run(k.key)
+    }
   })
 }
 
@@ -390,7 +422,7 @@ export function replayReceipts(editionsDir: string, manifest: { date: string; ed
     return { applied: 0, error: 'receipts-unreadable' }
   }
   const outs: Receipt[] = (Array.isArray(pv?.inbox) ? pv.inbox : []).filter((o: any) => typeof o?.key === 'string' && ['story', 'cut', 'rest'].includes(o.where))
-  applyReceipts(manifest.date, manifest.edition?.sha256 ?? null, outs)
+  applyReceipts(manifest.date, manifest.edition?.sha256 ?? null, outs, new Date(), true)
   return { applied: outs.length }
 }
 
@@ -400,6 +432,19 @@ export function replayReceipts(editionsDir: string, manifest: { date: string; ed
  * data/inbox/state.json from the database: every link the reader sent, keyed as sent. Written as
  * it is read (one row at a time), so a long history never sits in memory at once.
  */
+export const stateIo = { writeSync: writeSync as (fd: number, buf: Buffer, off: number, len: number) => number }
+
+/** Every byte of a buffer, however short each write is; a write that makes no progress throws. */
+function writeAll(fd: number, s: string) {
+  const buf = Buffer.from(s)
+  let off = 0
+  while (off < buf.length) {
+    const n = stateIo.writeSync(fd, buf, off, buf.length - off)
+    if (!(n > 0)) throw Object.assign(new Error('short write'), { code: 'ESHORTWRITE' })
+    off += n
+  }
+}
+
 export function writeInboxState(): string | null {
   const file = stateFile()
   const tmp = `${file}.${process.pid}.tmp`
@@ -408,11 +453,11 @@ export function writeInboxState(): string | null {
     mkdirSync(dirname(file), { recursive: true })
     fd = openSync(tmp, 'w')
     const db = openDb()
-    writeSync(fd, '{\n "links": {')
+    writeAll(fd, '{\n "links": {')
     let first = true
     const seen = db.prepare('SELECT 1 FROM inbox_links WHERE url = ?')
     const put = (url: string, v: object) => {
-      writeSync(fd!, `${first ? '' : ','}\n  ${JSON.stringify(url)}: ${JSON.stringify(v)}`)
+      writeAll(fd!, `${first ? '' : ','}\n  ${JSON.stringify(url)}: ${JSON.stringify(v)}`)
       first = false
     }
     for (const r of db.prepare('SELECT l.url AS url, k.status AS status, k.error AS error, k.edition AS edition, k.where_ AS where_, k.story_id AS story_id, k.trim_id AS trim_id, k.rest_id AS rest_id FROM inbox_links l LEFT JOIN inbox_keys k ON k.key = l.key ORDER BY l.line_offset').iterate() as Iterable<any>) {
@@ -421,7 +466,7 @@ export function writeInboxState(): string | null {
     for (const b of db.prepare('SELECT url, code FROM inbox_bad WHERE url IS NOT NULL ORDER BY line_offset').iterate() as Iterable<any>) {
       if (!seen.get(b.url)) put(b.url, { status: 'failed', error: b.code })
     }
-    writeSync(fd, '\n }\n}\n')
+    writeAll(fd, '\n }\n}\n')
     fsyncSync(fd)
     closeSync(fd)
     fd = null

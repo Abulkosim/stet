@@ -62,13 +62,23 @@ export function catalogType(s: Source): string {
 
 export type SourceEntry = SourceStatus & { health?: Health; healthWhy?: string; failures?: number }
 
+/**
+ * Items in the window per source, as the edition counts them: a draft release is never counted
+ * (it is not public), so a source whose only entry is a draft has none.
+ */
+export function windowCounts(window: { source_id: string; noise?: string | null }[]): Map<string, number> {
+  const n = new Map<string, number>()
+  for (const w of window) if (w.noise !== 'draft') n.set(w.source_id, (n.get(w.source_id) ?? 0) + 1)
+  return n
+}
+
 export function buildCatalog(o: { now: Date; inWindow: Map<string, number> }): Catalog & { sources: SourceEntry[] } {
   const db = openDb()
   const state = new Map((db.prepare('SELECT id, last_ok_at, last_error, consecutive_failures FROM sources').all() as any[]).map((r) => [r.id as string, r]))
   const since = new Date(o.now.getTime() - 70 * DAY).toISOString()
   const dates = new Map<string, number[]>()
   // publication dates the sources gave, to the day or better; noise (routine releases) counts too
-  for (const r of db.prepare("SELECT source_id, published FROM items WHERE published >= ? AND date_precision IN ('time', 'day')").all(since) as any[]) {
+  for (const r of db.prepare("SELECT source_id, published FROM items WHERE published >= ? AND date_precision IN ('time', 'day') AND (noise IS NULL OR noise != 'draft')").all(since) as any[]) {
     const t = Date.parse(r.published)
     if (!Number.isNaN(t) && t <= o.now.getTime()) dates.set(r.source_id, [...(dates.get(r.source_id) ?? []), t])
   }

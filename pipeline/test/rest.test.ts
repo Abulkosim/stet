@@ -44,7 +44,7 @@ const sources = new Map<string, any>([
 ])
 const post = (o: any = {}) => row({ source_id: 'x', title: 'Opening words of a post', url: `https://x.com/dev/status/${100000 + n}`, canonical_url: `https://x.com/i/status/${100000 + n}`, inline_is_primary: 1, meta: JSON.stringify({ kind: 'post', by: '@dev', name: 'Dev Person', evidence: 'full' }), ...o })
 
-test('threads: posts in the window, those in a story first, then newest; one row per post; "sent by you" kept', () => {
+test('threads: posts in the window, newest first, those in a story last (A8: reachable from the story); one row per post; "sent by you" kept', () => {
   const a = post({ published: '2026-12-05T09:00:00.000Z' })
   const b = post({ published: '2026-12-05T12:00:00.000Z' })
   const c = post({ published: '2026-12-05T08:00:00.000Z', meta: JSON.stringify({ kind: 'thread', by: '@lab', name: 'Lab', evidence: 'full' }) })
@@ -52,12 +52,12 @@ test('threads: posts in the window, those in a story first, then newest; one row
   const dup = row({ ...b, id: 'inbox:1', source_id: 'inbox', meta: JSON.stringify({ kind: 'post', by: '@dev', name: 'Dev Person', evidence: 'full', sentByYou: true }) })
   const rest = buildRest([a, b, c, dup], sources, new Map([[c.id, 'story-1']]))
   const t = rest.find((s) => s.kind === 'threads')!
-  assert.deepEqual(t.items.map((i) => i.url), [c.url, b.url, a.url])
-  assert.equal(t.items[0].storyId, 'story-1')
-  assert.equal(t.items[0].kind, 'thread')
-  assert.equal(t.items[0].by, '@lab')
-  assert.equal(t.items[0].source, 'Lab')
-  assert.match(t.items[1].note ?? '', /sent by you/)
+  assert.deepEqual(t.items.map((i) => i.url), [b.url, a.url, c.url])
+  assert.equal(t.items[2].storyId, 'story-1')
+  assert.equal(t.items[2].kind, 'thread')
+  assert.equal(t.items[2].by, '@lab')
+  assert.equal(t.items[2].source, 'Lab')
+  assert.match(t.items[0].note ?? '', /sent by you/)
   assert.equal(t.more, 0)
 })
 

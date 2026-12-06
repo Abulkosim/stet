@@ -47,7 +47,8 @@ const draft = (headline: string, subject: string) =>
 test('a story from a post names its author by handle in the headline', () => {
   const ctx = { texts: { T1: 'Title: x\nSource: y\n\nGLM scores 42.' }, subjects: ['@ArtificialAnlys'], topics: ['Models'], author: '@ArtificialAnlys' }
   const story: any = { id: 's', topic: 'Models', headline: 'h', delta: { kind: 'added', segments: [{ t: 'text', s: 'a ' }, { t: 'ins', s: 'b' }] }, why: 'w', whatChanged: 'w', details: [], primary: { name: 'n', kind: 'post', url: 'https://x.com/a/status/1' }, alsoIn: [], evidence: 'full', readMinutes: 1 }
-  const bad = judge(draft('GLM-5.4 scores 42 on the index', '@ArtificialAnlys'), story, ctx)
+  // A1: the headline is the delta, so the delta must open with the handle
+  const bad = judge(draft('GLM-5.4 scores 42 on the index', 'GLM-5.4'), story, ctx)
   assert.ok(bad.codes.some((c) => c.code === 'post-attribution'))
   const good = judge(draft('@ArtificialAnlys says GLM-5.4 scores 42', '@ArtificialAnlys'), story, ctx)
   assert.ok(!good.codes.some((c) => c.code === 'post-attribution'))
@@ -65,7 +66,7 @@ test('the post rules go to the writer and the verifier only when a post is among
   assert.equal(JSON.parse(verifierPrompt([], p.texts, true)).post_rules, POST_RULES_VERIFIER)
   assert.match(POST_RULES_WRITER, /most hostile/)
   assert.match(POST_RULES_WRITER, /by handle/)
-  assert.equal(PROMPT_VERSION, 'p11', 'one bump for the round-two review')
+  assert.equal(PROMPT_VERSION, 'p12', 'one bump for the round-two review')
 })
 
 // review 2026-12-06 finding 8: a fetcher that throws fails its own source only

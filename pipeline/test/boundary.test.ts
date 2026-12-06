@@ -225,7 +225,8 @@ test('finding 5: the fragment shortcut needs the same origin; a summary is listi
   try {
     const src: any = { id: 'cl', name: 'Changelog', method: 'rss', url: 'https://changes.example/changelog/rss.xml', htmlUrl: 'https://changes.example/changelog', entryPage: true, kind: 'changelog', org: 'C' }
     const other = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: `${s.url}/changelog#x`, canonicalUrl: '', published: null, summaryText: 's'.repeat(200), links: [] } as any, src)
-    assert.equal(other.method, 'readability', 'another origin is fetched, not taken from the feed')
+    // fetched, not taken from the feed; the page has no entry #x, so the link has no text (never the whole page)
+    assert.deepEqual([other.method, other.ok], ['anchor-section', false], 'another origin is fetched, not taken from the feed')
     const sum = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, summaryText: 'A summary of the entry, two sentences long. Nothing more.', links: [] } as any, src)
     assert.equal(sum.evidence, 'listing')
     const full = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, contentText: 'The whole entry as the feed carries it. '.repeat(3), links: [] } as any, src)
@@ -249,10 +250,11 @@ test('row 5: the shortcut is for configured entry pages only, and an identity qu
     const entry = { id: 'c', sourceId: 'n', title: 't', url: `${s.url}/item?id=2#x`, canonicalUrl: '', published: null, contentText: 'The feed body of the entry. '.repeat(4), links: [] } as any
     // same origin and path, a different ?id=: fetched, not taken from the feed
     const a = await fetchFullText(entry, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, entryPage: true, kind: 'news', org: 'N' } as any)
-    assert.equal(a.method, 'readability')
+    // (fetched; the page has no entry #x, so the entry is unavailable rather than the whole page)
+    assert.equal(a.method, 'anchor-section')
     // a source not configured as an entry page: fetched, even for the listing page itself
     const b = await fetchFullText({ ...entry, url: `${listing}#x` }, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, kind: 'news', org: 'N' } as any)
-    assert.equal(b.method, 'readability')
+    assert.equal(b.method, 'anchor-section')
     assert.equal(hits, 2)
   } finally {
     testHooks.allowLoopback = false

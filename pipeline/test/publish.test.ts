@@ -371,7 +371,7 @@ test('refill: a cut pick keeps its own true reason; the refill takes its place a
   const m = readManifest(ED)!
   const e = JSON.parse(readFileSync(join(ED, m.edition.file), 'utf8'))
   assert.deepEqual(e.stories.map((s: any) => s.id), ['s-two'])
-  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-one', "Stet's summary failed its own writing check"], ['trim-s-three', 'below the cut on substance']])
+  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-one', 'Stet could not finish its summary; tried again next run'], ['trim-s-three', 'below the cut on substance']])
   assert.equal(e.counts.itemsSeen, e.counts.kept + e.counts.cut + e.counts.merged)
   const p = JSON.parse(readFileSync(join(ED, m.provenance.file), 'utf8'))
   assert.deepEqual(p.refills.map((r: any) => [r.storyId, r.replaces, r.published]), [['s-two', 's-one', true]])

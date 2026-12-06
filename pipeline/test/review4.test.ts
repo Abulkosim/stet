@@ -107,7 +107,7 @@ test('finding 2: names the reader typed, feed names, extracted titles and topic 
   assert.ok(!WRITER_SYSTEM.includes(M))
   // the verifier, through verifyDraft
   const inp = storyInputs(story, ctx)
-  const vr = capture((m) => ({ verdicts: m.sentences.map((s: any) => ({ i: s.i, reason: 'r', verdict: 'supported' })), ...Object.fromEntries(['why_explains_headline', 'why_adds_to_headline', 'headline_reads_cleanly', 'headline_consistent_with_body', 'why_is_consequence'].map((k) => [k, { verdict: 'yes', reason: 'r' }])) }))
+  const vr = capture((m) => ({ verdicts: m.sentences.map((s: any) => ({ i: s.i, reason: 'r', verdict: 'supported' })), ...Object.fromEntries(['why_explains_headline', 'why_adds_to_headline', 'headline_reads_cleanly', 'headline_consistent_with_body', 'why_is_consequence', 'delta_stands_alone'].map((k) => [k, { verdict: 'yes', reason: 'r' }])) }))
   const result: any = { sentences: [{ i: 0, n: 1, field: 'delta', sentence: 'Acme shipped Widget 2.', snippet: 'Acme shipped Widget 2', text: 'T1', flags: [] }], quote: { text: 'Acme shipped Widget 2 today with a planner for long tasks.', label: 'T1', context: '' } }
   await verifyDraft(vr.w, 'sonnet', result, inp, 'marker')
   assert.equal(vr.seen.length, 1)

@@ -47,7 +47,7 @@ const body = (subject: string, extra: string[] = []) =>
   ].join(' ')
 
 /** The fake writer, and a verifier whose answer per story the test chooses. */
-type Answer = (msg: any) => Partial<Record<'why' | 'adds' | 'reads' | 'agrees' | 'consequence', 'yes' | 'no'>>
+type Answer = (msg: any) => Partial<Record<'why' | 'adds' | 'reads' | 'agrees' | 'consequence' | 'alone', 'yes' | 'no'>>
 class Scripted extends FakeWriter {
   answer: Answer
   constructor(answer: Answer, name: string) {
@@ -61,7 +61,7 @@ class Scripted extends FakeWriter {
     const a = this.answer(msg)
     this.calls.push({ label, ms: 0, ok: true, model: 'scripted', attempts: 1 })
     const yn = (v?: 'yes' | 'no') => ({ reason: 'scripted', verdict: v ?? 'yes' })
-    return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, reason: 'scripted', verdict: 'supported' })), why_explains_headline: yn(a.why), why_adds_to_headline: yn(a.adds), headline_reads_cleanly: yn(a.reads), headline_consistent_with_body: yn(a.agrees), why_is_consequence: yn(a.consequence) }
+    return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, reason: 'scripted', verdict: 'supported' })), why_explains_headline: yn(a.why), why_adds_to_headline: yn(a.adds), headline_reads_cleanly: yn(a.reads), headline_consistent_with_body: yn(a.agrees), why_is_consequence: yn(a.consequence), delta_stands_alone: yn(a.alone) }
   }
 }
 let runs = 0
@@ -181,9 +181,14 @@ test('E5: a quote that repeats a detail (or what changed) adds nothing and is dr
 // ---------- E3 ----------
 test('E3: the published order is decided on what survived, by substance; a refill never inherits the failed pick\'s place', async () => {
   assert.equal(substanceTier('Acme API tokens expire after eight hours from January 5. Scripts must refresh them.', 'changelog'), 0)
-  assert.equal(substanceTier('Acme Widget adds offline mode.', 'blog'), 1)
-  assert.equal(substanceTier('A study measures pacing limits.', 'blog'), 2)
-  assert.equal(substanceTier('GLM scores 42', 'post'), 2)
+  assert.equal(substanceTier('Acme Widget adds offline mode.', 'blog'), 2)
+  assert.equal(substanceTier('A study measures pacing limits.', 'blog'), 3)
+  assert.equal(substanceTier('GLM scores 42', 'post'), 3)
+  // A5: by consequence, never by kind: a maintainer's post that tokens expire tomorrow reads
+  // first; a model listing that mentions its price is a listing (Codex's two cases)
+  assert.equal(substanceTier('Heads up: production API tokens expire tomorrow. Rotate them before 09:00 UTC.', 'post'), 0)
+  assert.equal(substanceTier('Vercel Token Pass adds Amazon Ergo 1.0 as a featured model. Ergo costs $1.20 per 1M input tokens.', 'blog'), 3)
+  assert.equal(substanceTier('Gemini API caches evicted prefixes on SSD for up to 12 hours with no extra storage fee.', 'changelog'), 1)
   // the editor put the capability first; the deadline that forces work reads first
   const cap = candidate({ title: 'Acme Widget adds offline mode', body: body('Acme Widget') })
   const must = candidate({ title: 'Acme API tokens expire after eight hours', body: body('Acme API', ['Acme API tokens expire after eight hours from January 5, 2027, and scripts must refresh them.']) })
@@ -200,7 +205,7 @@ test('E4: a strong pick whose rewrites fail is tried once as a brief, through th
   // the verifier finds the full form's why off its headline every time; a one-sentence why passes
   const answer: Answer = (msg) => {
     const whys = msg.sentences.filter((s: any) => s.field === 'why').length
-    const h = msg.sentences.find((s: any) => s.field === 'headline')?.untrusted_sentence ?? ''
+    const h = String(msg.texts?.[0]?.untrusted_content ?? '').match(/^Title: (.*)$/m)?.[1] ?? ''
     return { why: whys > 1 && (h.startsWith('Anthropic') || h.startsWith('Beta')) ? 'no' : 'yes' }
   }
   const { out } = await run([crypto, ...others, weak], [crypto.storyId, ...others.map((o) => o.storyId), weak.storyId], answer)
@@ -230,13 +235,15 @@ test('E8: cut reasons claim only what is known; "could not check" is three diffe
   assert.equal(CUT_REASONS['provider-figure'], "a provider's own figure, no comparable baseline")
   assert.equal(CUT_REASONS['source-unavailable'], 'source text unavailable')
   assert.equal(CUT_REASONS.unverified, 'a sentence the source did not support')
-  assert.equal(CUT_REASONS['too-small'], 'verified, but too small for a slot')
+  assert.equal(CUT_REASONS['too-small'], 'verified, but outranked by the stories above')
   assert.ok(!Object.values(CUT_REASONS).some((r) => /nothing to run yet|could not check/.test(r)))
+  // A6: production failures are Stet's, said the same way, never a claim about the source
+  for (const k of ['writer-failed', 'draft-invalid', 'check-failed', 'writing-check'] as const) assert.equal(CUT_REASONS[k], 'Stet could not finish its summary; tried again next run')
 })
 
 // ---------- E10 ----------
 test('E10: one second look: a cut candidate that clearly outranks the lowest story on substance is written and takes its place', async () => {
-  const research = candidate({ title: 'A study measures offline sync in Acme Widget', body: body('Acme Widget') })
+  const research = candidate({ title: 'A study measures offline sync in Acme Widget', body: body('Acme Widget', ['A study measures how offline sync in Acme Widget behaves on slow networks.']) })
   const cap = candidate({ title: 'Acme Notes adds a planner', body: body('Acme Notes') })
   const deadline = candidate({ title: 'Acme API tokens expire after eight hours', body: body('Acme API', ['Acme API tokens expire after eight hours from January 5, 2027, and scripts must refresh them.']) })
   const { out } = await run([research, cap, deadline], [research.storyId, cap.storyId])

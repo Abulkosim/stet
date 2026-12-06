@@ -135,6 +135,13 @@ export function openDb(file = paths.db): DatabaseSync {
   addColumn('texts', 'evidence', 'TEXT')
   addColumn('texts', 'page_site', 'TEXT')
   addColumn('texts', 'page_byline', 'TEXT')
+  // a page that redirected to a post or a video: the item's URL it was asked for (texts.url is
+  // then the post's or video's own), and what that reader found (kind, author, evidence)
+  addColumn('texts', 'resolved_from', 'TEXT')
+  addColumn('texts', 'media_meta', 'TEXT')
+  // a body's byline and site name, by body digest: the byline of a later, different body is never
+  // given for an older body a story is bound to (src/texts.ts textRecForDigest)
+  db.exec('CREATE TABLE IF NOT EXISTS text_meta (item_id TEXT NOT NULL, digest TEXT NOT NULL, page_byline TEXT, page_site TEXT, page_title TEXT, at TEXT, PRIMARY KEY (item_id, digest))')
   addColumn('editions', 'run_id', 'TEXT')
   addColumn('items', 'meta', 'TEXT') // JSON ItemMeta: kind, author, evidence of posts, videos, sent links
   for (const c of ['resolved', 'edition_sha', 'rest_id']) addColumn('inbox_keys', c, 'TEXT')

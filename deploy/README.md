@@ -61,6 +61,10 @@ GH_TOKEN=<token>
 STET_NODE=/path/to/node
 ```
 
+`STET_DATA_DIR` is the live folder wherever it is: a `--dry` or `--now` run of the CLI or the tick
+on it works on a scratch copy and never changes it. Set `STET_ISOLATED=1` only for a throwaway
+folder of your own (a test), never in these env files.
+
 Both units start node through `deploy/node.sh`, which uses `STET_NODE` or the first `node` on
 PATH and stops with one line (exit 78) if it is older than Node 24. `web.env` may set
 `STET_NODE` too.

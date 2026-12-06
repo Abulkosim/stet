@@ -47,8 +47,10 @@ export function windowItems(ctx: RunCtx): ItemRow[] {
   // a cheap pre-filter: dated items from two days before the window on, and anything first seen in it
   const floor = new Date(ctx.window.from.getTime() - 2 * 86400e3).toISOString()
   const rows = db.prepare('SELECT * FROM items WHERE (published >= ? OR published IS NULL OR first_seen >= ? OR date_precision IN (\'month\', \'lastmod\')) AND first_seen <= ?').all(floor, ctx.window.from.toISOString(), ctx.window.to.toISOString()) as unknown as ItemRow[]
-  // a sent link whose outcome no published edition has recorded stays in, however long ago it was read
-  const pending = new Set((db.prepare("SELECT item_id FROM inbox_keys WHERE status = 'pending' AND item_id IS NOT NULL").all() as any[]).map((r) => r.item_id as string))
+  // a sent link whose outcome no published edition has recorded stays in, however long ago it was
+  // read; so does one an earlier edition of this run's date placed (a same-day replacement places it
+  // again, and counts what it places)
+  const pending = new Set((db.prepare("SELECT item_id FROM inbox_keys WHERE (status = 'pending' OR (status = 'done' AND edition = ?)) AND item_id IS NOT NULL").all(ctx.date ?? '') as any[]).map((r) => r.item_id as string))
   const have = new Set(rows.map((r) => r.id))
   for (const id of pending) if (!have.has(id)) {
     const r = getItem(id)

@@ -10,7 +10,7 @@ import { getItem, metaOf, type ItemRow } from '../items.ts'
 import { isPost, itemKind, itemSourceName } from '../kinds.ts'
 import { topicHits } from './rank.ts'
 import { MIN_PRIMARY_CHARS } from './fulltext.ts'
-import { readByDigest, dateLabel } from '../texts.ts'
+import { readByDigest, dateLabel, getText } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
 import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut, type TopicData } from '../prompts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
@@ -29,6 +29,7 @@ export interface EditOut {
   cached: boolean
   fallback?: string // why the editor's answer was not used: an error code or "underfilled"
   mergeInto?: Record<string, string[]> // pick id -> the duplicates merged into it as secondary sources
+  origins?: Record<string, string> // A2: candidate id -> the pick whose recap links it as the origin of its result
   filled: number // slots filled from the ranked list
   closestCut?: { id: string; untrusted_why_it_lost: string } | null // provenance only
   unchecked?: Record<string, string> // codes the editor gave that code could not check
@@ -181,6 +182,67 @@ export function checkCut(code: CutReason, c: Candidate, opening: string, sourceB
   }
 }
 
+/** A link's identity across its forms: an X post by its id, anything else by its canonical URL. */
+function linkId(u: string): string {
+  const m = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[A-Za-z0-9_]{1,15}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})/.exec(u)
+  if (m) return `x:${m[1]}`
+  try {
+    return canonicalUrl(u)
+  } catch {
+    return u
+  }
+}
+function linksOf(r: ItemRow): string[] {
+  const parse = (raw: string | null | undefined) => {
+    try {
+      const v = JSON.parse(raw || '[]')
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  return [...parse(r.links), ...parse(getText(r.id)?.links)]
+}
+/** Names that tell one subject from another: a model or product with digits in it (Qwen4-35B-A3B, GLM-5.4), never a bare version. */
+function subjectTokens(text: string): string[] {
+  return [...new Set((text.match(/\b[A-Za-z][A-Za-z.]*\d[\w.]*(?:-[\w.]+)*\b/g) ?? []).filter((t) => /[A-Za-z]{2,}/.test(t) && !/^v?\d/.test(t) && !/^b\d+$/.test(t)).map((t) => t.toLowerCase()))]
+}
+
+/**
+ * A2: candidates that are the origin of a result a pick relays. The pick's cluster holds a recap (a
+ * source with role aggregator) that links the candidate's own URL, and the candidate is about the
+ * pick's subject (it names a model or product the pick's title or opening names).
+ */
+export function originsFor(pick: Candidate & { binding?: { digest: string } | null }, all: (Candidate & { binding?: { digest: string } | null })[], sourceById: Map<string, Source>, taken: Set<string>, pool: ItemRow[] = []): string[] {
+  const rows = [pick.primary, ...pick.members, ...pick.attached].map((id) => getItem(id)).filter((r): r is ItemRow => !!r)
+  // the recaps in its cluster, and any recap in the window that links the pick's own page
+  const own = new Set(rows.map((r) => linkId(r.url)))
+  const relays = [...rows, ...pool.filter((r) => linksOf(r).some((u) => own.has(linkId(u))))].filter((r) => sourceById.get(r.source_id)?.role === 'aggregator')
+  if (!relays.length) return []
+  const linked = new Set(relays.flatMap(linksOf).map(linkId))
+  const words = new Set(subjectTokens(`${pick.title} ${(readByDigest(pick.binding?.digest) || '').slice(0, 2000)}`))
+  if (!words.size) return []
+  // and the origin is about the pick's product: a recap links many posts on one model; the one
+  // that belongs here names the product the story is about (Raschka ran Qwen4 in llama.cpp)
+  const pr = getItem(pick.primary)
+  const ps = pr ? sourceById.get(pr.source_id) : undefined
+  const product = (ps?.productName ?? pr?.product ?? '').trim().toLowerCase()
+  const titled = new Set(subjectTokens(pick.title))
+  return all
+    .filter((c) => c.storyId !== pick.storyId && !taken.has(c.storyId) && c.eligible !== false)
+    .filter((c) => {
+      const r = getItem(c.primary)
+      if (!r || !linked.has(linkId(r.url))) return false
+      const text = `${c.title} ${readByDigest(c.binding?.digest) || r.content_text || ''}`
+      const theirs = subjectTokens(text.slice(0, 4000))
+      // the story's own subject: its product by name and a model both name, or a name in its title
+      // (GLM-5.4's story is not the origin's home because both mention Qwen4 in passing)
+      if (product) return text.toLowerCase().includes(product) && theirs.some((t) => words.has(t))
+      return theirs.some((t) => titled.has(t))
+    })
+    .map((c) => c.storyId)
+}
+
 /**
  * A candidate as the editor sees it. Names (titles, source and account names, topic matches) are
  * data, in untrusted fields; source ids, kinds, the date in words and the signals are fixed by code.
@@ -278,7 +340,7 @@ export async function editStage(ctx: RunCtx) {
   for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = ineligibleReason(c)
   for (const [id, code] of known) out.cuts[id] = code
   // every reason that is a judgement gets checked against what the item shows, in one call
-  const facts = new Set<CutReason>([NEUTRAL_CUT, 'unfetched', 'too-short', 'not-transcribed', 'post-cut-short'])
+  const facts = new Set<CutReason>([NEUTRAL_CUT, 'unfetched', 'too-short', 'not-transcribed', 'post-cut-short', 'post-unread'])
   const titles = new Map([...ft.candidates, ...(rank.rest ?? [])].map((c) => [c.storyId, c.title]))
   const items: CutCheckItem[] = Object.entries(out.cuts)
     .filter(([, code]) => !facts.has(code))
@@ -292,6 +354,22 @@ export async function editStage(ctx: RunCtx) {
   for (const id of Object.keys(checked.refused)) {
     out.cuts[id] = NEUTRAL_CUT
     delete out.duplicateOf[id]
+  }
+  // A2: the original of a result a kept story's recap relays (the author's own post or article,
+  // a link the reader sent among them) joins that story as a text with its own speaker
+  out.origins = {}
+  const taken = new Set(out.picks.map((p) => p.id))
+  const recaps = [...ft.candidates, ...(rank.rest ?? [])].flatMap((c) => [c.primary, ...c.members, ...c.attached]).map((id) => getItem(id)).filter((r): r is ItemRow => !!r && ctx.sourceById.get(r.source_id)?.role === 'aggregator')
+  for (const p of out.picks) {
+    const pc = byId.get(p.id)
+    if (!pc) continue
+    for (const id of originsFor(pc, ft.candidates, ctx.sourceById, taken, recaps)) {
+      taken.add(id)
+      out.cuts[id] = 'duplicate'
+      out.duplicateOf[id] = p.id
+      out.origins[id] = p.id
+      delete out.refused?.[id]
+    }
   }
   // one subject, one story: a duplicate the cut check confirmed merges into its pick as a secondary source
   out.mergeInto = {}

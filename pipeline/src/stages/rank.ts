@@ -197,6 +197,12 @@ export async function rankStage(ctx: RunCtx) {
   cands.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
   // a video alone is never a story: it goes to the rest, where it is cut as not transcribed
   const writable = cands.filter((c) => !c.listing)
-  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: writable.slice(0, ctx.cfg.candidates), rest: [...writable.slice(ctx.cfg.candidates), ...cands.filter((c) => c.listing)], hnLookups }
+  // a link the reader sent is always a candidate, whatever its score, with no boost (A5): it joins
+  // the ranked list at its own place, past the cap if that is where it scored
+  const sent = (c: Candidate) => !!c.sentByYou || rowsOf([c.primary, ...c.members, ...c.attached]).some((r) => sentByYou(r))
+  const head = writable.slice(0, ctx.cfg.candidates)
+  const tail = writable.slice(ctx.cfg.candidates)
+  const candidates = [...head, ...tail.filter(sent)]
+  const out: RankOut = { clusters: merge.clusters.length, trains, candidates, rest: [...tail.filter((c) => !sent(c)), ...cands.filter((c) => c.listing)], hnLookups }
   return { out, line: `${cands.length} candidates after ${trains} release trains, ${hnLookups} Hacker News lookups, kept top ${out.candidates.length} (scores ${out.candidates[0]?.score.toFixed(1)} to ${out.candidates.at(-1)?.score.toFixed(1)})` }
 }

@@ -324,7 +324,9 @@ export function cachedPost(id: string, now: Date): { post: XPost } | { error: st
       // a pruned post kept only its facts: if it is ever asked for again, it is read again. A
       // cached answer is about the post asked for, or it is not used (read again)
       if (post?.pruned || !Array.isArray(post?.posts)) return null
-      if (post.id !== id && !post.posts.some((x: any) => x?.id === id)) return null
+      // the post asked for must be one of the posts actually held (as a fresh parse requires): an
+      // envelope that says id A but holds only post B is not A
+      if (!post.posts.some((x: any) => x?.id === id)) return null
       return { post: post as XPost }
     } catch {
       return null
