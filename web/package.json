@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@internationalized/date": "3.12.4",
-    "@sveltejs/adapter-node": "5.5.8",
+    "@sveltejs/adapter-node": "6.0.6",
     "@sveltejs/kit": "2.70.4",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@tailwindcss/vite": "4.3.5",
