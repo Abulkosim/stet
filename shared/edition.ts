@@ -223,7 +223,7 @@ export function validateEdition(e: any): string[] {
     if (n.atLeast !== undefined && typeof n.atLeast !== 'boolean') bad(`noise[${i}].atLeast`, 'must be true or false');
   });
   const noiseSum = e.noise.reduce((a: number, n: any) => a + (Number.isInteger(n?.count) ? n.count : 0), 0);
-  if (e.noise.length && noiseSum !== c.routine) bad('noise', 'counts must add up to counts.routine');
+  if (noiseSum !== c.routine) bad('noise', 'counts must add up to counts.routine');
   return out;
 }
 
