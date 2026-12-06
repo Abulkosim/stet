@@ -58,7 +58,7 @@ Codex's final read of the edition published on 2026-12-06 said "not yet" (`docs/
 
 Final verdicts on commit e83d259 (one commit before the last): Codex on the screens, "clean enough for a first release" for The rest, Settings and Share; the impeccable re-test, "fix" with one P2 (critique 33 of 40, audit 18 of 20); Codex on the code, "fix first" on two narrow cases. A closing round answered the P2 and both cases. What is left:
 
-- Settings is heavy. Its own JavaScript is about 77 KB compressed against a 70 KB aim, and on a slow phone (4x CPU) the longest task at load is 176 to 206 ms on a quiet machine and has gone past the 250 ms budget under load.
+- Settings is heavy. Measured on e83d259, its own JavaScript is about 77 KB compressed against a 70 KB aim (the last commit stops the read-only view fetching the select code, about 26 KB less there), and on a slow phone (4x CPU) the longest task at load is 176 to 206 ms on a quiet machine and has gone past the 250 ms budget under load.
 - A select or the zone list loads its code on first use. A click or key during that moment is replayed, but type-ahead on a select is lost until it is live.
 - The rest: the four section links at the top read as plain labels; on changelog rows the summary carries more weight than the release name; a post's title can stop mid-sentence because the source's own text does.
 - Settings: topic word previews are cut mid-word; long page titles in the sent-links list are cut at one line; small uneven gaps remain under the time and zone fields, above "Name (optional)" and below the key-help fold.
