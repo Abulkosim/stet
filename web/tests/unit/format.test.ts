@@ -124,3 +124,20 @@ test('a discussion line only from a whole discussion', () => {
   assert.equal(discussionOf({ points: 12, comments: 3 }), null);
   assert.equal(discussionOf({ points: 12, comments: 3, url: 'javascript:alert(1)' }), null);
 });
+
+test('code with an inner hyphen is one piece, broken only if it cannot fit (review 3, R12)', () => {
+  const [r] = inline('`llama-server`');
+  assert.deepEqual(r.parts, [{ s: 'llama-server', unit: true }]);
+  const [s] = inline('`@ai-sdk/tool-web-fetch`');
+  assert.deepEqual(s.parts, [{ s: '@ai-sdk/', unit: true }, { s: 'tool-web-fetch', unit: true }]);
+  // a flag stays a flag
+  const [f] = inline('`--max-tokens 5`');
+  assert.deepEqual(f.parts, [{ s: '--max-tokens', nb: true }, { s: ' 5' }]);
+});
+
+test('only the hyphenated word is a unit, never the spaces around it; a version number never splits at its dot', () => {
+  const [r] = inline('`/plugin enable browser-use`');
+  assert.deepEqual(r.parts, [{ s: '/plugin enable ' }, { s: 'browser-use', unit: true }]);
+  const [v] = inline('`amazon/ergo-1.0`');
+  assert.deepEqual(v.parts, [{ s: 'amazon/' }, { s: 'ergo-1.0', unit: true }]);
+});

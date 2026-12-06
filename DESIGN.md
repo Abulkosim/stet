@@ -27,11 +27,35 @@ typography:
     fontWeight: 400
     lineHeight: 1.16
     letterSpacing: "-0.015em"
+  display-tablet:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "3.25rem"
+    fontWeight: 400
+    lineHeight: 1.12
+    letterSpacing: "-0.015em"
+  display-widest:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "3.5rem"
+    fontWeight: 400
+    lineHeight: 1.12
+    letterSpacing: "-0.015em"
   headline-lead:
     fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
     fontSize: "calc(1rem + 10px)"
     fontWeight: 400
     lineHeight: "2.0625rem"
+    letterSpacing: "-0.012em"
+  headline-lead-tablet:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "calc(1.25rem + 12px)"
+    fontWeight: 400
+    lineHeight: "2.5rem"
+    letterSpacing: "-0.012em"
+  headline-lead-widest:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "calc(1.25rem + 15px)"
+    fontWeight: 400
+    lineHeight: "2.75rem"
     letterSpacing: "-0.012em"
   headline:
     fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
@@ -39,17 +63,54 @@ typography:
     fontWeight: 400
     lineHeight: "1.75rem"
     letterSpacing: "-0.005em"
+  headline-tablet:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "calc(1rem + 8px)"
+    fontWeight: 400
+    lineHeight: "2rem"
+    letterSpacing: "-0.005em"
   title:
     fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
     fontSize: "min(2rem, 9.5vw)"
     fontWeight: 400
     lineHeight: 1.2
     letterSpacing: "-0.015em"
+  title-tablet:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "2.5rem"
+    fontWeight: 400
+    lineHeight: 1.2
+    letterSpacing: "-0.015em"
+  saved-empty-lead:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "1.3125rem"
+    fontWeight: 400
+    lineHeight: "1.75rem"
   body:
     fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
     fontSize: "1.0625rem"
     fontWeight: 400
     lineHeight: 1.53
+  why-tablet:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "1.125rem"
+    fontWeight: 400
+    lineHeight: 1.55
+  why-widest:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "1.1875rem"
+    fontWeight: 400
+    lineHeight: 1.55
+  quote:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "1.1875rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  reading-small:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.5
   trim-title:
     fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
     fontSize: "calc(0.5rem + 8px)"
@@ -61,9 +122,19 @@ typography:
     fontWeight: 500
     lineHeight: 1
     letterSpacing: "-0.01em"
+  stet-word:
+    fontFamily: '"Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif'
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1
   label:
     fontFamily: '"Schibsted Grotesk", "Schibsted fb1", "Schibsted fb2", sans-serif'
     fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  label-large:
+    fontFamily: '"Schibsted Grotesk", "Schibsted fb1", "Schibsted fb2", sans-serif'
+    fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.45
   label-heading:
@@ -110,6 +181,7 @@ components:
     height: "44px"
   save-saved:
     textColor: "{colors.pencil}"
+    typography: "{typography.stet-word}"
     width: "46px"
     height: "28px"
   delta-line:
@@ -183,10 +255,12 @@ Cool proofing white, near-black ink in four strengths, and one blue pencil. A da
 - **Struck Ink** (#5d626a; dark #878d96): struck words, and nothing else. Clearly quieter than ink (5.66:1 light, 5.43:1 dark) and still readable, because the reader reads what was struck to see what changed.
 - **Rule** (rgb(22 24 27 / 0.13); dark rgb(227 230 233 / 0.15)): every 1px rule: under the opener, over the bottom navigation, between saved items, under a shared cut reason, over the opened cut list.
 - **Underline** (rgb(22 24 27 / 0.38); dark rgb(227 230 233 / 0.42)): link underlines at rest, 1px, offset 0.22em to 0.25em. On hover the underline takes the text colour.
-- **Selection** (rgb(42 77 200 / 0.16); dark rgb(142 165 255 / 0.24)): the browser's text selection only.
+- **Selection** (rgb(42 77 200 / 0.16); dark rgb(142 165 255 / 0.24)): the browser's text selection only. The text cursor is the pencil itself.
+
+In forced-colours (high contrast) mode the pencil becomes the system text colour (`CanvasText`), so every mark stays visible, and the current tab keeps a 2px `CanvasText` border in place of its painted underline.
 
 ### Named Rules
-**The Blue Pencil Rule.** Blue means the editor's hand and nothing else. Never use it for links, buttons, focus, the current tab, topics, hover states or emphasis. The focus ring is ink. Links are ink with a grey underline. The only pencil tint outside a mark is the browser's own text selection.
+**The Blue Pencil Rule.** Blue means the editor's hand and nothing else. Never use it for links, buttons, focus, the current tab, topics, hover states or emphasis. The focus ring is ink. Links are ink with a grey underline. The one allowance is the reader's own selection and text cursor, which take a tint of the pencil. The dark scheme keeps the same single meaning with a lighter pencil.
 
 **The Mark, Not Hue Rule.** State is a mark, never a colour. Saved is a circled "stet", not a blue button. Topics are plain words in the notes, not coloured labels. There is no second accent.
 
@@ -202,16 +276,26 @@ Cool proofing white, near-black ink in four strengths, and one blue pencil. A da
 **Character:** A sturdy, typeset reading serif and a plain grotesque, like a typesetter's galley rather than a magazine. All three faces are self-hosted woff2 in latin and latin-ext subsets, preloaded, with `font-display: optional`. Each fallback carries `size-adjust` and ascent and descent overrides, so a page set in the fallback wraps and sits the same way. Text never swaps after it is painted, and nothing shifts.
 
 ### Hierarchy
-- **Display** (400, min(2.25rem, 10vw), 1.16): the opener's tally. 3.25rem at 1.12 from 720px, 3.5rem from 1440px. On a phone it may use the margin's width, so "From 143 sources," stays on one line down to 320px.
-- **Headline, lead** (400, calc(1rem + 10px), line 2.0625rem): the first story's delta line. calc(1.25rem + 12px) on 2.5rem from 720px; calc(1.25rem + 15px) on 2.75rem from 1440px.
-- **Headline** (400, calc(0.75rem + 9px), line 1.75rem): every other delta line. calc(1rem + 8px) on 2rem from 720px. Deltas on Saved stay at calc(0.75rem + 9px) at every width.
-- **Title** (400, min(2rem, 9.5vw), 1.2): the heading of Saved, empty and error pages. 2.5rem from 720px on state pages.
-- **Body** (400, 1.0625rem, 1.53): why it matters and the opened story. "Why" is 1.125rem at 1.55 from 720px and 1.1875rem from 1440px. A quotation is 1.1875rem at 1.45 with a hanging open quote. Facts are 1rem at 1.5, each led by an en dash in third ink.
-- **Cut title** (400, calc(0.5rem + 8px), line calc(0.75rem + 12px)): titles of cut items. Its reason below is 1rem on 1.5rem, the same ease of reading.
+Every size below is a role in the frontmatter. Sizes that change with the screen are separate roles, named for where they apply.
+
+- **Display** (400, min(2.25rem, 10vw), 1.16): the opener's tally on a phone. On a phone it may use the margin's width, so "From 143 sources," stays on one line down to 320px. **Display, tablet** (3.25rem, 1.12) from 720px; **Display, widest** (3.5rem, 1.12) from 1440px.
+- **Headline, lead** (400, calc(1rem + 10px), line 2.0625rem): the first story's delta line on a phone. **Headline, lead, tablet** (calc(1.25rem + 12px), line 2.5rem) from 720px; **Headline, lead, widest** (calc(1.25rem + 15px), line 2.75rem) from 1440px.
+- **Headline** (400, calc(0.75rem + 9px), line 1.75rem): every other delta line on a phone, and every delta on Saved at every width. **Headline, tablet** (calc(1rem + 8px), line 2rem) from 720px, on Today.
+- **Title** (400, min(2rem, 9.5vw), 1.2): the heading of Saved, and of the no-edition, error, offline and missing pages on a phone. **Title, tablet** (2.5rem, 1.2) from 720px on those state pages; the Saved heading stays at the phone size.
+- **Saved, empty lead** (400, 1.3125rem, line 1.75rem): "Nothing saved yet." on an empty Saved page.
+- **Body** (400, 1.0625rem, 1.53): why it matters, the opened story, paragraphs on state pages, and the end line under the end sign. On iOS the body is set at 1rem and the root size follows the reader's system text size.
+- **Why, tablet** (1.125rem, 1.55) from 720px and **Why, widest** (1.1875rem, 1.55) from 1440px: the "why" paragraph under a headline.
+- **Quote** (400, 1.1875rem, 1.45): a quotation in an opened story, with a hanging open quote.
+- **Reading, small** (400, 1rem, 1.5): the facts in an opened story (each led by an en dash in third ink), the cut list's intro and account lines, and cut reasons (on a 1.5rem line, as easy to read as the title). The line that opens the cut list is this size on 1.3.
+- **Cut title** (400, calc(0.5rem + 8px), line calc(0.75rem + 12px)): titles of cut items. It grows with the reader's text size more slowly than the reasons.
 - **Wordmark** (500, calc(0.5rem + 16px), 1): "Stet", with the stet dots under it.
-- **Label** (Schibsted 400, 0.8125rem, 1.45): the editor's notes, the edition line, the running-head date, cut sources. On wide screens the notes are 0.875rem and the primary source 0.9375rem. Small headings inside an opened story are the same size at 500.
-- **Nav and controls** (Schibsted 400, 0.875rem, 1): tabs, disclosure labels, "Show N more". The current tab is 500.
-- **Code** (Fragment Mono 400, 0.84em, -0.01em, no ligatures): inline code and version numbers. In a headline, why, opened story or cut title, code has line-height 1, so it never makes its line taller. Short code (24 characters or fewer) does not break, except in a column 15em wide or less. A flag such as `--cloud` never breaks inside itself.
+- **Stet word** (Literata 400, 15px, 1): the word inside the circled "stet". It is in pixels so it always fits its 46 x 28px circle.
+- **Label** (Schibsted 400, 0.8125rem, 1.45): the editor's notes on a phone, cut sources, the routine-release note, the Save word and the "Remove from Saved" hint (both on a line of 1), the edition line (1.4) and the running-head date (1.3).
+- **Label, large** (Schibsted 400, 0.875rem, 1.45): notices to the reader, a failed save, the primary source link, the Saved page's subhead and wait line, and, from 1000px, the notes and the edition line. The sources list in an opened story and the routine-release table use it on 1.4. A shared cut reason uses it at 500.
+- **Label heading** (Schibsted 500, 0.8125rem, 1.4): "What changed" and "Sources" inside an opened story, and "Routine releases, counted".
+- **Nav and controls** (Schibsted 400, 0.875rem, 1): tabs, the story's disclosure, "Close details", "Show N more", the loading line. The current tab is 500. The skip link is the same size at 500 on 1.2.
+- **Button** (Schibsted 500, 0.9375rem, 1): the Retry button. From 1000px the same size sets the primary source in the notes (400) and a shared cut reason (500).
+- **Code** (Fragment Mono 400, 0.84em, -0.01em, no ligatures): inline code and version numbers, sized from the text around it. In a headline, why, opened story or cut title, code has line-height 1, so it never makes its line taller.
 
 Numbers are lining everywhere and tabular in counts and tables. `font-synthesis: none`: no faked bold or italic. On iOS the reader's system text size sets the root size (`font: -apple-system-body`); the faces stay Stet's.
 
@@ -220,7 +304,9 @@ Numbers are lining everywhere and tabular in counts and tables. `font-synthesis:
 
 **The One Mono Weight Rule.** Fragment Mono ships at 400 only, on purpose. Code inside an inserted phrase stays at 400 while the words around it are 500. Do not add a second mono weight to fix this, and do not let the browser fake one.
 
-**The Narrow Column Hyphen Rule.** Hyphenation is the remedy for large text only. At the default text size nothing is hyphenated at any width from 320px up. Words may break with a hyphen only when the column is a few words wide, measured in its own em, which grows with the reader's text size: a headline from 13em, running text from 15em, the plain pages from 12em. Cut titles never hyphenate, because a hyphen before the two-line cut-off reads as a word cut in two. Code never hyphenates.
+**The Code Wrapping Rule.** Code never hyphenates and never overflows. It may break after `_`, `/`, `:` and a `.` that is not between digits (a version such as `1.0` never splits), and between the humps of camelCase. A flag such as `--cloud` never breaks inside itself. A word with an inner hyphen (`llama-server`) moves to the next line whole and breaks at its hyphen only when it cannot fit, and it is glued to the punctuation after it. Short code (24 characters or fewer) stays on one line, except in a column 15em wide or less.
+
+**The Narrow Column Hyphen Rule.** Hyphenation is the remedy for large text only. At the default text size nothing is hyphenated at any width from 320px up. Words may break with a hyphen only when the column is a few words wide, measured in its own em, which grows with the reader's text size: a headline from 13em, running text from 15em, the plain pages (state pages, the Saved heading, notices, the end line, the cut intro) from 12em. Cut titles never hyphenate, because a hyphen before the two-line cut-off reads as a word cut in two. Code never hyphenates.
 
 ## Layout
 
@@ -236,7 +322,7 @@ Spacing follows the type, not a scale. On a phone each story has 28px above it p
 ### Named Rules
 **The Headline Only Rule.** On a story, Save narrows the headline's first line and nothing else. The headline keeps the room with a one-line float as wide as the margin; why it matters, the notes and the opened story use the full text width below it. Save's 44px target reaches up into the space above the headline, never down over its second line. A cut item is a two-column grid: its text, then the margin with its Save.
 
-**The Large Text Rule.** Each story, cut item and saved item knows its own width in ems. When the reader's text size leaves it 15em or less, the margin gives its room back: Save moves under the headline at the start of the line, the deletion sign is hidden, and on wide screens the notes return under the story.
+**The Large Text Rule.** The text column holds still at normal sizes. Each story, cut item and saved item knows its own width in ems. When the reader's text size leaves it 15em or less, the margin gives its room back: Save moves under the headline at the start of the line, the deletion sign is hidden, a "From No. N, date" line may break after its comma, and on wide screens the notes return under the story.
 
 **The Margin Notes Rule.** A wide screen is not a phone column with empty sides. From 1000px the apparatus sits beside the story in the notes column. The notes span the story's rows and any extra height they need goes to the last row, so they never space out the story's lines.
 
@@ -270,17 +356,19 @@ Hand-drawn pencil marks on set type, measured from the text and decided before t
 - **Type:** inserted words 500, struck words in struck ink, the rest ink at 400. `text-wrap: wrap`, not `pretty`, so code beside Save does not leave a hole on the first line.
 
 ### Opener
-- **Content:** "From N sources, N items, N stories.", with the items seen struck and the stories kept inserted. The only place the marks describe the editing and not the news.
-- **Edition line:** "No. N · News from the N hours to 07:00 GMT+5" in third-ink label type. Every time on screen is in the edition's zone. Notices (stale edition, broken file, offline copy) follow in ink at 0.875rem, at most 34em wide.
+- **Content:** "From N sources, N items, N stories.", with the items seen struck and the stories kept inserted. The only place the marks describe the editing and not the news. When every item seen was kept there is no edit to show: the opener reads "From N sources, N stories. Nothing was cut." with no marks and nothing to draw.
+- **Spoken:** the heading is named with its sentence as written ("Edition No. N. From N sources, was: N items now: N stories."), so no space is lost beside a hidden label. Story headlines are named the same way.
+- **Edition line:** "No. N · News from the N hours to 07:00 GMT+5" in third-ink label type. Offline it reads "News up to 07:00 GMT+5". Every time on screen is in the edition's zone.
+- **Notices:** the editor's notes to the reader follow the edition line in ink, large label type, at most 34em wide: a stale edition, a broken file (with "What failed" under it), and, only when the service worker serves the copy kept on the device, "No connection. Copy kept at 06:10 GMT+5", with the day when it differs. The offline notice goes when the connection comes back.
 
 ### Save (the reader's mark)
 - **Unsaved:** the word "Save" in second ink, label type, with a 1px grey underline; ink on hover. "Save" everywhere, on stories and on cut items.
 - **Saved:** a circled "stet" (46 x 28px) in the margin: the word in Literata 400 at 15px in pencil, inside a drawn pencil loop at stroke 1.3. No dots under the headline.
-- **Target:** 48px wide and at least 44px tall; its mark ends on the text's right edge. Named from the visible sentence: "Save: ..." and "Saved. Remove: ...". From 1000px, hover or focus on the circled stet shows "Remove from Saved" beside it.
+- **Target:** 48px wide and at least 44px tall; its mark ends on the text's right edge. Named from the visible sentence: "Save: ..." and "Saved. Remove: ...". From 1000px, hover or focus on the circled stet shows "Remove from Saved" beside it, 12px out, clear of the focus ring.
 - **Before paint:** saved ids are read from local storage in the head and applied as CSS before any other script, so a saved story never flashes as unsaved. A failed save is said in the text column under the item.
 
 ### Navigation
-- **Sections:** Today and Saved, in Schibsted 0.875rem. Inactive tabs are third ink; the current tab is ink at 500 with a 2px ink underline under its label, which runs on under the saved count. The count sits beside the label and takes no room, so it never moves it.
+- **Sections:** Today and Saved. This slice ships those two; The rest and Settings join the navigation when they exist. Schibsted 0.875rem. Inactive tabs are third ink; the current tab is ink at 500 with a 2px ink underline under its label, which runs on under the saved count. The count sits beside the label and takes no room, so it never moves it. In forced colours the underline is a 2px border.
 - **Phone:** a fixed two-column bottom bar on the ground with a 1px rule above; each tab at least 44px tall. **720px up:** the same links in the running head, with room for the count kept whether or not there is one.
 - **Running head:** the wordmark with five pencil dots under it at a fixed 4px height, and the long date in second ink.
 
@@ -301,28 +389,28 @@ Deleted matter, below the end, closed by default.
 - **Placement:** below 1000px the end spans both gutters, so it is centred on the screen and not on the text column, one pause of about 76px below the last story. From 1000px it is centred over the reading column, 80px below.
 
 ### Notes (source line)
-- **Content:** the primary source by name, as a link with a 44px target and the outbound mark joined to its last word; then the topic as a plain word and how much was read: "Full text read", "Part of the text read" or "From the listing only".
+- **Content:** the primary source by name, as a link with a 44px target and the outbound mark joined to its last word; then the topic as a plain word and how much was read: "Full text read", "Part of the text read" or "From the listing only". The topic sits here, after the story, never above the headline. On Saved a last line says "From No. N, date" (on a cut item, "Cut from No. N, date"), kept on one line except at large text.
 - **Phone:** under "why", third ink, label type. **Wide:** in the notes column.
 
 ### States
-- **Pages:** empty Saved, error, offline and missing pages use the title style, paragraphs in second ink at most 32em wide, and links. Retry is the one bordered button: 1px ink border, 2px radius, 44px tall, Schibsted 500 at 0.9375rem, a 6% ink fill on hover.
+- **Pages:** empty Saved, error, offline and missing pages use the title style, paragraphs in second ink at most 32em wide, and links. The offline page says one of two things: with no edition on the device, "No connection, and no edition on this device yet."; with one kept, "This page is not available offline." and a link to Today and Saved. The service worker marks which one is true. Retry is the one bordered button: 1px ink border, 2px radius, 44px tall, Schibsted 500 at 0.9375rem, a 6% ink fill on hover.
 - **Loading:** after 250ms, "Loading Today" or "Loading Saved" appears in a line at the top of the screen, over nothing it would move.
 
 ### Motion
 - **Easing:** `cubic-bezier(0.22, 0.8, 0.3, 1)` for everything.
-- **The opener draw:** strike 260ms, loop from 230ms for 190ms, caret from 390ms for 170ms. It plays once per edition per device, only after the app has started and the browser is idle, and never under reduced motion. Its strokes are set and paused before the first paint, so the reader sees the words unmarked, then the pencil.
-- **Answers to the reader:** the stet circle draws in 300ms when they save; a story or the cut list opens in 240ms and closes in 150ms (fade and a 4px to 6px slide); underlines and the Save word change colour in 160ms; the "Remove from Saved" hint fades in 120ms.
+- **The opener draw:** strike 260ms, loop from 230ms for 190ms, caret from 390ms for 170ms. It plays on the first look at each edition on a device, and never under reduced motion. It waits until the app has started and the browser has had two idle periods in a row with 30ms to spare, or about 3 seconds at most. Its strokes are set and paused before the first paint, so the reader sees the words unmarked, then the pencil.
+- **Answers to the reader:** the stet circle draws in 300ms when they save; a story or the cut list opens in 240ms and closes in 150ms (fade and a 4px to 6px slide); underlines and the Save word change colour in 160ms; the "Remove from Saved" hint fades in 120ms. Hover and focus changes stay under 200ms.
 - **Reduced motion:** all of it is off; the final state is shown.
 
 ### Named Rules
-**The One Authored Motion Rule.** The pencil drawing the opener is the only motion the reader did not ask for. The default state is already drawn. Nothing loops or pulses, and nothing animates on scroll.
+**The One Authored Motion Rule.** The pencil drawing the opener, once on the first look at each edition, is the only motion the reader did not ask for. Every other visit, and every story mark, is already drawn at first paint. Nothing loops or pulses, and nothing animates on scroll.
 
 **The Before First Paint Rule.** Marks and saved state are decided before the first frame. The first painted state is final, except for the opener's one draw. Never ship a mark that appears, jumps or swaps after the text is visible.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep blue for the editor's marks only: strike, loop, caret, stet dots, circled stet, deletion sign, end sign, wordmark dots.
+- **Do** keep blue for the editor's marks only: strike, loop, caret, stet dots, circled stet, deletion sign, end sign, wordmark dots. The reader's selection and text cursor may take its tint.
 - **Do** write every delta so it reads true aloud with the struck words skipped, and name the product first.
 - **Do** draw marks as SVG strokes from measured text, in place before the first paint, with the CSS printed marks as the no-script fallback only.
 - **Do** give the loop and the caret their own room, so the struck and inserted phrases never touch, on one line or across a break.
@@ -343,3 +431,4 @@ Deleted matter, below the end, closed by default.
 - **Don't** hyphenate at the default text size, and never hyphenate cut titles or code.
 - **Don't** use cream paper, a red accent, a blackletter masthead or small tracked monospace labels.
 - **Don't** use weights above 500.
+- **Don't** add a font size that is not a role in the frontmatter; add the role first.

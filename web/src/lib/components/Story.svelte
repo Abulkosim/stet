@@ -8,6 +8,7 @@
 	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf, discussionOf } from '$lib/edition/format.ts';
 	import { marks } from '$lib/marks/attach.ts';
 	import DeltaLine from './DeltaLine.svelte';
+	import { deltaParts, spoken } from '$lib/edition/delta.ts';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';
@@ -23,6 +24,8 @@
 	const zone = $derived(zoneOf(edition));
 	const item = $derived(storyItem(story, edition));
 	const name = $derived(plain(deltaText(story.delta)));
+	// what a screen reader hears for the headline: the labels and both states, words apart
+	const heard = $derived(spoken(deltaParts(story.delta)));
 	// a saved story was checked when it was saved, by the validator of that day: read its
 	// optional parts defensively
 	const discussion = $derived(discussionOf(story.discussion));
@@ -87,14 +90,16 @@
 </script>
 
 <article class="story" class:story--lead={lead} id={story.id} aria-labelledby="{story.id}-h">
-	<h2 class="delta" id="{story.id}-h" data-marks={story.id} {@attach marks()}><svg class="marks" aria-hidden="true"></svg><DeltaLine delta={story.delta} /></h2>
+	<!-- named with the sentence as written: a space that ends a line before an insert, or
+	     sits beside a hidden label, is dropped from the accessibility tree (review 3, R3) -->
+	<h2 class="delta" id="{story.id}-h" aria-label={heard} data-marks={story.id} {@attach marks()}><svg class="marks" aria-hidden="true"></svg><DeltaLine delta={story.delta} /></h2>
 	<div class="margin"><SaveControl {item} {name} bind:failed /></div>
 	<SaveError {failed} />
 	<p class="why"><Inline text={why.lead} /></p>
 	<div class="notes">
 		<p class="note-src"><a class="primary" href={story.primary.url} aria-label="{story.primary.name}, the primary source"><Name text={story.primary.name} out /></a></p>
 		<p class="note"><span>{story.topic}</span> <span class="evidence">{evidenceLine(story.evidence)}</span></p>
-		{#if from}<p class="note nb">From No. {edition.number}, {dayMonth(edition.date)}</p>{/if}
+		{#if from}<p class="note note-from">From&nbsp;No.&nbsp;{edition.number}, {dayMonth(edition.date).replace(' ', '\u00A0')}</p>{/if}
 	</div>
 	<details class="more" bind:this={details} ontoggle={() => details.open && reveal()}>
 		<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{sources === 1 ? 'Details and source' : `Details and ${plural(sources, 'source', 'sources')}`}</span></summary>

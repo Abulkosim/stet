@@ -3,7 +3,10 @@
 /** A piece of code between two places a line may break; `nb`: it never breaks inside (a flag, "--cloud"). */
 export interface CodePart {
   s: string;
+  /** a flag ("--cloud"): never breaks */
   nb?: true;
+  /** a piece with an inner hyphen ("llama-server"): breaks only when it cannot fit its line */
+  unit?: true;
 }
 
 /** A run of inline text: plain words or inline code (written between backticks). */
@@ -40,7 +43,8 @@ export function inline(text: string): Inline[] {
 // a flag: one or two dashes and its word, after a space or at the start
 const FLAG = /(?<=^|\s)-{1,2}[A-Za-z][\w-]*/g;
 // code may break after _ / . : and between the humps of camelCase
-const BREAK = /(?<=\S[_/.:])(?=\S)|(?<=[a-z])(?=[A-Z])/;
+// (a dot between digits is part of a version number: "1.0" never splits)
+const BREAK = /(?<=\S[_/:])(?=\S)|(?<=\S\.)(?=[^\s\d])|(?<=[a-z])(?=[A-Z])/;
 
 function codeRun(s: string): Inline {
   // Code may break after _ / . : and between the humps of camelCase, so it never
@@ -48,7 +52,20 @@ function codeRun(s: string): Inline {
   // ("--cloud", "-p") is one piece that never breaks, so its dashes stay with its word.
   const parts: CodePart[] = [];
   const plain = (x: string) => {
-    for (const p of x.split(BREAK)) if (p) parts.push({ s: p });
+    // a word with an inner hyphen ("llama-server") is kept whole unless it cannot fit (app.css .unit)
+    for (const p of x.split(BREAK)) {
+      let text = '';
+      for (const w of p.split(/(\s+)/)) {
+        if (!/\w-\w/.test(w)) {
+          text += w;
+          continue;
+        }
+        if (text) parts.push({ s: text });
+        text = '';
+        parts.push({ s: w, unit: true });
+      }
+      if (text) parts.push({ s: text });
+    }
   };
   let at = 0;
   for (const m of s.matchAll(FLAG)) {
@@ -57,7 +74,7 @@ function codeRun(s: string): Inline {
     at = m.index! + m[0].length;
   }
   if (at < s.length) plain(s.slice(at));
-  const split = parts.length > 1 || parts.some((p) => p.nb) ? { parts } : {};
+  const split = parts.length > 1 || parts.some((p) => p.nb || p.unit) ? { parts } : {};
   // short code stays on one line, except at large text sizes (see app.css)
   if (s.length <= SHORT_CODE) return { code: true, s, nb: true, ...split };
   return { code: true, s, ...split }; // long code wraps at its spaces, or at its break points

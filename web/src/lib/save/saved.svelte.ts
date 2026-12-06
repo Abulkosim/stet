@@ -5,7 +5,9 @@ import type { Edition } from '$shared/edition.ts';
 
 let store: SaveStore | null = null;
 let starting: Promise<void> | null = null;
-let items = $state<SavedItem[]>([]);
+// raw: the list is replaced, never changed in place, and its items go back to the store
+// as they are; the store copies whatever it is handed to plain data as well (store.ts)
+let items = $state.raw<SavedItem[]>([]);
 let ready = $state(false);
 
 function local(): Storage | undefined {

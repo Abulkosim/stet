@@ -94,6 +94,20 @@ async function offlinePage(): Promise<Response> {
   return res ?? new Response('No connection.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
+/**
+ * Offline, a page that is not on the device. With Today kept, the offline page is marked
+ * (<html data-elsewhere>) so it says only that this page is not available offline and
+ * leads to Today; with nothing kept, it says there is no edition yet.
+ */
+async function notKept(): Promise<Response> {
+  const page = await offlinePage();
+  if (!(await (await caches.open(PAGES)).match(TODAY)) || !page.ok) return page;
+  const html = (await page.text()).replace('<html lang="en"', '<html lang="en" data-elsewhere');
+  const headers = new Headers(page.headers);
+  headers.delete('content-length');
+  return new Response(html, { status: 200, headers });
+}
+
 /** The network's answer, or null when it fails or takes longer than NETWORK_WAIT. */
 function network(request: Request): { soon: Promise<Response | null>; late: Promise<Response | null> } {
   const late = fetch(request).then(
@@ -164,6 +178,6 @@ sw.addEventListener('fetch', (event) => {
     return;
   }
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match(url.pathname, { cacheName: SHELL })) ?? offlinePage()));
+    event.respondWith(fetch(request).catch(async () => (await caches.match(url.pathname, { cacheName: SHELL })) ?? notKept()));
   }
 });

@@ -43,7 +43,7 @@
 <main id="content" class="saved">
 	<div class="saved-head">
 		<h1>Saved</h1>
-		{#if loaded && shown.length}<p>{plural(count, 'item', 'items')} kept on this device, newest first{#if removed}; {removed} just removed, still listed until you leave this page{/if}.</p>{/if}
+		{#if loaded && shown.length}<p>{#if count}{plural(count, 'item', 'items')} kept on this device, newest first{:else}Nothing is kept on this device now{/if}{#if removed};{' '}{removed} just removed, still listed until you leave this page{/if}.</p>{/if}
 	</div>
 	{#if loaded}
 		{#if shown.length}

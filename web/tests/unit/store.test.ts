@@ -110,3 +110,27 @@ test('items saved by the first version are kept, and made whole by their own edi
   const again = await createStore(localBackend(ls as unknown as Storage));
   assert.ok(isWhole(again.list()[0]));
 });
+
+test('reactive proxies never reach the backend: an item handed back by the page is saved as plain data', async () => {
+  // like IndexedDB: the backend clones what it is given, and a Proxy cannot be cloned
+  const kept = new Map<string, SavedItem>();
+  const cloning: Backend = {
+    ...memoryBackend(),
+    put: async (it) => void kept.set(it.id, structuredClone(it)),
+    all: async () => [...kept.values()],
+    delete: async (id) => void kept.delete(id),
+  };
+  const deep = <T extends object>(o: T): T =>
+    new Proxy(o, { get: (t, k) => { const v = Reflect.get(t, k); return v && typeof v === 'object' ? deep(v) : v; } });
+  const s = await createStore(cloning);
+  const story = storyItem(fixture.stories[0], fixture);
+  const trim = trimItem(fixture.trims[0], fixture);
+  for (const it of [story, trim]) {
+    assert.equal(await s.toggle(deep(it)), true);
+    assert.equal(await s.toggle(deep(it)), false);
+    assert.equal(await s.toggle(deep({ ...it })), true, 'saved again after an unsave');
+  }
+  await s.replace([deep({ ...s.list()[0] })]);
+  const again = await createStore(cloning);
+  assert.deepEqual(again.list().map((i) => i.id).sort(), [story.id, trim.id].sort());
+});

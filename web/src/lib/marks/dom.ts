@@ -122,10 +122,21 @@ function startWhenIdle(svg: SVGSVGElement) {
   const go = () => {
     if (started) return;
     started = true;
-    const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number }).requestIdleCallback;
+    type Deadline = { timeRemaining(): number; didTimeout: boolean };
+    const idle = (window as unknown as { requestIdleCallback?: (f: (d: Deadline) => void, o: { timeout: number }) => number }).requestIdleCallback;
     const draw = () => svg.removeAttribute('data-wait');
-    if (idle) idle(draw, { timeout: 1200 });
-    else setTimeout(draw, 120);
+    if (!idle) return void setTimeout(draw, 120);
+    // a real pause: an idle period with room to spare, twice in a row, so the draw does not
+    // start in a gap between two pieces of start-up work (review 3, R8); after about three
+    // seconds it draws anyway
+    let calm = 0;
+    const t0 = performance.now();
+    const wait = (d: Deadline) => {
+      calm = d.timeRemaining() >= 30 ? calm + 1 : 0;
+      if (calm >= 2 || performance.now() - t0 > 3000) draw();
+      else idle(wait, { timeout: 1000 });
+    };
+    idle(wait, { timeout: 1000 });
   };
   if ((window as unknown as { __stetReady?: boolean }).__stetReady) go();
   else {

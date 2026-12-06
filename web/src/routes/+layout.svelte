@@ -15,10 +15,16 @@
 		};
 		sw?.addEventListener('message', said);
 		sw?.startMessages();
+		// the connection is back: the "No connection" notice goes
+		const back = () => document.documentElement.removeAttribute('data-offline');
+		addEventListener('online', back);
 		// the page is whole: the opener's pencil may draw once the browser is idle (see $lib/marks/dom.ts)
 		(window as unknown as { __stetReady?: boolean }).__stetReady = true;
 		dispatchEvent(new Event('stet:ready'));
-		return () => sw?.removeEventListener('message', said);
+		return () => {
+			sw?.removeEventListener('message', said);
+			removeEventListener('online', back);
+		};
 	});
 	const current = $derived(page.url.pathname === '/' ? 'today' : page.url.pathname === '/saved' ? 'saved' : null);
 

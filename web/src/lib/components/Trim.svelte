@@ -27,5 +27,5 @@
 	<div class="margin"><SaveControl {item} name={plain(trim.title)} bind:failed /></div>
 	<SaveError {failed} />
 	{#if reason}<p class="trim-why">{trim.why}</p>{/if}
-	<p class="trim-src"><Name text={trim.source} />{#if from}<span class="nb">Cut from No. {edition.number}, {dayMonth(edition.date)}</span>{/if}</p>
+	<p class="trim-src"><Name text={trim.source} />{#if from}<span class="trim-from">Cut&nbsp;from&nbsp;No.&nbsp;{edition.number}, {dayMonth(edition.date).replace(' ', '\u00A0')}</span>{/if}</p>
 </article>

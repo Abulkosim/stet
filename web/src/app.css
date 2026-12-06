@@ -205,6 +205,15 @@ code {
 code.nb { white-space: nowrap; }
 /* a flag never breaks: its dashes stay with its word, at any text size */
 code .flag { white-space: nowrap; }
+/* code with an inner hyphen moves to the next line whole, and breaks at its hyphen only
+   when it cannot fit at all (Runs.svelte glues it to the punctuation after it) */
+code .unit { display: inline-block; max-width: 100%; }
+/* short code never breaks at the normal size: there a box would let a line break beside it */
+code.nb .unit { display: inline; }
+/* in a link title the underline must run through it: an inline box there */
+.trim-title code .unit, .trim-title code.nb .unit.unit { display: inline; }
+.glue { white-space: nowrap; }
+.glue > code:not(.nb), .glue .unit { white-space: normal; }
 /* short code keeps its break points for large text only (see the container query below) */
 code.nb wbr { display: none; }
 .nb { white-space: nowrap; }
@@ -222,6 +231,7 @@ main { container: col / inline-size; }
 .stories > li, .saved-list > li, .trims li:not(.trim-group) { container: item / inline-size; }
 @container col (max-width: 15em) {
   code.nb { white-space: normal; }
+  code.nb .unit.unit { display: inline-block; }
   code.nb wbr { display: inline; }
 }
 
@@ -238,7 +248,7 @@ main { container: col / inline-size; }
   .why, .more-body p, .more-body li, .trim-why { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
 }
 @container col (max-width: 12em) {
-  .state h1, .state > p, .saved-head h1, .saved-head > p, .cut-intro, .notice, .end-line, .noise-note { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+  .state h1, :is(.state, .state > div) > p, .saved-head h1, .saved-head > p, .cut-intro, .notice, .end-line, .noise-note { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
 }
 
 .vh {
@@ -453,6 +463,8 @@ del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
 /* online, the edition line says the window; offline, beside the time the copy was kept,
    it labels the cutoff plainly */
 html[data-offline] .online-only, html:not([data-offline]) .offline-only { display: none; }
+/* the offline page: no edition kept, or this page only is not (service-worker.ts) */
+html[data-elsewhere] .when-nothing-kept, html:not([data-elsewhere]) .when-elsewhere { display: none; }
 
 /* the editor's note to the reader: offline, an old edition, a broken file */
 .notice {
@@ -652,6 +664,7 @@ html:not([data-offline]) .notice--offline { display: none; }
 /* Large text: the column holds only a few words, so the margin gives its room back and
    the save control sits under the headline, at the start of the line. */
 @container item (max-width: 15em) {
+  .trim-src > .trim-from, p.note-from { white-space: normal; }
   .trim, .saved-empty { grid-template-columns: minmax(0, 1fr); }
   .margin { grid-column: 1; grid-row: auto; height: auto; justify-items: start; }
   .story > .margin { position: static; width: auto; height: auto; }
@@ -780,7 +793,10 @@ html:not([data-offline]) .notice--offline { display: none; }
 .trim-why { margin-top: 4px; font-size: 1rem; line-height: 1.5rem; color: var(--ink-2); }
 .trim-why::first-letter { text-transform: uppercase; }
 .trim-src { margin-top: 4px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
-.trim-src .nb::before { content: "\00B7"; margin-left: 0.45em; margin-right: 0.45em; }
+/* "Cut from No. 1, 6 December" reads on one line; at a large text size it may break
+   after the comma, and only there (the rest is joined by no-break spaces) */
+.trim-from, .note-from { white-space: nowrap; }
+.trim-src > .trim-from::before { content: "\00B7"; margin-left: 0.45em; margin-right: 0.45em; }
 
 .noise-h { margin-top: 40px; font: 500 0.8125rem/1.4 var(--sans); }
 .noise {
@@ -807,8 +823,8 @@ html:not([data-offline]) .notice--offline { display: none; }
   letter-spacing: -0.015em;
   max-width: 16em;
 }
-.state > p { margin-top: 16px; color: var(--ink-2); max-width: 32em; }
-.state > p:first-of-type { margin-top: 20px; }
+:is(.state, .state > div) > p { margin-top: 16px; color: var(--ink-2); max-width: 32em; }
+:is(.state, .state > div) > p:first-of-type { margin-top: 20px; }
 .retry {
   appearance: none;
   min-height: 44px;
@@ -885,7 +901,8 @@ html:not([data-offline]) .notice--offline { display: none; }
   .save { position: relative; }
   .save[aria-pressed="true"]::after {
     content: "Remove from Saved";
-    position: absolute; left: calc(100% + 6px); top: 50%;
+    /* clear of the focus ring (3px out, 2px wide) by 7px */
+    position: absolute; left: calc(100% + 12px); top: 50%;
     transform: translateY(-50%);
     white-space: nowrap;
     font: 400 0.8125rem/1 var(--sans);
@@ -896,8 +913,8 @@ html:not([data-offline]) .notice--offline { display: none; }
   }
   .save[aria-pressed="true"]:is(:hover, :focus-visible)::after { opacity: 1; }
   .group-why { font-size: 0.9375rem; }
-  .saved-item .trim-src .nb { display: block; margin-top: 2px; }
-  .saved-item .trim-src .nb::before { display: none; }
+  .saved-item .trim-src > .trim-from { display: block; margin-top: 2px; }
+  .saved-item .trim-src > .trim-from::before { display: none; }
   /* the editor's note to the reader stands clear of the opener's last line and its caret */
   .opener > .notice { margin-top: 24px; }
   .note > span { display: block; }
@@ -931,4 +948,13 @@ html:not([data-offline]) .notice--offline { display: none; }
   .more[open] > .more-body, .more.closing > .more-body,
   .cut[open] > .cut-body, .cut.closing > .cut-body { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
   a, .save-word, .primary > .name, .trim-title, .save::after { transition: none; }
+}
+
+/* ------------------------------------------------------------------ forced colours */
+/* High contrast themes: the editor's marks take the system's text colour, and the current
+   tab, whose underline is a painted box the theme would hide, keeps a border instead. */
+@media (forced-colors: active) {
+  :root { --pencil: CanvasText; }
+  .tabs a[aria-current="page"] .tab { border-bottom: 2px solid CanvasText; }
+  .tabs a[aria-current="page"] .tab::after, .tabs a[aria-current="page"] .count:not(:empty)::after { display: none; }
 }

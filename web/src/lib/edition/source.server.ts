@@ -1,5 +1,6 @@
 // Reads the edition the pipeline published, through the manifest (shared/manifest.ts).
-// The data folder is STET_DATA_DIR, or ../data from where the server runs.
+// The data folder is STET_DATA_DIR. A server started without it shows "no edition yet"
+// and says once, in its log, that STET_DATA_DIR is not set.
 //
 // data/editions/manifest.json names the edition file and its sha256. The app checks the
 // manifest, reads the file it names (only ever under data/editions/archive/), checks the
@@ -7,8 +8,10 @@
 // tries the manifest's earlier editions in order and shows the first good one as "the
 // last good edition". Nothing else in data/editions/ is read.
 //
-// With no STET_DATA_DIR and no manifest yet, the app runs on the fixture, so it can be
-// built and looked at before the pipeline has run.
+// In development only (vite dev, or STET_FIXTURE=1 as the walk and the tests set it),
+// with no STET_DATA_DIR the folder is ../data, and with no manifest there yet the app
+// runs on the design fixture, so it can be looked at before the pipeline has run. A
+// production server never shows the fixture as if it were today's edition.
 
 import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -28,11 +31,24 @@ interface Read {
   problems: string[];
 }
 
-export function dataDir(): { dir: string; explicit: boolean } {
-  const env = process.env.STET_DATA_DIR;
-  if (env) return { dir: resolve(env), explicit: true };
-  return { dir: resolve(process.cwd(), '../data'), explicit: false };
+export interface Where {
+  /** the data folder, or null: none was named and this is not development */
+  dir: string | null;
+  /** named by STET_DATA_DIR */
+  explicit: boolean;
+  /** development: the design fixture stands in when there is no manifest */
+  fixture: boolean;
 }
+
+const viteDev = (): boolean => !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
+
+export function dataDir(env: Record<string, string | undefined> = process.env, dev = viteDev()): Where {
+  if (env.STET_DATA_DIR) return { dir: resolve(env.STET_DATA_DIR), explicit: true, fixture: false };
+  const fixture = dev || env.STET_FIXTURE === '1';
+  return { dir: fixture ? resolve(process.cwd(), '../data') : null, explicit: false, fixture };
+}
+
+let warned = false;
 
 const FIXTURE = resolve(process.cwd(), 'tests/fixtures/edition.json');
 
@@ -92,13 +108,18 @@ function shown(edition: Edition, now: Date, servedAt: string): View {
   return { state: age > STALE_HOURS * 3_600_000 ? 'stale' : 'ok', edition, servedAt };
 }
 
-export function loadView(now = new Date(), where = dataDir()): View {
+export function loadView(now = new Date(), where: Where = dataDir()): View {
   const servedAt = now.toISOString();
-  const { dir, explicit } = where;
+  const { dir, explicit, fixture } = where;
+  if (!dir) {
+    if (!warned) console.warn('stet: STET_DATA_DIR is not set, so there is no edition to show. Set it to the pipeline\'s data folder (the one holding editions/manifest.json).');
+    warned = true;
+    return { state: 'none', servedAt };
+  }
   const editions = join(dir, 'editions');
   const mfile = join(editions, 'manifest.json');
   if (!existsSync(mfile)) {
-    if (explicit || !existsSync(FIXTURE)) return { state: 'none', servedAt };
+    if (explicit || !fixture || !existsSync(FIXTURE)) return { state: 'none', servedAt };
     const r = readFixture();
     return r.edition ? shown(r.edition, now, servedAt) : { state: 'invalid', problems: r.problems, file: 'the fixture', fallback: null, servedAt };
   }

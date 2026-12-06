@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T02:37:32Z",
+  "generatedAt": "2026-12-06T03:34:52Z",
   "title": "Design System: Stet",
   "extensions": {
     "colorMeta": {
@@ -263,6 +263,58 @@
       "code": {
         "displayName": "Code",
         "purpose": "Inline code and version numbers. One weight, 400."
+      },
+      "display-tablet": {
+        "displayName": "Display, tablet",
+        "purpose": "The tally from 720px."
+      },
+      "display-widest": {
+        "displayName": "Display, widest",
+        "purpose": "The tally from 1440px."
+      },
+      "headline-lead-tablet": {
+        "displayName": "Headline, lead, tablet",
+        "purpose": "The lead story's delta from 720px."
+      },
+      "headline-lead-widest": {
+        "displayName": "Headline, lead, widest",
+        "purpose": "The lead story's delta from 1440px."
+      },
+      "headline-tablet": {
+        "displayName": "Headline, tablet",
+        "purpose": "Other deltas on Today from 720px."
+      },
+      "title-tablet": {
+        "displayName": "Title, tablet",
+        "purpose": "State page headings from 720px."
+      },
+      "saved-empty-lead": {
+        "displayName": "Saved, empty lead",
+        "purpose": "\"Nothing saved yet.\" on an empty Saved page."
+      },
+      "why-tablet": {
+        "displayName": "Why, tablet",
+        "purpose": "The why paragraph from 720px."
+      },
+      "why-widest": {
+        "displayName": "Why, widest",
+        "purpose": "The why paragraph from 1440px."
+      },
+      "quote": {
+        "displayName": "Quote",
+        "purpose": "A quotation in an opened story."
+      },
+      "reading-small": {
+        "displayName": "Reading, small",
+        "purpose": "Facts, the cut list intro and account, cut reasons, the cut list summary."
+      },
+      "stet-word": {
+        "displayName": "Stet word",
+        "purpose": "The word inside the circled stet, in pixels to fit its circle."
+      },
+      "label-large": {
+        "displayName": "Label, large",
+        "purpose": "Notices, a failed save, the primary source, wide notes, sources, the routine-release table."
       }
     },
     "shadows": [],
@@ -429,7 +481,7 @@
     "rules": [
       {
         "name": "The Blue Pencil Rule",
-        "body": "Blue means the editor's hand and nothing else. Never use it for links, buttons, focus, the current tab, topics, hover states or emphasis. The focus ring is ink. Links are ink with a grey underline. The only pencil tint outside a mark is the browser's own text selection.",
+        "body": "Blue means the editor's hand and nothing else. Never use it for links, buttons, focus, the current tab, topics, hover states or emphasis. The focus ring is ink. Links are ink with a grey underline. The one allowance is the reader's own selection and text cursor, which take a tint of the pencil. The dark scheme keeps the same single meaning with a lighter pencil.",
         "section": "colors"
       },
       {
@@ -453,8 +505,13 @@
         "section": "typography"
       },
       {
+        "name": "The Code Wrapping Rule",
+        "body": "Code never hyphenates and never overflows. It may break after `_`, `/`, `:` and a `.` that is not between digits (a version such as `1.0` never splits), and between the humps of camelCase. A flag such as `--cloud` never breaks inside itself. A word with an inner hyphen (`llama-server`) moves to the next line whole and breaks at its hyphen only when it cannot fit, and it is glued to the punctuation after it. Short code (24 characters or fewer) stays on one line, except in a column 15em wide or less.",
+        "section": "typography"
+      },
+      {
         "name": "The Narrow Column Hyphen Rule",
-        "body": "Hyphenation is the remedy for large text only. At the default text size nothing is hyphenated at any width from 320px up. Words may break with a hyphen only when the column is a few words wide, measured in its own em, which grows with the reader's text size: a headline from 13em, running text from 15em, the plain pages from 12em. Cut titles never hyphenate, because a hyphen before the two-line cut-off reads as a word cut in two. Code never hyphenates.",
+        "body": "Hyphenation is the remedy for large text only. At the default text size nothing is hyphenated at any width from 320px up. Words may break with a hyphen only when the column is a few words wide, measured in its own em, which grows with the reader's text size: a headline from 13em, running text from 15em, the plain pages (state pages, the Saved heading, notices, the end line, the cut intro) from 12em. Cut titles never hyphenate, because a hyphen before the two-line cut-off reads as a word cut in two. Code never hyphenates.",
         "section": "typography"
       },
       {
@@ -464,7 +521,7 @@
       },
       {
         "name": "The Large Text Rule",
-        "body": "Each story, cut item and saved item knows its own width in ems. When the reader's text size leaves it 15em or less, the margin gives its room back: Save moves under the headline at the start of the line, the deletion sign is hidden, and on wide screens the notes return under the story.",
+        "body": "The text column holds still at normal sizes. Each story, cut item and saved item knows its own width in ems. When the reader's text size leaves it 15em or less, the margin gives its room back: Save moves under the headline at the start of the line, the deletion sign is hidden, a \"From No. N, date\" line may break after its comma, and on wide screens the notes return under the story.",
         "section": "layout"
       },
       {
@@ -479,7 +536,7 @@
       },
       {
         "name": "The One Authored Motion Rule",
-        "body": "The pencil drawing the opener is the only motion the reader did not ask for. The default state is already drawn. Nothing loops or pulses, and nothing animates on scroll.",
+        "body": "The pencil drawing the opener, once on the first look at each edition, is the only motion the reader did not ask for. Every other visit, and every story mark, is already drawn at first paint. Nothing loops or pulses, and nothing animates on scroll.",
         "section": "components"
       },
       {
@@ -489,7 +546,7 @@
       }
     ],
     "dos": [
-      "Do keep blue for the editor's marks only: strike, loop, caret, stet dots, circled stet, deletion sign, end sign, wordmark dots.",
+      "Do keep blue for the editor's marks only: strike, loop, caret, stet dots, circled stet, deletion sign, end sign, wordmark dots. The reader's selection and text cursor may take its tint.",
       "Do write every delta so it reads true aloud with the struck words skipped, and name the product first.",
       "Do draw marks as SVG strokes from measured text, in place before the first paint, with the CSS printed marks as the no-script fallback only.",
       "Do give the loop and the caret their own room, so the struck and inserted phrases never touch, on one line or across a break.",
@@ -509,7 +566,8 @@
       "Don't add motion on load beyond the opener's draw, and nothing that loops or pulses.",
       "Don't hyphenate at the default text size, and never hyphenate cut titles or code.",
       "Don't use cream paper, a red accent, a blackletter masthead or small tracked monospace labels.",
-      "Don't use weights above 500."
+      "Don't use weights above 500.",
+      "Don't add a font size that is not a role in the frontmatter; add the role first."
     ]
   }
 }

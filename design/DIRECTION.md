@@ -83,6 +83,7 @@ It is the literal reading of the name, and proof or newspaper looks are a common
 22. The topic sits with the source notes, after the story, not above the headline.
 23. The text column holds still at normal sizes. At large text sizes the margin gives its room back and the save control moves under the headline.
 24. This slice ships Today and Saved. The rest and Settings join the navigation when they exist.
+25. The cut list opens and closes the way a story does. When nothing was cut, the opener states the count plainly with no marks.
 
 FORM: grounded candidate 1 of 7 (the owner's pick card). seed:b711ea1fc9d3efa5
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

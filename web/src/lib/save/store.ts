@@ -212,6 +212,15 @@ export interface SaveStore {
  * if a write fails the change is rolled back. The ids are mirrored to `mirror` (if given)
  * so the page can show saved state before any script that reads IndexedDB has run.
  */
+/**
+ * Plain data from whatever the page hands over. Items come back from the page as reactive
+ * state (Svelte proxies), which IndexedDB cannot clone; a saved item is JSON by design
+ * (strings, numbers, arrays and objects), so a JSON copy is exact and never a proxy.
+ */
+export function plain<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
 export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setItem'>): Promise<SaveStore> {
   let items = newestFirst(await backend.all());
   const sync = () => {
@@ -240,7 +249,7 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
         }
         return false;
       }
-      const saved: SavedItem = { ...item, savedAt: now.toISOString() };
+      const saved: SavedItem = { ...plain(item), savedAt: now.toISOString() };
       items = newestFirst([saved, ...items]);
       sync();
       try {
@@ -257,7 +266,7 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
       sync();
     },
     async replace(next) {
-      for (const it of next) {
+      for (const it of plain(next)) {
         if (!items.some((i) => i.id === it.id)) continue;
         await backend.put(it);
         items = newestFirst(items.map((i) => (i.id === it.id ? it : i)));

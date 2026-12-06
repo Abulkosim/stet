@@ -112,3 +112,20 @@ test('the fragment check catches what the review found', () => {
   assert.ok(fragmentProblems({ kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 moves to ' }, { t: 'del', s: 'the old flow' }] }).length > 0);
   assert.deepEqual(fragmentProblems({ kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 applies your approval settings to `codex exec`' }, { t: 'del', s: ', except in new chats' }, { t: 'text', s: '.' }] }), []);
 });
+
+test('an insert right after a struck phrase gets its room from the space between them, not a margin (review 3, R5)', () => {
+  const parts = deltaParts({
+    kind: 'changed',
+    segments: [
+      { t: 'text', s: "Anthropic and OpenAI's systems migration " },
+      { t: 'del', s: 'is several years out ' },
+      { t: 'ins', s: 'moves to the first half of 2027' },
+      { t: 'text', s: '.' },
+    ],
+  } as never);
+  assert.deepEqual(parts.map((p) => p.tag), ['text', 'del', 'room', 'ins', 'text']);
+  assert.equal(parts[1].runs.map((r) => r.s).join(''), 'is several years out');
+  assert.equal(parts[1].spaced, true);
+  // every character is still there, in order
+  assert.equal(parts.map((p) => p.runs.map((r) => r.s).join('')).join(''), "Anthropic and OpenAI's systems migration is several years out moves to the first half of 2027.");
+});

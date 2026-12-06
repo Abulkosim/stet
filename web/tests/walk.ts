@@ -23,6 +23,7 @@ import type { Browser, BrowserContext, Page, Route } from 'playwright-core';
 import { launch } from './browser.ts';
 import { fragmentProblems } from './fragment.ts';
 import { validateEdition, deltaText } from '../../shared/edition.ts';
+import { deltaParts, spoken } from '../src/lib/edition/delta.ts';
 import { validateManifest, MANIFEST_SCHEMA } from '../../shared/manifest.ts';
 import { createHash } from 'node:crypto';
 
@@ -135,11 +136,18 @@ const long = structuredClone(fresh);
   long.counts.cut = long.trims.length + long.counts.routine;
   long.counts.merged -= extra.length;
 }
+// review 3, R15: an edition where nothing was cut or merged: every item seen was kept
+const uncut = structuredClone(fresh);
+uncut.trims = [];
+uncut.noise = [];
+uncut.counts = { ...uncut.counts, routine: 0, cut: 0, merged: 0, itemsSeen: uncut.counts.kept };
 const dirs = {
   fresh: dataDir('fresh', [fresh]),
   next: dataDir('next', [next, fresh]),
   kinds: dataDir('kinds', [kinds]),
   long: dataDir('long', [long]),
+  older: dataDir('older', [yesterday]),
+  uncut: dataDir('uncut', [uncut]),
   stale: dataDir('stale', [{ ...fresh, generatedAt: hoursAgo(50) }]),
   none: dataDir('none', [fresh], { manifest: false }),
   invalid: dataDir('invalid', [broken]),
@@ -159,7 +167,7 @@ async function serve(dataDirPath: string) {
   await stop();
   server = spawn(process.execPath, ['server.js'], {
     cwd: web,
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', ORIGIN: BASE, STET_DATA_DIR: dataDirPath },
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', ORIGIN: BASE, STET_DATA_DIR: dataDirPath, STET_FIXTURE: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 100; i++) {
@@ -635,7 +643,7 @@ const OUTBOUND = () => {
 const OVERLAP = () => {
   const out: string[] = [];
   const rg = document.createRange();
-  for (const b of document.querySelectorAll<HTMLElement>('.sources li, .notes > p, .trim, .edition-line, .saved-head, .cut-intro, .account, .runhead, .end, .more-body > p, .facts li, .state > p, .why, .group-why, .notice')) {
+  for (const b of document.querySelectorAll<HTMLElement>('.sources li, .notes > p, .trim, .edition-line, .saved-head, .cut-intro, .account, .runhead, .end, .more-body > p, .facts li, .state > p, .state > div > p, .why, .group-why, .notice')) {
     if (!b.getClientRects().length) continue;
     const rects: DOMRect[] = [];
     const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
@@ -766,6 +774,128 @@ const TRIM_TARGETS = () => {
 };
 
 /** Review N6: a flag in code ("--cloud", "-p") is never broken, and its dashes stay with its word. */
+/** No line starts with a full stop, comma, colon or semicolon left behind by the line before. */
+const PUNCTSTART = () => {
+  const out: string[] = [];
+  const rg = document.createRange();
+  for (const block of document.querySelectorAll<HTMLElement>('h1, h2, h3, p, li, th, td')) {
+    if (!block.getClientRects().length || block.querySelector('h1, h2, h3, p, li')) continue;
+    // lines: glyphs in reading order; a glyph whose middle is below the current line's box starts the next
+    const lines: { top: number; bottom: number; x: number; c: string }[] = [];
+    const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh, svg, [hidden]')) continue;
+      for (let i = 0; i < t.data.length; i++) {
+        if (/\s/.test(t.data[i])) continue;
+        rg.setStart(t, i);
+        rg.setEnd(t, i + 1);
+        const r = rg.getBoundingClientRect();
+        if (!r.width) continue;
+        const mid = (r.top + r.bottom) / 2;
+        const cur = lines[lines.length - 1];
+        if (cur && mid > cur.top && mid < cur.bottom) {
+          if (r.left < cur.x) { cur.x = r.left; cur.c = t.data[i]; }
+        } else lines.push({ top: r.top, bottom: r.bottom, x: r.left, c: t.data[i] });
+      }
+    }
+    lines.slice(1).forEach((l) => {
+      if (/[.,;:!?]/.test(l.c)) out.push(`"${l.c}" starts a line in ${block.tagName.toLowerCase()}.${block.className}: ${(block.textContent ?? '').slice(0, 30)}`);
+    });
+  }
+  return out;
+};
+
+/** Review 3, R5: an insert that starts a line starts at the text edge, whatever comes before it. */
+const INSET = () => {
+  const out: string[] = [];
+  const rg = document.createRange();
+  const firstText = (el: Node): [Text, number] | null => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh')) continue;
+      const i = t.data.search(/\S/);
+      if (i >= 0) return [t, i];
+    }
+    return null;
+  };
+  for (const ins of document.querySelectorAll<HTMLElement>('ins[data-mark]')) {
+    if (!ins.getClientRects().length) continue;
+    const block = ins.closest('.delta, .tally') as HTMLElement;
+    const f = firstText(ins);
+    if (!block || !f) continue;
+    rg.setStart(f[0], f[1]);
+    rg.setEnd(f[0], f[1] + 1);
+    const r = rg.getBoundingClientRect();
+    const b = block.getBoundingClientRect();
+    const edge = b.left + parseFloat(getComputedStyle(block).paddingLeft);
+    // starts a line: nothing of the block's text sits on its line to its left
+    let onLine = false;
+    const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const q = document.createRange();
+    for (let t = tw.nextNode() as Text | null; t && t !== f[0]; t = tw.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh, svg') || ins.contains(t)) continue;
+      for (let i = 0; i < t.data.length; i++) {
+        if (/\s/.test(t.data[i])) continue;
+        q.setStart(t, i);
+        q.setEnd(t, i + 1);
+        const x = q.getBoundingClientRect();
+        if (x.width > 0 && x.bottom > r.top + 2 && x.top < r.bottom - 2) onLine = true;
+      }
+    }
+    if (!onLine && Math.abs(r.left - edge) > 1) out.push(`${block.id || block.className}: an insert starts a line ${(r.left - edge).toFixed(1)}px in`);
+  }
+  return out;
+};
+
+/** Review 3, R12: code that holds a hyphen ("llama-server") breaks at it only when the whole word cannot fit its line. */
+const HYCODE = () => {
+  const out: string[] = [];
+  let n = 0;
+  const rg = document.createRange();
+  for (const code of document.querySelectorAll<HTMLElement>('code')) {
+    if (!code.getClientRects().length) continue;
+    const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) nodes.push(t);
+    const box = (code.closest('p, h2, h3, li, td, th, .delta') ?? code.parentElement!) as HTMLElement;
+    const cs = getComputedStyle(box);
+    const width = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // tokens with an inner hyphen, within one text node or across the nodes of a unit span
+    const text = nodes.map((t) => t.data).join('');
+    const starts: number[] = [];
+    let at = 0;
+    for (const t of nodes) { starts.push(at); at += t.data.length; }
+    const pos = (i: number) => { const k = starts.findLastIndex((s) => s <= i); return [nodes[k], i - starts[k]] as const; };
+    for (const m of text.matchAll(/[^\s]*\w-\w[^\s]*/g)) {
+      n++;
+      const [t0, o0] = pos(m.index!);
+      const [t1, o1] = pos(m.index! + m[0].length - 1);
+      void t0; void o0; void t1; void o1;
+      // where the word changes line: a break right after one of its hyphens is the fault
+      let atHyphen = '';
+      let prev: DOMRect | null = null;
+      for (let k = 0; k < m[0].length; k++) {
+        const [tk, ok] = pos(m.index! + k);
+        rg.setStart(tk, ok);
+        rg.setEnd(tk, ok + 1);
+        const r = rg.getBoundingClientRect();
+        if (!r.width) continue;
+        if (prev && r.top >= prev.bottom - 2 && m[0][k - 1] === '-') atHyphen = m[0].slice(0, k);
+        prev = r;
+      }
+      if (!atHyphen) continue;
+      const probe = document.createElement('span');
+      probe.textContent = m[0].match(/[^\s/_:]*-[^\s/_:]*/)?.[0] ?? m[0];
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+      code.append(probe);
+      const need = probe.getBoundingClientRect().width;
+      probe.remove();
+      if (need <= width) out.push(`"${m[0]}" (${Math.round(need)}px) breaks though its line is ${Math.round(width)}px`);
+    }
+  }
+  return { n, out };
+};
+
 const FLAGS = () => {
   const out: string[] = [];
   let n = 0;
@@ -824,6 +954,18 @@ async function check(page: Page, where: string, opts: { marks?: boolean } = {}) 
     return { overflow: document.documentElement.scrollWidth - innerWidth, shifts: w.__shifts ?? [], small, navs, hasNav: !!document.querySelector('nav.tabs') };
   });
   claim('one set of sections on screen, never two', !r.hasNav || r.navs === 1, where, `${r.navs} shown`);
+  // review 3, R2: no space lost between words (a space dropped at the edge of a block, an
+  // {#if} or a span), in any text the page holds, shown or not; code aside
+  const joined = await page.evaluate(() => {
+    const c = document.body.cloneNode(true) as HTMLElement;
+    c.querySelectorAll('code, script, style, svg').forEach((x) => x.replaceWith(' \u2022 '));
+    const t = (c.textContent ?? '').replace(/\s+/g, ' ');
+    const bad = [/\d(?:on|to|at|in|of|and|now|starts|with|from|kept)\b/g, /\b(?:to|at|on|in|of|from)\d/g, /GMT[+-]\d+[A-Za-z]/g];
+    return bad.flatMap((re) => [...t.matchAll(re)].map((m) => t.slice(Math.max(0, m.index! - 16), m.index! + m[0].length + 8)));
+  });
+  claim('no two words run together in the page\'s text', !joined.length, where, joined.slice(0, 3).join(' | '));
+  const orphans = await page.evaluate(PUNCTSTART);
+  claim('no line starts with punctuation left behind by the line before', !orphans.length, where, orphans.slice(0, 3).join('; '));
   claim('no horizontal overflow', r.overflow <= 0, where, `${r.overflow}px`);
   const cls = r.shifts.reduce((s, e) => s + e.value, 0);
   claim('no layout shift', !r.shifts.length, where, `${cls.toFixed(4)} from ${[...new Set(r.shifts.flatMap((s) => s.nodes))].join(', ')}`);
@@ -902,6 +1044,40 @@ function wireBytes(path: string): Promise<{ bytes: number; encoding: string }> {
  * reached by the keyboard, that shows the rest in place, moves nothing above it, and stays
  * open while the page lives (here: the cut list closed and opened again).
  */
+/**
+ * Review 3, R3: every story's heading, its article and its Save button are named, in the
+ * accessibility tree, with the sentence as written (labels and both states, words apart).
+ */
+async function axNames(p: Page, where: string, stories: { id: string; delta: Parameters<typeof deltaText>[0] }[]) {
+  const cdp = await p.context().newCDPSession(p);
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+  const nameOf = async (selector: string) => {
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    if (!nodeId) return null;
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    return String(nodes[0]?.name?.value ?? '');
+  };
+  const wrong: string[] = [];
+  for (const st of stories) {
+    const heard = spoken(deltaParts(st.delta));
+    const sentence = deltaText(st.delta).replace(/`/g, '');
+    const pressed = await p.evaluate((id) => document.querySelector(`[id="${id}"] .save`)?.getAttribute('aria-pressed'), st.id);
+    const expected: [string, string][] = [
+      [`[id="${st.id}-h"]`, heard],
+      [`article[id="${st.id}"]`, heard],
+      [`[id="${st.id}"] .save`, pressed === 'true' ? `Saved. Remove: ${sentence}` : `Save: ${sentence}`],
+    ];
+    for (const [sel, w] of expected) {
+      const got = await nameOf(sel);
+      if (got !== w) wrong.push(`${sel}: "${got}" vs "${w}"`);
+    }
+  }
+  const opener = await nameOf('#opener-h');
+  if (opener !== null && (/\S(?:now|was):/.test(opener) || !/^Edition No\. \d+\. From /.test(opener))) wrong.push(`#opener-h: "${opener}"`);
+  await cdp.detach();
+  claim('every story heading, article and Save button is named with the sentence as written', !wrong.length, where, wrong.slice(0, 3).join('; '));
+}
+
 async function showMore(p: Page, where: string, sizes: number[]) {
   const groups = await p.evaluate(() =>
     [...document.querySelectorAll('.trim-group')].map((g) => ({ rows: g.querySelectorAll('.trim').length, button: (g.querySelector('button.show-more')?.textContent ?? '').replace(/ /g, ' '), shown: Number(g.querySelector('.group-n')?.textContent) })),
@@ -1036,7 +1212,7 @@ async function expand(p: Page, sel: string, where: string, tag: string, low: boo
 }
 
 try {
-  if (['today', 'focus', 'saved', 'migrate', 'offline', 'offnav', 'nojs', 'text', 'measure', 'nav', 'fail', 'norender'].some(want)) {
+  if (['today', 'focus', 'saved', 'migrate', 'offline', 'offnav', 'nojs', 'text', 'measure', 'nav', 'fail', 'norender', 'small', 'sweep'].some((g) => want(g) || only.some((o) => o.startsWith(g)))) {
     await serve(dirs.fresh);
 
     if (want('today'))
@@ -1208,6 +1384,7 @@ try {
           claim('save buttons named from the visible sentence', JSON.stringify(facts.names) === JSON.stringify(expect), where, `${facts.names[0]} vs ${expect[0]}`);
           claim('save reads "Save" on stories and cut items', facts.words.length === fresh.stories.length + fresh.trims.length && facts.words.every((x) => x === 'Save'), where, `${facts.words.length}`);
           claim('no "new:" spliced into a headline', facts.h2.every((h) => !/new:/.test(h)), where);
+          if (tag === '390-light' || tag === '1280-dark') await axNames(p, where, fresh.stories);
           claim('the edition line reads as words: "News from the 48 hours to 03:04"', facts.times.some((t) => /News from the \d+ hours to \d\d:\d\d/.test(t.replace(/\u00A0/g, ' '))), where, facts.times[0]);
           claim('one time zone: times carry the edition zone once', facts.times.filter((t) => /\d\d:\d\d/.test(t)).every((t) => t.split(ZONE_NAME).length === 2) && !/\bUTC\b/.test(facts.body), where, facts.times.join(' | '));
           claim('struck words readable (4.5:1)', contrast(facts.struck, facts.bg) >= 4.5, where, contrast(facts.struck, facts.bg).toFixed(2));
@@ -1365,8 +1542,9 @@ try {
         const stories = await p.locator('.stories svg.marks path.draw').count();
         claim('opener: drawn once on the first look, painted empty first', first === 3 && second === 0 && stories === 0 && ff.animated.length === 1 && ff.cssStrikes === 0, 'opener motion', `first ${first}, second ${second}, stories ${stories}, ${JSON.stringify(ff)}`);
       }, { motion: true });
-      // review N13: on a slow phone the pencil waits for the page to be idle, so hydration never stutters the draw
-      {
+      // review N13, review 3 R8: on a slow phone the pencil waits for the page to be idle, so
+      // hydration never stutters the draw; three cold loads, each must hold
+      for (let run = 1; run <= 3; run++) {
         const ctx = await context(browser, 390, 'light', {
           motion: true,
           init: () => {
@@ -1397,7 +1575,7 @@ try {
             const animated = document.querySelectorAll('.tally svg.marks path.draw').length;
             return { start, ready: w.__ready, load: nav.loadEventEnd, animated, during: w.__long.filter(([a, b]) => b > start && a < start + 520) };
           });
-          claim('opener: the pencil starts once the page is whole and idle, and no long task interrupts it', r.animated === 3 && Number.isFinite(r.start) && r.start >= r.ready && r.start >= r.load && r.during.length === 0, 'opener idle', JSON.stringify({ start: Math.round(r.start), ready: Math.round(r.ready), load: Math.round(r.load), animated: r.animated, during: r.during.map(([a, b]) => [Math.round(a), Math.round(b)]) }));
+          claim('opener: the pencil starts once the page is whole and idle, and no long task interrupts it', r.animated === 3 && Number.isFinite(r.start) && r.start >= r.ready && r.start >= r.load && r.during.length === 0, `opener idle ${run}`, JSON.stringify({ start: Math.round(r.start), ready: Math.round(r.ready), load: Math.round(r.load), animated: r.animated, during: r.during.map(([a, b]) => [Math.round(a), Math.round(b)]) }));
           metrics.openerDrawStartsAt = Math.round(r.start);
         } finally {
           await ctx.close();
@@ -1572,6 +1750,12 @@ try {
           claim('200%: the save control drops below the headline', head.saveBelow, where, JSON.stringify(head));
           const flags = await p.evaluate(FLAGS);
           claim('200%: a flag in code never breaks, "--" stays with its word', !flags.out.length && flags.n >= 3, where, `${flags.n} flags: ${flags.out.join('; ')}`);
+          {
+            const hc = await p.evaluate(HYCODE);
+            claim('200%: code breaks at its inner hyphen only when the whole word cannot fit', !hc.out.length && hc.n >= 1, where, `${hc.n}: ${hc.out.slice(0, 3).join('; ')}`);
+            const orphans = await p.evaluate(PUNCTSTART);
+            claim('200%: no line starts with punctuation left behind', !orphans.length, where, orphans.slice(0, 3).join('; '));
+          }
           await shot(p, `text-200-first-${w}-light`);
           await scrollTo(p, '#ai-sdk-7-1');
           await shot(p, `text-200-story-${w}-light`);
@@ -1681,8 +1865,8 @@ try {
           const list = await p.evaluate(() => ({
             items: [...document.querySelectorAll('.saved-item')].map((e) => e.textContent ?? ''),
             head: document.querySelector('.saved-head p')?.textContent ?? '',
-            from: [...document.querySelectorAll('.saved-item .nb')]
-              .filter((e) => /No\. \d/.test(e.textContent ?? ''))
+            from: [...document.querySelectorAll('.saved-item .note, .saved-item .trim-from')]
+              .filter((e) => /No\.\s\d/.test(e.textContent ?? ''))
               .map((e) => {
                 const rg = document.createRange();
                 rg.selectNodeContents(e);
@@ -1691,7 +1875,7 @@ try {
               }),
           }));
           claim('saved: newest first', list.items.length === 2 && list.items[0].includes('anthropic-sdk-python') && list.items[1].includes('Gemini'), where, list.items.map((t) => t.slice(0, 30)).join(' | '));
-          claim('saved: "No. 1, 6 December" never breaks apart', list.from.length === 2 && list.from.every((f) => f.lines === 1 && /No\. 1, 6 December/.test(f.text ?? '')), where, JSON.stringify(list.from));
+          claim('saved: "From No. 1, 6 December" reads on one line at the normal text size', list.from.length === 2 && list.from.every((f) => f.lines === 1 && /No\. 1, 6 December/.test((f.text ?? '').replace(/\u00A0/g, ' '))), where, JSON.stringify(list.from));
           claim('saved: the header counts the list', list.head.replace(/\u00A0/g, ' ').startsWith('2 items kept'), where, list.head);
           {
             // the count sits inside the active tab's underline
@@ -1733,6 +1917,28 @@ try {
           claim('saved: an unsaved item stays listed until the reader leaves', after.n === 2, where);
           claim('saved: the header count matches the list after an unsave', /^1 item kept on this device, newest first; 1 just removed/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
           await shot(p, `saved-unsaved-${tag}`);
+          // both removed: the header says so in words that fit nothing
+          await p.locator('.saved-item').nth(1).locator('.save').click();
+          await p.waitForTimeout(150);
+          const none = (await p.locator('.saved-head p').textContent())?.replace(/\u00A0/g, ' ') ?? '';
+          claim('saved: with everything removed, the header says so plainly', none === 'Nothing is kept on this device now; 2 just removed, still listed until you leave this page.', where, none);
+          // a slip undone: save both again (a story and a cut item), and they are kept for good
+          const kinds = await p.evaluate(() => [...document.querySelectorAll('.saved-item')].map((li) => (li.querySelector('.story') ? 'story' : li.querySelector('.trim') ? 'trim' : '?')).sort().join(','));
+          for (const k of [0, 1]) {
+            await p.locator('.saved-item').nth(k).locator('.save').click();
+            await p.waitForTimeout(200);
+          }
+          const resaved = await p.evaluate(() => ({
+            errors: [...document.querySelectorAll<HTMLElement>('.save-error')].map((e) => e.innerText.trim()).filter(Boolean),
+            pressed: [...document.querySelectorAll('.saved-item .save')].map((b) => b.getAttribute('aria-pressed')),
+          }));
+          claim('saved: unsaved then saved again, a story and a cut item, with no error', kinds === 'story,trim' && !resaved.errors.length && resaved.pressed.every((x) => x === 'true'), where, JSON.stringify({ kinds, ...resaved }));
+          await p.reload({ waitUntil: 'networkidle' });
+          await p.locator('.saved-item').first().waitFor();
+          await p.waitForTimeout(200);
+          claim('saved: saved again, both are still there after a reload', (await p.locator('.saved-item').count()) === 2, where);
+          await p.locator('.saved-item').first().locator('.save').click();
+          await p.waitForTimeout(150);
           await p.reload({ waitUntil: 'networkidle' });
           await p.locator('.saved-item').first().waitFor();
           claim('saved: gone after a reload', (await p.locator('.saved-item').count()) === 1, where);
@@ -1854,12 +2060,178 @@ try {
           await ctx.setOffline(true);
           await p.goto(`${BASE}/`, { waitUntil: 'load' });
           await p.waitForTimeout(300);
-          const h1 = await p.locator('h1').textContent();
+          const h1 = await p.locator('h1:visible').first().textContent();
           claim('offline with nothing kept: says so', !!h1?.startsWith('No connection'), `offline-empty ${tag}`, h1 ?? '');
           await check(p, `offline-empty ${tag}`);
           await shot(p, `offline-empty-${tag}`);
         });
       });
+
+    if (want('small')) {
+      // review 3, R10: on a wide screen, the focus ring on the circled stet clears its hint
+      await visit(1280, 'light', '/', 'ring', async (p) => {
+        await p.locator(`${LEAD} .save`).click();
+        await p.waitForTimeout(400);
+        await p.locator(`${LEAD} .save`).blur();
+        await p.keyboard.press('Shift+Tab');
+        await p.keyboard.press('Tab');
+        await p.evaluate((sel) => (document.querySelector(`${sel} .save`) as HTMLElement).focus({ focusVisible: true } as FocusOptions), LEAD);
+        await p.waitForTimeout(200);
+        const g = await p.evaluate((sel) => {
+          const b = document.querySelector(`${sel} .save`) as HTMLElement;
+          const cs = getComputedStyle(b);
+          const after = getComputedStyle(b, '::after');
+          const r = b.getBoundingClientRect();
+          const ringRight = r.right + parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth);
+          const hintLeft = r.left + parseFloat(after.left);
+          return { focus: b.matches(':focus-visible'), ring: cs.outlineStyle, gap: hintLeft - ringRight, shown: after.opacity };
+        }, LEAD);
+        claim('the focus ring on the circled stet clears its hint by 4px or more', g.focus && g.ring !== 'none' && g.gap >= 4, 'ring 1280', JSON.stringify(g));
+        await shot(p, 'saved-hint-focus-1280-light');
+      });
+      // review 3, R9: forced colours keep the current tab's indicator and draw the marks in a system colour
+      for (const w of [390, 1280]) {
+        await visit(w, 'light', '/', `forced ${w}`, async (p) => {
+          await p.emulateMedia({ forcedColors: 'active' });
+          await p.waitForTimeout(300);
+          const f = await p.evaluate(() => {
+            const tab = [...document.querySelectorAll<HTMLElement>('.tabs a[aria-current="page"] .tab')].find((x) => x.getClientRects().length)!;
+            const cs = getComputedStyle(tab);
+            const probe = document.createElement('i');
+            probe.style.color = 'CanvasText';
+            document.body.append(probe);
+            const system = getComputedStyle(probe).color;
+            probe.remove();
+            const strokes = [...document.querySelectorAll('svg.marks path')].map((x) => getComputedStyle(x).stroke);
+            return { border: `${cs.borderBottomStyle} ${cs.borderBottomWidth}`, system, strokes: [...new Set(strokes)] };
+          });
+          claim('forced colours: the current tab keeps its indicator, a border', /^solid [2-9]/.test(f.border), `forced ${w}`, f.border);
+          claim('forced colours: the marks take a system colour', f.strokes.length > 0 && f.strokes.every((s) => s === f.system), `forced ${w}`, JSON.stringify(f));
+          await shot(p, `forced-colors-${w}`);
+        });
+      }
+      // review 3, R15: nothing cut: the opener says so plainly, with no strike and no caret
+      await serve(dirs.uncut);
+      await visit(390, 'light', '/', 'uncut', async (p) => {
+        const o = await p.evaluate(() => ({ text: (document.querySelector('.tally') as HTMLElement).innerText.replace(/\s+/g, ' ').trim().replace(/^Edition No\. \d+\. /, ''), del: document.querySelectorAll('.tally del, .tally ins').length, marks: document.querySelectorAll('.tally svg.marks path').length }));
+        claim('nothing cut: the opener states it plainly, no strike, no insert', o.text === `From ${uncut.counts.sourcesRead} sources, ${uncut.counts.kept} stories. Nothing was cut.` && o.del === 0 && o.marks === 0, 'uncut', JSON.stringify(o));
+        await check(p, 'uncut', { marks: false });
+        await shot(p, 'uncut-390-light');
+      });
+      await serve(dirs.fresh);
+    }
+
+    if (want('sweep')) {
+      // review 3, R5: the left text edge holds for every insert at every width, 320 to 1600 in 4px steps
+      const pages: [string, string][] = [[dirs.fresh, 'fixture'], [dirs.kinds, 'kinds'], [realDir, 'real']];
+      for (const [dir, name] of pages) {
+        if (name === 'real' && !realEdition && !existsSync(realManifest)) continue;
+        await serve(dir);
+        await visit(320, 'light', '/', `sweep ${name}`, async (p) => {
+          const bad: string[] = [];
+          for (let w = 320; w <= 1600; w += 4) {
+            await p.setViewportSize({ width: w, height: 900 });
+            await p.waitForTimeout(30);
+            for (const x of await p.evaluate(INSET)) bad.push(`${w}: ${x}`);
+          }
+          claim('every insert that starts a line keeps the left text edge, 320 to 1600 in 4px steps', !bad.length, `sweep ${name}`, `${bad.length} cases: ${bad.slice(0, 4).join('; ')}`);
+        });
+      }
+      await serve(dirs.fresh);
+    }
+
+    if (want('text-states')) {
+      // review 3, R4: at 200% text, no page or state scrolls sideways, and no word breaks bare
+      const at200 = async (p: Page, where: string, shotName?: string) => {
+        await p.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        await p.waitForTimeout(400);
+        const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        claim('200%: no horizontal overflow, in every state', o <= 0, where, `${o}px`);
+        const orphans = await p.evaluate(PUNCTSTART);
+        claim('200%: no line starts with punctuation left behind, in every state', !orphans.length, where, orphans.slice(0, 3).join('; '));
+        const bare = (await p.evaluate(BREAKS)).filter((x) => x.hyphens !== 'auto');
+        claim('200%: a word breaks only with a hyphen, never bare, in every state', !bare.length, where, bare.slice(0, 4).map((x) => `${x.word} (${x.in})`).join('; '));
+        if (shotName) await shot(p, shotName);
+      };
+      for (const w of [320, 390]) {
+        // Saved with a story and a cut item
+        await visit(w, 'light', '/', `text-200 saved ${w}`, async (p) => {
+          await p.locator(`${LEAD} .save`).click();
+          await p.locator('details.cut > summary').click();
+          await p.waitForTimeout(300);
+          await p.locator('.trims .trim .save').first().click();
+          await p.waitForTimeout(300);
+          await p.goto(`${BASE}/saved`, { waitUntil: 'networkidle' });
+          await p.locator('.saved-item').nth(1).waitFor();
+          await at200(p, `text-200 saved ${w}`, `text-200-saved-${w}-light`);
+        });
+        await visit(w, 'light', '/saved', `text-200 saved empty ${w}`, async (p) => at200(p, `text-200 saved empty ${w}`));
+        await visit(w, 'light', '/no-such-page', `text-200 missing ${w}`, async (p) => at200(p, `text-200 missing ${w}`));
+        await visit(w, 'light', '/offline', `text-200 offline page ${w}`, async (p) => at200(p, `text-200 offline page ${w}`));
+        // Today offline, from the kept copy
+        await visit(w, 'light', '/', `text-200 offline today ${w}`, async (p, ctx) => {
+          await swReady(p);
+          for (let i = 0; i < 50 && !(await hasKeptToday(p)); i++) await p.waitForTimeout(100);
+          await ctx.setOffline(true);
+          await p.reload({ waitUntil: 'load' });
+          await at200(p, `text-200 offline today ${w}`, `text-200-offline-${w}-light`);
+        });
+        // Today did not load: offline, nothing kept
+        await visit(w, 'light', '/saved', `text-200 error ${w}`, async (p, ctx) => {
+          await swReady(p);
+          await p.evaluate(async () => {
+            const c = await caches.open('stet-pages-1');
+            await c.delete('/');
+            await c.delete('/__data.json');
+          });
+          await ctx.setOffline(true);
+          await p.locator('.tabs a[href="/"]:visible').click();
+          await p.locator('.state h1').waitFor({ timeout: 6000 }).catch(() => {});
+          await at200(p, `text-200 error ${w}`, `text-200-error-${w}-light`);
+        });
+      }
+    }
+
+    if (want('offline-more')) {
+      // review 3, R2, R6, R7: the notice's words, a page that is not kept, and the connection coming back
+      const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: ZONE }).format(new Date());
+      for (const [dir, ed, w, s] of [[dirs.older, yesterday, 390, 'light'], [dirs.fresh, fresh, 1280, 'dark']] as const) {
+        await serve(dir);
+        const tag = `${w}-${s} ${ed.date}`;
+        await visit(w, s, '/', `offline-more ${tag}`, async (p, ctx) => {
+          const where = `offline-more ${tag}`;
+          await swReady(p);
+          for (let i = 0; i < 50 && !(await hasKeptToday(p)); i++) await p.waitForTimeout(100);
+          await ctx.setOffline(true);
+          await p.reload({ waitUntil: 'load' });
+          await p.waitForTimeout(400);
+          const notice = ((await p.locator('.notice--offline').innerText()) ?? '').replace(/\u00A0/g, ' ');
+          const t = notice.match(/\d\d:\d\d/)?.[0] ?? '??';
+          const keptToday = day === new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(new Date(`${ed.date}T12:00:00Z`));
+          const want2 = `No connection. Copy kept at ${t} GMT+5${keptToday ? '' : ` on ${day}`}.`;
+          claim('offline: the notice reads exactly as written, kept on the edition\'s day or another', notice === want2, where, `"${notice}" vs "${want2}"`);
+          await check(p, where);
+          await shot(p, `offline-notice-${w}-${s}`);
+          // the connection comes back: the notice goes
+          await ctx.setOffline(false);
+          await p.waitForTimeout(600);
+          const after = await p.evaluate(() => ({ attr: document.documentElement.hasAttribute('data-offline'), shown: !!(document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent }));
+          claim('offline: the "No connection" notice goes when the connection returns', !after.attr && !after.shown, where, JSON.stringify(after));
+          // offline, a page that is not on the device: say so, and lead to Today, which is
+          await ctx.setOffline(true);
+          await p.goto(`${BASE}/no-such-page`, { waitUntil: 'load' });
+          await p.waitForTimeout(300);
+          const nope = await p.evaluate(() => ({ h1: document.querySelector('h1')?.textContent ?? '', text: (document.querySelector('main') as HTMLElement | null)?.innerText ?? '', today: !!document.querySelector('main a[href="/"]') }));
+          claim('offline, a page not kept: says it is not available offline and leads to Today, never "no edition"', /not available offline/i.test(nope.h1 + nope.text) && nope.today && !/no (copy of )?(today's )?edition/i.test(nope.text), where, JSON.stringify(nope));
+          await check(p, `${where} unknown`);
+          await shot(p, `offline-unknown-${w}-${s}`);
+          await p.locator('main a[href="/"]').first().click();
+          await p.waitForTimeout(600);
+          claim('offline, from that page to Today: the kept edition', (await p.locator('.story').count()) === ed.stories.length, where);
+        });
+      }
+      await serve(dirs.fresh);
+    }
 
     if (want('offnav')) {
       // review N2: every in-app navigation works offline, both ways, when the edition is on the device
@@ -1889,7 +2261,7 @@ try {
           };
           const onSaved = async (how: string) => {
             await p.locator('.saved-head, .state h1').first().waitFor({ timeout: 6000 }).catch(() => {});
-            const h1 = await p.locator('main h1').first().textContent().catch(() => null);
+            const h1 = await p.locator('main h1:visible').first().textContent().catch(() => null);
             claim(`offline: ${how} shows Saved`, h1 === 'Saved', where, String(h1));
           };
           await p.locator('.tabs a[href="/saved"]:visible').click();
@@ -1934,9 +2306,9 @@ try {
         await check(p, 'offnav none', { marks: false });
         await shot(p, 'offnav-none-390-light');
         await p.locator('.retry').click();
-        await p.locator('h1').first().waitFor();
+        await p.locator('h1:visible').first().waitFor();
         await p.waitForTimeout(300);
-        const h1 = await p.locator('main h1').textContent();
+        const h1 = await p.locator('main h1:visible').first().textContent();
         claim('offline, nothing kept: trying again shows the offline page', !!h1?.startsWith('No connection'), 'offnav none', String(h1));
       });
     }
@@ -2060,6 +2432,7 @@ try {
       console.log(`kinds ${tag}`);
       await visit(w, s, '/', `kinds ${tag}`, async (p) => {
         const r = await check(p, `kinds ${tag}`);
+        if (tag === '390-light' || tag === '1280-dark') await axNames(p, `kinds ${tag}`, kinds.stories);
         const n = await p.evaluate(() => ({ dots: document.querySelectorAll('svg.marks path.dots').length, keep: document.querySelectorAll('.keep').length }));
         claim('words that stand carry stet dots', n.keep === 1 && n.dots >= 1, `kinds ${tag}`, JSON.stringify(n));
         void r;
@@ -2195,6 +2568,7 @@ try {
         console.log(`real ${tag}`);
         await visit(w, s, '/', `real ${tag}`, async (p) => {
           await check(p, `real ${tag}`);
+          if (tag === '390-light' || tag === '1280-dark') await axNames(p, `real ${tag}`, realEdition.stories);
           await shot(p, `real-first-${tag}`);
           // the whole page, what was cut open, in pieces a screen or two tall
           await p.locator('details.cut > summary').click();
@@ -2205,6 +2579,21 @@ try {
           const reasons = new Map<string, number>();
           for (const t of realEdition.trims) reasons.set(t.why.trim().toLowerCase(), (reasons.get(t.why.trim().toLowerCase()) ?? 0) + 1);
           await showMore(p, `real ${tag}`, [...reasons.values()].filter((n) => n > 8));
+          if (tag === '320-light') {
+            // review 3, R12: at 200%, with every story open, code keeps a hyphenated word whole when it fits
+            for (const s of await p.locator('.story .more > summary').all()) await s.click();
+            await p.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+            await p.waitForTimeout(400);
+            const hc = await p.evaluate(HYCODE);
+            claim('200%: code breaks at its inner hyphen only when the whole word cannot fit (real edition)', !hc.out.length, `real 200% ${tag}`, `${hc.n}: ${hc.out.slice(0, 3).join('; ')}`);
+            const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            claim('200%: no horizontal overflow (real edition, all open)', o <= 0, `real 200% ${tag}`, `${o}px`);
+            const orphans = await p.evaluate(PUNCTSTART);
+            claim('200%: no line starts with punctuation left behind (real edition)', !orphans.length, `real 200% ${tag}`, orphans.slice(0, 3).join('; '));
+            await p.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+            for (const s of await p.locator('.story .more > summary').all()) await s.click();
+            await p.waitForTimeout(400);
+          }
           const h = await p.evaluate(() => document.documentElement.scrollHeight);
           const step = w < 700 ? 1600 : 1800;
           for (let y = 0, i = 1; y < h; y += step, i++) {

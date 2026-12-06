@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadView, readPublished } from '../../src/lib/edition/source.server.ts';
+import { loadView, readPublished, dataDir } from '../../src/lib/edition/source.server.ts';
 import type { Edition } from '../../../shared/edition.ts';
 import type { Manifest, Published } from '../../../shared/manifest.ts';
 
@@ -40,7 +40,7 @@ function manifest(dir: string, current: Published, previous: Published[] = []) {
 
 const today = { ...fixture, date: '2026-12-06', number: 2, generatedAt: '2026-12-06T07:00:00Z' };
 const yesterday = { ...fixture, date: '2026-12-05', number: 1, generatedAt: '2026-12-05T07:00:00Z' };
-const view = (dir: string) => loadView(NOW, { dir, explicit: true });
+const view = (dir: string) => loadView(NOW, { dir, explicit: true, fixture: false });
 
 test('reads the edition the manifest names', () => {
   const dir = folder();
@@ -54,7 +54,7 @@ test('reads the edition the manifest names', () => {
 test('an old edition is stale', () => {
   const dir = folder();
   manifest(dir, publish(dir, today));
-  assert.equal(loadView(new Date('2026-12-08T08:00:00Z'), { dir, explicit: true }).state, 'stale');
+  assert.equal(loadView(new Date('2026-12-08T08:00:00Z'), { dir, explicit: true, fixture: false }).state, 'stale');
   rmSync(dir, { recursive: true });
 });
 
@@ -66,10 +66,33 @@ test('no manifest: no edition yet, even with old files beside it', () => {
   rmSync(dir, { recursive: true });
 });
 
-test('no data folder named and no manifest: the fixture', () => {
+test('in development (vite dev, or STET_FIXTURE=1), no data folder named and no manifest: the fixture', () => {
   const dir = folder();
-  const v = loadView(NOW, { dir, explicit: false });
+  const v = loadView(NOW, { dir, explicit: false, fixture: true });
   assert.ok(v.state === 'ok' || v.state === 'stale');
+  rmSync(dir, { recursive: true });
+  assert.equal(dataDir({ STET_FIXTURE: '1' }, false).fixture, true);
+  assert.equal(dataDir({}, true).fixture, true);
+});
+
+test('a server started without STET_DATA_DIR shows no edition, never the fixture, and says why once', () => {
+  const where = dataDir({}, false);
+  assert.equal(where.fixture, false);
+  assert.equal(where.dir, null);
+  const said: string[] = [];
+  const warn = console.warn;
+  console.warn = (...a: unknown[]) => void said.push(a.join(' '));
+  try {
+    assert.equal(loadView(NOW, where).state, 'none');
+    assert.equal(loadView(NOW, where).state, 'none');
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(said.length, 1, 'one line, not one per request');
+  assert.match(said[0], /STET_DATA_DIR is not set/);
+  // a named data folder never falls back to the fixture
+  const dir = folder();
+  assert.equal(loadView(NOW, { ...dataDir({ STET_DATA_DIR: dir }, true) }).state, 'none');
   rmSync(dir, { recursive: true });
 });
 

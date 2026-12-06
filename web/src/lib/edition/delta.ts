@@ -36,11 +36,12 @@ export function deltaParts(delta: Delta): DeltaPart[] {
     if (g.t === 'keep') return { tag: 'keep', label: '', runs: inline(g.s) };
     return { tag: 'text', label: '', runs: inline(g.s) };
   });
-  // the space before each insert becomes its room
+  // the space before each insert becomes its room, whether it ends plain words or a
+  // struck phrase (review 3, R5: a margin would set in an insert that starts a line)
   const out: DeltaPart[] = [];
   parts.forEach((p, i) => {
     const last = p.runs[p.runs.length - 1];
-    if (p.tag === 'text' && parts[i + 1]?.tag === 'ins' && last && !last.code && / $/.test(last.s)) {
+    if ((p.tag === 'text' || p.tag === 'del') && parts[i + 1]?.tag === 'ins' && last && !last.code && / $/.test(last.s)) {
       const rest = last.s.slice(0, -1);
       const runs = rest ? [...p.runs.slice(0, -1), { ...last, s: rest }] : p.runs.slice(0, -1);
       if (runs.length) out.push({ ...p, runs });

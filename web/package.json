@@ -9,7 +9,7 @@
     "dev": "vite dev --port 5310 --strictPort",
     "build": "vite build",
     "start": "node server.js",
-    "preview": "node server.js",
+    "preview": "STET_FIXTURE=1 node server.js",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "node --test --test-reporter=spec tests/unit/*.test.ts",
     "walk": "node tests/walk.ts",
