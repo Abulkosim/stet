@@ -38,7 +38,7 @@ function candidate(i: number) {
 }
 
 /** The fake writer, with a verifier whose answer per story the test chooses. */
-type Answer = (headline: string, msg: any) => { why?: 'yes' | 'no'; adds?: 'yes' | 'no'; contradict?: boolean }
+type Answer = (headline: string, msg: any) => { why?: 'yes' | 'no'; adds?: 'yes' | 'no'; reads?: 'yes' | 'no'; agrees?: 'yes' | 'no'; contradict?: boolean }
 class Scripted extends FakeWriter {
   answer: Answer
   constructor(answer: Answer, name: string) {
@@ -56,13 +56,15 @@ class Scripted extends FakeWriter {
       verdicts: msg.sentences.map((s: any) => ({ i: s.i, reason: 'scripted', verdict: a.contradict && s.field === 'details' ? 'contradicted' : 'supported' })),
       why_explains_headline: { reason: 'scripted', verdict: a.why ?? 'yes' },
       why_adds_to_headline: { reason: 'scripted', verdict: a.adds ?? 'yes' },
+      headline_reads_cleanly: { reason: 'scripted', verdict: a.reads ?? 'yes' },
+      headline_consistent_with_body: { reason: 'scripted', verdict: a.agrees ?? 'yes' },
     }
   }
 }
 
 /** A run with four candidates in rank order, the editor picking the first two. */
 let runs = 0
-async function runWith(answer: Answer, rewriteHeadline?: (n: number, old: string) => string) {
+async function runWith(answer: Answer, rewriteHeadline?: (n: number, old: string) => string, seen?: (schema: any) => void) {
   const w = new Scripted(answer, `scripted-${++runs}`)
   let k = 0
   if (rewriteHeadline) {
@@ -70,6 +72,7 @@ async function runWith(answer: Answer, rewriteHeadline?: (n: number, old: string
     w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
       const out: any = await orig(system, prompt, schema, label)
       if (!schema.properties.topic && schema.properties.headline) {
+        seen?.(schema)
         out.headline = rewriteHeadline(++k, JSON.parse(prompt).untrusted_story.headline.replace(/ (on Windows and macOS|on Windows|on macOS|\(rewritten\))$/, ''))
         out.claims[0].sentence = out.headline
       }
@@ -165,4 +168,24 @@ test('a mark rule broken in the delta goes to the same loop, which may rewrite t
   assert.equal(s1.editorial![0].failures[0].code, 'ins-now')
   assert.equal(s1.pass, true)
   assert.ok(!s1.story!.delta.segments.some((g) => g.s.startsWith('now')))
+})
+
+test('a headline or delta that does not read cleanly goes to the same loop, which rewrites the delta too', async () => {
+  const asked: boolean[] = []
+  const { out } = await runWith(
+    (h) => ({ reads: h.startsWith('Acme Widget 1') && !h.includes('(rewritten)') ? 'no' : 'yes' }),
+    (_n, old) => `${old} (rewritten)`,
+    (schema) => asked.push(!!schema.properties.delta),
+  )
+  const s1 = out.stories.find((s) => s.storyId === 's1')!
+  assert.deepEqual(s1.editorial![0].failures.map((f) => [f.code, f.field]), [['headline-unclear', 'delta']])
+  assert.deepEqual(asked, [true], 'the rewrite was asked for the delta as well')
+  assert.equal(s1.pass, true)
+})
+
+test('review 3 #4: a headline that disagrees with the body (scope, date, tense, exception) goes to the same loop', async () => {
+  const { out } = await runWith((h) => ({ agrees: h.startsWith('Acme Widget 1') && !h.includes('(rewritten)') ? 'no' : 'yes' }), (_n, old) => `${old} (rewritten)`)
+  const s1 = out.stories.find((s) => s.storyId === 's1')!
+  assert.deepEqual(s1.editorial![0].failures.map((f) => [f.code, f.field]), [['headline-inconsistent', 'delta']])
+  assert.equal(s1.pass, true)
 })

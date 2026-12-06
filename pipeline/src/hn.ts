@@ -14,7 +14,9 @@ export interface Hn {
 
 export async function hnFor(rawUrl: string, now: Date): Promise<Hn> {
   // only the public permalink leaves the machine, whatever an older row stored
-  const url = permalink(rawUrl) ?? rawUrl
+  const url = permalink(rawUrl)
+  // no public permalink: nothing is sent, and the item simply has no Hacker News signal
+  if (!url) return { url: '', hn_id: null, points: 0, comments: 0, checked_at: now.toISOString() }
   const db = openDb()
   const have = db.prepare('SELECT * FROM hn WHERE url = ?').get(url) as unknown as Hn | undefined
   if (have && Date.parse(have.checked_at) > now.getTime() - 3 * 3600e3) return have

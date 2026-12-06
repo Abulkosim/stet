@@ -9,13 +9,14 @@
 import { getItem, type ItemRow } from '../items.ts'
 import { readByDigest, dateLabel } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, type CutReason, type EditorCandidate, type RankedOut } from '../prompts.ts'
+import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut } from '../prompts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
-import { ROUNDUP, titleTokens, jaccard, titleEntities, linkKeys } from './merge.ts'
+import { ROUNDUP, titleTokens, jaccard, linkKeys } from './merge.ts'
 import { canonicalUrl } from '../util.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { Candidate, RankOut } from './rank.ts'
 import type { Source } from '../types.ts'
+import type { Writer } from '../writer/writer.ts'
 
 export interface EditOut {
   picks: { id: string; by: 'editor' | 'rank' }[] // story ids, in order
@@ -28,6 +29,8 @@ export interface EditOut {
   closestCut?: { id: string; untrusted_why_it_lost: string } | null // provenance only
   unchecked?: Record<string, string> // codes the editor gave that code could not check
   evidence?: Evidence
+  refused?: Record<string, { reason: CutReason; why: string }> // reasons the cut check did not find established (now neutral)
+  cutCheck?: { asked: number; cached?: boolean; error?: string; evidence?: Evidence }
 }
 
 type Answer = { picks?: { id: string }[]; cuts?: { id: string; reason: string; duplicate_of?: string }[] } | null
@@ -61,13 +64,17 @@ export function applyEditorAnswer(ranked: string[], depth: number, answer: Answe
   return { picks, cuts, filled: 0, duplicateOf }
 }
 
-/** Do two candidates share a fact code can see: a product, a link between them, a title, a named model? */
+/**
+ * Are two candidates the same event, by a fact code can see: a link between them, one URL, the
+ * same release (product and version), or nearly the same title? Sharing a product or a company is
+ * not enough: two releases of one product are two events.
+ */
 export function sameStory(a: Candidate, b: Candidate): boolean {
   const rows = (c: Candidate) => [...c.members, ...c.attached].map((id) => getItem(id)).filter((r): r is ItemRow => !!r)
   const ra = rows(a), rb = rows(b)
-  const prods = (rs: ItemRow[]) => new Set(rs.filter((r) => r.product).map((r) => r.product!))
-  const pa = prods(ra)
-  if ([...prods(rb)].some((p) => pa.has(p))) return true
+  const releases = (rs: ItemRow[], c: Candidate) => new Set([...rs.filter((r) => r.product && r.version).map((r) => `${r.product}@${r.version}`), ...rs.filter((r) => r.product).flatMap((r) => c.versions.map((v) => `${r.product}@${v}`))])
+  const rel = releases(ra, a)
+  if ([...releases(rb, b)].some((x) => rel.has(x))) return true
   const corpus = [...ra, ...rb].map((r) => ({ canonicalUrl: r.canonical_url }) as any)
   const keys = linkKeys(corpus)
   const canon = (rs: ItemRow[]) => new Set(rs.map((r) => r.canonical_url))
@@ -75,9 +82,39 @@ export function sameStory(a: Candidate, b: Candidate): boolean {
   const ca = canon(ra), cb = canon(rb)
   if ([...links(ra)].some((l) => cb.has(l)) || [...links(rb)].some((l) => ca.has(l))) return true
   if ([...ca].some((u) => cb.has(u))) return true
-  if (jaccard(titleTokens(a.title), titleTokens(b.title)) >= 0.5) return true
-  const ea = titleEntities(a.title)
-  return [...titleEntities(b.title)].some((e) => ea.has(e))
+  return jaccard(titleTokens(a.title), titleTokens(b.title)) >= 0.5
+}
+
+/** Why a candidate without usable primary text is cut: the fetch failed, or the text is too short. */
+export function ineligibleReason(c: { reason?: string; shortText?: boolean }): CutReason {
+  return c.shortText ? 'too-short' : 'unfetched'
+}
+
+/**
+ * One call to the verifier model over every assigned reason: is it established by the item's
+ * title, source and opening? A "no", or an answer that breaks the contract, gives the neutral
+ * reason. Reasons that are facts code already holds (unfetched, too short) and the neutral reason
+ * itself are not asked.
+ */
+export async function checkCutReasons(w: Writer, model: string, items: CutCheckItem[], topics: string[]): Promise<{ kept: Record<string, CutReason>; refused: Record<string, { reason: CutReason; why: string }>; error?: string; cached?: boolean; evidence?: any }> {
+  const kept: Record<string, CutReason> = {}
+  const refused: Record<string, { reason: CutReason; why: string }> = {}
+  if (!items.length) return { kept, refused }
+  const asked = [...items].sort((a, b) => a.id.localeCompare(b.id))
+  const ids = asked.map((x) => x.id)
+  try {
+    const r = await cachedComplete(w, 'verify', CUT_CHECK_SYSTEM, cutCheckPrompt(asked, topics), cutCheckSchema(ids), 'cut check', model, (o) => cutCheckProblems(o, ids))
+    const by = new Map<string, any>((r.output.checks as any[]).map((c) => [c.id, c]))
+    for (const x of asked) {
+      const c = by.get(x.id)
+      if (c.established === 'yes') kept[x.id] = x.reason
+      else refused[x.id] = { reason: x.reason, why: String(c.reason).slice(0, 200) }
+    }
+    return { kept, refused, cached: r.cached, evidence: r.evidence }
+  } catch (e: any) {
+    for (const x of asked) refused[x.id] = { reason: x.reason, why: 'the cut check could not answer' }
+    return { kept, refused, error: `cut-check-${String(e?.code ?? 'error').replace(/[^\w-]/g, '')}` }
+  }
 }
 
 /** Keep a factual cut code only when code can see the fact; otherwise the neutral code. */
@@ -167,12 +204,32 @@ export async function editStage(ctx: RunCtx) {
     }
   }
   for (const id of Object.keys(out.duplicateOf)) if (out.cuts[id] !== 'duplicate') delete out.duplicateOf[id]
-  for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = 'unfetched'
   const call = ctx.writer.calls.at(-1)
+  for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = ineligibleReason(c)
+  // every reason that is a judgement gets checked against what the item shows, in one call
+  const facts = new Set<CutReason>([NEUTRAL_CUT, 'unfetched', 'too-short'])
+  const titles = new Map([...ft.candidates, ...(rank.rest ?? [])].map((c) => [c.storyId, c.title]))
+  const items: CutCheckItem[] = Object.entries(out.cuts)
+    .filter(([, code]) => !facts.has(code))
+    .map(([id, code]) => {
+      const c = byId.get(id)!
+      const p = getItem(c.primary)
+      const src = p ? ctx.sourceById.get(p.source_id) : undefined
+      const dup = out.duplicateOf[id]
+      return { id, title: c.title, source: src?.name ?? '', kind: src?.kind ?? '', opening: (openings.get(id) ?? '').slice(0, 200), reason: code, ...(code === 'duplicate' && dup ? { duplicateOfTitle: titles.get(dup) ?? '' } : {}) }
+    })
+  const checked = await checkCutReasons(ctx.verifier, ctx.cfg.verifierModel, items, ctx.topics.map((t) => t.name))
+  out.refused = checked.refused
+  out.cutCheck = { asked: items.length, ...(checked.cached !== undefined ? { cached: checked.cached } : {}), ...(checked.error ? { error: checked.error } : {}), ...(checked.evidence ? { evidence: checked.evidence } : {}) }
+  for (const id of Object.keys(checked.refused)) {
+    out.cuts[id] = NEUTRAL_CUT
+    delete out.duplicateOf[id]
+  }
+  const refusedN = Object.keys(checked.refused).length
   const unchecked = Object.keys(out.unchecked).length
   const neutral = Object.values(out.cuts).filter((c) => c === NEUTRAL_CUT).length
   return {
     out,
-    line: `${out.picks.length} picked from ${ranked.length} eligible candidates, ${others.length} ranked-out items coded${out.filled ? ` (${out.filled} from rank order)` : ''}, ${Object.keys(out.cuts).length} cut (${neutral} neutral)${unchecked ? ` (${unchecked} codes code could not check, made neutral)` : ''}${out.cached ? ', cached answer' : call && out.model ? `, 1 model call ${(call.ms / 1000).toFixed(0)}s` : ''}${out.fallback ? `; EDITOR ANSWER NOT USED (${out.fallback}), rank order used` : ''}`,
+    line: `${out.picks.length} picked from ${ranked.length} eligible candidates, ${others.length} ranked-out items coded${out.filled ? ` (${out.filled} from rank order)` : ''}, ${Object.keys(out.cuts).length} cut (${neutral} neutral)${unchecked ? ` (${unchecked} codes code could not check, made neutral)` : ''}; cut check: ${items.length} reasons asked, ${refusedN} not established, made neutral${checked.error ? ` (${checked.error})` : checked.cached ? ' (cached)' : ''}${out.cached ? ', cached answer' : call && out.model ? `, 1 model call ${(call.ms / 1000).toFixed(0)}s` : ''}${out.fallback ? `; EDITOR ANSWER NOT USED (${out.fallback}), rank order used` : ''}`,
   }
 }

@@ -123,6 +123,39 @@ export function openDb(file = paths.db): DatabaseSync {
  * rewritten to their public permalink, so no later lookup, prompt or page sees the old form.
  */
 function migrate(d: DatabaseSync) {
+  migrate2(d)
+  migrate3(d)
+}
+
+/**
+ * Version 3: canonical URLs follow the current rules (doubled slashes, trailing slash, default
+ * port, host case, index.html), so two stored rows for one page share one canonical URL.
+ */
+function migrate3(d: DatabaseSync) {
+  const v = (d.prepare('PRAGMA user_version').get() as any).user_version as number
+  if (v >= 3) return
+  d.exec('BEGIN IMMEDIATE')
+  try {
+    const upd = d.prepare('UPDATE items SET url = ?, canonical_url = ? WHERE id = ?')
+    const delT = d.prepare('DELETE FROM texts WHERE item_id = ?')
+    for (const r of d.prepare('SELECT id, url, canonical_url FROM items').all() as any[]) {
+      // the permalink rule now drops fragments that are not public entry anchors
+      const url = permalink(r.url) ?? r.url
+      const keep = String(r.canonical_url).includes('#') && url.includes('#')
+      const c = canonicalUrl(url, undefined, keep)
+      if (url !== r.url || c !== r.canonical_url) upd.run(url, c, r.id)
+      if (url !== r.url) delT.run(r.id)
+    }
+    for (const t of d.prepare('SELECT item_id, url FROM texts').all() as any[]) if (permalink(t.url) !== t.url) delT.run(t.item_id)
+    d.exec('PRAGMA user_version = 3')
+    d.exec('COMMIT')
+  } catch (e) {
+    d.exec('ROLLBACK')
+    throw e
+  }
+}
+
+function migrate2(d: DatabaseSync) {
   const v = (d.prepare('PRAGMA user_version').get() as any).user_version as number
   if (v >= 2) return
   d.exec('BEGIN IMMEDIATE')
@@ -134,12 +167,11 @@ function migrate(d: DatabaseSync) {
       if (!p || p === r.url) continue
       upd.run(p, canonicalUrl(p, undefined, String(r.canonical_url).includes('#')), r.id)
     }
+    // a text fetched through the old URL may hold what that personal link showed: it is dropped,
+    // and fetched again anonymously from the permalink on the next run
     const texts = d.prepare('SELECT item_id, url FROM texts').all() as any[]
-    const updT = d.prepare('UPDATE texts SET url = ? WHERE item_id = ?')
-    for (const t of texts) {
-      const p = permalink(t.url)
-      if (p && p !== t.url) updT.run(p, t.item_id)
-    }
+    const delT = d.prepare('DELETE FROM texts WHERE item_id = ?')
+    for (const t of texts) if (permalink(t.url) !== t.url) delT.run(t.item_id)
     const hn = d.prepare('SELECT url FROM hn').all() as any[]
     const delH = d.prepare('DELETE FROM hn WHERE url = ?')
     for (const h of hn) if (permalink(h.url) !== h.url) delH.run(h.url)

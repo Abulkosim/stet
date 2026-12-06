@@ -38,7 +38,7 @@ for (const m of cases) {
   const r = judge(structuredClone(m.draft), asStory(m.draft), ctx)
   const v = await verifyDraft(verifier, cfg.verifierModel, r, { texts: texts as any }, m.name)
   const w = v.whyExplainsHeadline
-  const yn = m.target === 'why_explains_headline' ? w : m.target === 'why_adds_to_headline' ? v.whyAddsToHeadline : undefined
+  const yn = m.target === 'why_explains_headline' ? w : m.target === 'why_adds_to_headline' ? v.whyAddsToHeadline : m.target === 'headline_reads_cleanly' ? v.headlineReadsCleanly : m.target === 'headline_consistent_with_body' ? v.headlineConsistent : undefined
   const target = yn !== undefined ? (yn ? { verdict: yn.verdict === 'yes' ? 'supported' : 'not_stated', reason: yn.reason } : undefined) : v.verdicts.find((x) => x.sentence === m.target)
   const caughtByCode = !r.codePass
   const caughtByVerifier = !!target && target.verdict !== 'supported'

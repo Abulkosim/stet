@@ -309,3 +309,29 @@ test('helpers: sentences, hard tokens, normalisation', () => {
   assert.deepEqual(hardTokens('Run `codex --cloud` on 0.174.0 with CLAUDE_CODE_X=1 and --env, 25% off.').sort(), ['--env', '0.174.0', '1', '25%', 'CLAUDE_CODE_X', 'codex --cloud'].sort())
   assert.equal(norm('NIST’s  “post-quantum”\n`standards`'), 'nist\'s "post-quantum" standards')
 })
+
+test('third design review: a command stacked onto the subject is a writing failure in the delta', () => {
+  const d = good()
+  d.delta = { kind: 'added', segments: [{ t: 'text', s: 'Codex CLI `codex --cloud` runs ' }, { t: 'ins', s: 'start a Cloud chat' }, { t: 'text', s: '.' }] }
+  d.claims[1].sentence = 'Codex CLI `codex --cloud` runs start a Cloud chat.'
+  code(run(d), 'delta-stacked-subject')
+  assert.ok(!run(good()).failures.some((f) => f.includes('stacked')))
+})
+
+test('review 3 #3: kind "removed" is off for the slice: the writer cannot ask for it and the judge rejects it', async () => {
+  const { writerSchema } = await import('../src/prompts.ts')
+  assert.ok(!(writerSchema(['x']).properties.delta as any).properties.kind.enum.includes('removed'))
+  const d = good()
+  d.delta = { kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI starts a Cloud chat with `codex --cloud`' }, { t: 'del', s: ' and from the web app' }, { t: 'text', s: '.' }] }
+  d.claims[1].sentence = 'Codex CLI starts a Cloud chat with `codex --cloud`.'
+  code(run(d), 'delta-removed')
+})
+
+test('review 3 #4: a quote that ends where a capped text was cut short is dropped: the next clause may qualify it', () => {
+  const body = 'Title: X\nSource: y\n\nCloud chats start from the terminal. They are free for now. Pricing changes in 2027 for'
+  const q = { text: 'They are free for now.', label: 'T1' }
+  assert.ok(resolveQuote(q, { T1: body }).quote, 'whole text: kept')
+  const r = resolveQuote(q, { T1: body }, new Set(['T1']))
+  assert.equal(r.quote, null)
+  assert.match(r.dropped!, /cut short/)
+})

@@ -12,7 +12,8 @@ import { openDb, tx } from '../db.ts'
 import { fetchSource } from '../fetchSource.ts'
 import { httpStats, saveMeta } from '../http.ts'
 import { itemProblem } from '../itemCheck.ts'
-import { windowItems } from '../items.ts'
+import { windowItems, getItem, type ItemRow } from '../items.ts'
+import { sha256 } from '../util.ts'
 import type { RunCtx } from '../run.ts'
 import type { Item, SourceResult } from '../types.ts'
 
@@ -24,6 +25,22 @@ export interface WindowSnap {
   source_id: string
   canonical_url: string
   noise: string | null
+  row?: string // digest of the row's content when snapshotted: a resumed run checks it
+}
+
+/** The parts of an item row later stages read: title, links, dates, version, body. */
+function rowDigest(r: ItemRow): string {
+  return sha256(JSON.stringify([r.title, r.url, r.canonical_url, r.published, r.date_precision, r.product, r.version, r.content_hash, r.summary_text, r.content_text, r.links, r.noise, r.prerelease]))
+}
+export function snapshotRow(r: ItemRow): WindowSnap {
+  return { id: r.id, source_id: r.source_id, canonical_url: r.canonical_url, noise: r.noise, row: rowDigest(r) }
+}
+/** Ids of snapshotted items whose row is gone or changed since (or that the snapshot cannot vouch for). */
+export function rowsChangedSinceSnapshot(snap: WindowSnap[]): string[] {
+  return snap.filter((w) => {
+    const r = getItem(w.id)
+    return !r || !w.row || rowDigest(r) !== w.row
+  }).map((w) => w.id)
 }
 
 export interface FetchOut {
@@ -149,7 +166,7 @@ export async function fetchStage(ctx: RunCtx) {
     out.items += s.items
     out.newItems += s.newItems
   }
-  out.window = windowItems(ctx).map((r) => ({ id: r.id, source_id: r.source_id, canonical_url: r.canonical_url, noise: r.noise }))
+  out.window = windowItems(ctx).map(snapshotRow)
   const failed = out.sources.filter((s) => !s.ok).map((s) => `${s.id} (${s.error})`)
   const invalid = out.sources.reduce((n, s) => n + s.invalid, 0)
   return {

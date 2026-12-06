@@ -114,6 +114,14 @@ function archive(dir: string, date: string, body: string, suffix: '.json' | '.pr
   return { file, sha256: digest }
 }
 
+/** Re-read archived files and check each against its digest: run before the manifest points at them. */
+export function verifyArchived(dir: string, refs: { file: string; sha256: string }[]) {
+  for (const r of refs) {
+    const got = existsSync(join(dir, r.file)) ? sha256(readFileSync(join(dir, r.file))) : 'missing'
+    if (got !== r.sha256) throw new Error(`archived ${r.file} does not match its digest (${got.slice(0, 12)}), manifest left as it is`)
+  }
+}
+
 /** Every archived edition, by its bytes. A file whose bytes do not match its name is damaged and named. */
 export function archivedEditions(dir = paths.editions): { editions: { date: string; number: number; file: string }[]; damaged: string[] } {
   const editions: { date: string; number: number; file: string }[] = []
@@ -455,7 +463,7 @@ function publish(ctx: RunCtx) {
         quote: v.result?.quote ?? null,
         quoteDropped: v.quoteDropped ?? v.result?.quoteDropped ?? null,
         codeFailures: v.result?.failures ?? j.result?.failures ?? ['no draft'],
-        verifier: v.rounds.map((r) => ({ model: r.model, cached: r.cached, error: r.error ?? null, pass: r.pass, evidence: r.evidence ?? null, whyExplainsHeadline: r.whyExplainsHeadline, whyAddsToHeadline: r.whyAddsToHeadline ?? null, quote: r.quote, verdicts: r.verdicts })),
+        verifier: v.rounds.map((r) => ({ model: r.model, cached: r.cached, error: r.error ?? null, pass: r.pass, evidence: r.evidence ?? null, whyExplainsHeadline: r.whyExplainsHeadline, headlineReadsCleanly: r.headlineReadsCleanly ?? null, headlineConsistent: r.headlineConsistent ?? null, whyAddsToHeadline: r.whyAddsToHeadline ?? null, quote: r.quote, verdicts: r.verdicts })),
         rewriteAfterVerifier: v.rewrite,
         headlineAndWhyRewrites: v.editorial ?? [],
         delta: v.story ? deltaText(v.story.delta) : null,
@@ -490,6 +498,7 @@ function publish(ctx: RunCtx) {
     if (previous.length >= MAX_PREVIOUS) break
   }
   const manifest: Manifest = { schema: MANIFEST_SCHEMA, ...entry, previous }
+  verifyArchived(dir, [edRef, pvRef])
   switchManifest(dir, manifest)
   // 5. read back what is committed, then make SQLite agree with it
   const back = readManifest(dir)

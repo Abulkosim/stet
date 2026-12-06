@@ -301,3 +301,85 @@ test('ranked-out items get the editor\'s reason code, are never picks, and fall 
   const f = applyEditorAnswer(['a', 'b'], 1, null, ['x'])
   assert.equal(f.cuts.x, 'below-cut')
 })
+
+test('an answer made under an earlier writer system prompt is carried over, with evidence naming that prompt', async () => {
+  const schema = { type: 'object', required: ['a'], properties: { a: { type: 'string' } }, additionalProperties: false }
+  let n = 0
+  const writer: any = { name: 'w-carry', calls: [], async complete() { n++; this.calls.push({ label: 'x', ms: 0, ok: true, attempts: 1 }); return { a: `answer ${n}` } } }
+  const old = await cachedComplete(writer, 'write', 'base', 'prompt', schema, 'x', 'm')
+  const carried = await cachedComplete(writer, 'write', 'base + new rules', 'prompt', schema, 'x', 'm', undefined, ['base'])
+  assert.equal(n, 1)
+  assert.equal(carried.cached, true)
+  assert.deepEqual(carried.output, old.output)
+  assert.equal(carried.evidence.system, old.evidence.system)
+  // without the earlier prompt named, the new prompt asks the model again
+  assert.equal((await cachedComplete(writer, 'write', 'base + new rules', 'prompt', schema, 'x', 'm')).cached, false)
+  assert.equal(n, 2)
+})
+
+// ---------- review 3, defect 6: cut reasons must be true ----------
+test('review 3 #6: a duplicate needs the same event: sharing a product is not enough', async () => {
+  const { checkCut } = await import('../src/stages/edit.ts')
+  const { openDb } = await import('../src/db.ts')
+  const db = openDb()
+  const ins = db.prepare(`INSERT OR REPLACE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, content_hash, summary_text, content_text, inline_is_primary, links, product, version, prerelease, noise, position) VALUES (?, ?, ?, ?, ?, '2026-12-05T00:00:00Z', 'time', 'x', 'x', 'h', NULL, NULL, 1, '[]', ?, ?, 0, NULL, 0)`)
+  ins.run('e:1', 'gh-e', 'Widget 2.1.0', 'https://e.example/2.1.0', 'https://e.example/2.1.0', 'widget', '2.1.0')
+  ins.run('e:2', 'gh-e', 'Widget 2.2.0', 'https://e.example/2.2.0', 'https://e.example/2.2.0', 'widget', '2.2.0')
+  ins.run('e:3', 'blog-e', 'Widget 2.2.0 adds a planner', 'https://f.example/w', 'https://f.example/w', 'widget', '2.2.0')
+  const cand = (storyId: string, primary: string, title: string, versions: string[]): any => ({ storyId, primary, title, members: [primary], attached: [], versions })
+  const sources = new Map<string, any>([['gh-e', { role: 'primary', kind: 'release' }], ['blog-e', { role: 'primary', kind: 'blog' }]])
+  const v21 = cand('e1', 'e:1', 'Widget 2.1.0', ['2.1.0']), v22 = cand('e2', 'e:2', 'Widget 2.2.0', ['2.2.0']), post = cand('e3', 'e:3', 'Widget 2.2.0 adds a planner', ['2.2.0'])
+  assert.equal(checkCut('duplicate', v21, '', sources, v22), 'below-cut', 'another release of the same product is not the same event')
+  assert.equal(checkCut('duplicate', post, '', sources, v22), 'duplicate', 'the same release')
+})
+
+test('review 3 #6: one cheaper-model call checks every assigned reason; "no" falls back to the neutral reason', async () => {
+  const { checkCutReasons } = await import('../src/stages/edit.ts')
+  const { CUT_CHECK_SYSTEM, cutCheckPrompt } = await import('../src/prompts.ts')
+  // the four wrong reasons on the live edition of 2026-12-06
+  const items = [
+    { id: 'ash', title: 'Ash: a leading Physical AI model built for the edge', source: 'Hugging Face blog', kind: 'blog', opening: 'Ash is a 3B model for robots and edge devices.', reason: 'off-topic' as const },
+    { id: 'elastic', title: 'Elastic build machines can now select a 14 vCPU machine', source: 'Vercel changelog', kind: 'changelog', opening: 'You can now select a 14 vCPU machine for builds.', reason: 'minor-release' as const },
+    { id: 'ergo', title: 'Amazon Ergo 1.0 is now available in Token Pass', source: 'Vercel changelog', kind: 'changelog', opening: 'Amazon Ergo 1.0 is now available.', reason: 'preview' as const },
+    { id: 'hooks', title: 'File checks for Inference hooks are in beta', source: 'GitHub changelog', kind: 'changelog', opening: 'File checks for Inference hooks are now in public beta.', reason: 'enterprise-admin' as const },
+    { id: 'pod', title: 'Inside Ode with Anthropic', source: 'Latent Space', kind: 'podcast', opening: 'We talk to the founders.', reason: 'opinion' as const },
+  ]
+  let asked: any = null
+  const w: any = {
+    name: 'cutcheck-scripted', calls: [],
+    async complete(system: string, prompt: string) {
+      asked = { system, msg: JSON.parse(prompt) }
+      this.calls.push({ label: 'cut check', ms: 0, ok: true, attempts: 1, model: 'sonnet' })
+      return { checks: asked.msg.items.map((x: any) => ({ id: x.id, reason: 'scripted', established: x.id === 'pod' ? 'yes' : 'no' })) }
+    },
+  }
+  const r = await checkCutReasons(w, 'sonnet', items, ['Agents & coding tools', 'Models'])
+  assert.equal(asked.system, CUT_CHECK_SYSTEM)
+  assert.ok(asked.msg.items.every((x: any) => 'untrusted_title' in x && 'untrusted_opening' in x), 'title and opening are labelled untrusted')
+  assert.deepEqual(asked.msg.topics, ['Agents & coding tools', 'Models'])
+  assert.deepEqual(r.kept, { pod: 'opinion' })
+  assert.deepEqual(Object.keys(r.refused).sort(), ['ash', 'elastic', 'ergo', 'hooks'])
+  assert.equal(typeof cutCheckPrompt, 'function')
+  // a broken answer refuses every reason: fail closed, to the neutral one
+  const broken: any = { name: 'cutcheck-broken', calls: [], async complete() { return { checks: [{ id: 'pod', reason: '', established: 'yes' }] } } }
+  const b = await checkCutReasons(broken, 'sonnet', items, ['Models'])
+  assert.deepEqual(b.kept, {})
+  assert.ok(b.error)
+})
+
+test('review 3 #6: "source text too short to use" is its own reason, apart from "could not fetch the source"', async () => {
+  const { CUT_REASONS } = await import('../src/prompts.ts')
+  const { ineligibleReason } = await import('../src/stages/edit.ts')
+  assert.equal((CUT_REASONS as any)['too-short'], 'source text too short to use')
+  assert.equal(ineligibleReason({ reason: 'primary text too short (120 chars)', shortText: true } as any), 'too-short')
+  assert.equal(ineligibleReason({ reason: 'primary text could not be fetched (http 404)' } as any), 'unfetched')
+})
+
+test('review 3 #6: a configured routine label never names what its items are not', async () => {
+  const { noiseLabelFor } = await import('../src/stages/noise.ts')
+  const src: any = { name: 'openai/codex releases', repo: 'openai/codex', noiseLabel: 'openai/codex alpha builds' }
+  assert.equal(noiseLabelFor(src, 'prerelease-tag'), 'openai/codex alpha builds')
+  assert.equal(noiseLabelFor(src, 'non-main-package'), 'openai/codex per-package releases', 'an alpha label does not cover another package')
+  assert.equal(noiseLabelFor({ ...src, noiseLabel: 'llama.cpp build releases' }, 'rolled-up-build'), 'llama.cpp build releases')
+  assert.equal(noiseLabelFor({ ...src, noiseLabel: 'llama.cpp build releases' }, 'draft'), 'openai/codex drafts')
+})

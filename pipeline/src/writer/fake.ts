@@ -19,8 +19,11 @@ export class FakeWriter implements Writer {
       const ids: string[] = schema.properties.picks.items.properties.id.enum
       return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'below-cut', duplicate_of: '', overlap: '' })), closest_cut: { id: ids[this.depth] ?? ids[0], why_it_lost: 'dry run' } }
     }
+    if (schema.properties.checks) {
+      return { checks: msg.items.map((x: any) => ({ id: x.id, reason: 'dry run', established: 'yes' })) }
+    }
     if (schema.properties.verdicts) {
-      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' }, why_adds_to_headline: { reason: 'dry run', verdict: 'yes' } }
+      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' }, why_adds_to_headline: { reason: 'dry run', verdict: 'yes' }, headline_reads_cleanly: { reason: 'dry run', verdict: 'yes' }, headline_consistent_with_body: { reason: 'dry run', verdict: 'yes' } }
     }
     if (!schema.properties.topic && msg.untrusted_story) {
       // the headline-and-why rewrite: the same two fields again, with their claims

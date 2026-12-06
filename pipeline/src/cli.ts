@@ -7,13 +7,13 @@
 // One line per stage with counts and time. Running a stage first removes its old output and
 // every output downstream of it.
 import { execFileSync } from 'node:child_process'
-import { makeCtx, saveStage, beginStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
+import { makeCtx, saveStage, loadStage, beginStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
 import { loadEditionConfig, localDate } from './config.ts'
 import { openDb } from './db.ts'
 import { ClaudeCliWriter } from './writer/claudeCli.ts'
 import { FakeWriter } from './writer/fake.ts'
 import { sourcesStage } from './stages/sources.ts'
-import { fetchStage } from './stages/fetch.ts'
+import { fetchStage, rowsChangedSinceSnapshot, type FetchOut } from './stages/fetch.ts'
 import { noiseStage } from './stages/noise.ts'
 import { mergeStage } from './stages/merge.ts'
 import { rankStage } from './stages/rank.ts'
@@ -95,6 +95,22 @@ try {
   console.error(`recovery failed: ${e.message}`)
   release!()
   process.exit(4)
+}
+
+// A resumed run reads item rows its fetch stage snapshotted: if a later fetch changed one, the run's
+// texts, titles and dates no longer belong together, so it stops instead of mixing them.
+if (startIdx > 1) {
+  let changed: string[] = []
+  try {
+    changed = rowsChangedSinceSnapshot(loadStage<FetchOut>(ctx, 'fetch').window)
+  } catch (e: any) {
+    changed = [`(fetch stage unreadable: ${e?.message ?? e})`]
+  }
+  if (changed.length) {
+    console.error(`run ${ctx.runId} cannot be resumed: ${changed.length} item rows changed since its fetch (${changed.slice(0, 3).join(', ')}); run the whole edition`)
+    release!()
+    process.exit(5)
+  }
 }
 
 const selected = only ? STAGES.filter(([n]) => n === only) : STAGES.slice(startIdx)

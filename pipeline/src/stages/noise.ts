@@ -43,9 +43,24 @@ const REASON_WORDS: Record<NoiseReason, string> = {
   'rolled-up-build': 'build releases',
 }
 
-/** The label the edition shows for a group of noise items from one source. */
+// What a configured label may name: its words must describe the item's actual noise reason.
+const LABEL_COVERS: [RegExp, NoiseReason[]][] = [
+  [/\b(alpha|alphas|beta|betas|rc|release candidates?|nightl(y|ies)|previews?|prereleases?|canary|canaries)\b/i, ['prerelease-flag', 'prerelease-tag']],
+  [/\bpackages?\b/i, ['non-main-package']],
+  [/\bbuilds?\b/i, ['rolled-up-build']],
+  [/\bdrafts?\b/i, ['draft']],
+]
+
+/** The label for one noise item: the configured one when its words describe the item's reason, else the rule's words. */
+export function noiseLabelFor(source: Source, reason: NoiseReason): string {
+  if (source.noiseLabel && LABEL_COVERS.some(([re, rs]) => re.test(source.noiseLabel!) && rs.includes(reason))) return source.noiseLabel
+  return `${source.repo ?? source.productName ?? source.name} ${REASON_WORDS[reason]}`
+}
+
+/** The label the edition shows for a group of noise items from one source (all of one reason class). */
 export function noiseLabel(source: Source, reasons: NoiseReason[]): string {
-  if (source.noiseLabel) return source.noiseLabel
+  const labels = [...new Set(reasons.map((r) => noiseLabelFor(source, r)))]
+  if (labels.length === 1) return labels[0]
   const what = [...new Set(reasons.map((r) => REASON_WORDS[r]))].join(' and ')
   return `${source.repo ?? source.productName ?? source.name} ${what}`
 }
@@ -72,13 +87,15 @@ export function noiseStage(ctx: RunCtx) {
   if (!Array.isArray(fetched.window)) throw new Error(`run ${ctx.runId} has no window snapshot; rerun the fetch stage`)
   const items = fetched.window.filter((it) => ctx.sourceById.has(it.source_id))
   const bySource = new Map(fetched.sources.map((s) => [s.id, s]))
-  const groups = new Map<string, { reasons: NoiseReason[]; count: number }>()
+  // grouped by source and label: a configured label covers only the items whose reason it names
+  const groups = new Map<string, { sid: string; label: string; count: number }>()
   for (const it of items) {
     if (!it.noise) continue
-    const g = groups.get(it.source_id) ?? { reasons: [], count: 0 }
+    const label = noiseLabelFor(ctx.sourceById.get(it.source_id)!, it.noise as NoiseReason)
+    const key = `${it.source_id}\u0000${label}`
+    const g = groups.get(key) ?? { sid: it.source_id, label, count: 0 }
     g.count++
-    g.reasons.push(it.noise as NoiseReason)
-    groups.set(it.source_id, g)
+    groups.set(key, g)
   }
   // A source that returned a full page (GitHub: 30) with every item in the window was cut by the
   // page size: its count is a floor.
@@ -86,11 +103,9 @@ export function noiseStage(ctx: RunCtx) {
   for (const it of items) inWindowBySource.set(it.source_id, (inWindowBySource.get(it.source_id) ?? 0) + 1)
   // one line per label: two sources may share a label, their counts add up
   const byLabel = new Map<string, { count: number; atLeast: boolean }>()
-  for (const [sid, g] of groups) {
-    const src = ctx.sourceById.get(sid)!
+  for (const { sid, label, ...g } of groups.values()) {
     const log = bySource.get(sid)
     const atLeast = !!log?.capped && inWindowBySource.get(sid)! >= (log?.items ?? 0)
-    const label = noiseLabel(src, g.reasons)
     const cur = byLabel.get(label) ?? { count: 0, atLeast: false }
     byLabel.set(label, { count: cur.count + g.count, atLeast: cur.atLeast || atLeast })
   }

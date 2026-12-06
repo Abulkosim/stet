@@ -4,7 +4,7 @@
 // listed. A writer that fails to answer is not asked again here: the CLI writer already retried
 // once, and that is the only transport retry.
 import { cachedComplete } from '../modelCache.ts'
-import { WRITER_SYSTEM, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
+import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
 import { buildTexts, subjectsForCandidate, assembleStory, BindingError, type BoundCandidate, type StoryText } from '../story.ts'
 import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure } from './judge.ts'
 import type { Evidence } from '../modelCache.ts'
@@ -54,13 +54,13 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
     texts: texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })),
   })
   const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []
-  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), subjects, topics, ...(versions.length > 1 ? { versions } : {}) } }
+  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics, ...(versions.length > 1 ? { versions } : {}) } }
 }
 
 /** One writer call and its code verdict. Throws only for a writer failure (with a code). */
 export async function writeOnce(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs, prompt: string, label: string): Promise<{ attempt: Attempt; raw: object; cached: boolean }> {
   const t0 = performance.now()
-  const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, inp.schema, label, ctx.cfg.model)
+  const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, inp.schema, label, ctx.cfg.model, undefined, WRITER_SYSTEM_EARLIER)
   const draft = toDraft(r.output)
   const res = judge(structuredClone(draft), assembleStory(draft, c, inp.texts, ctx), inp.jctx)
   return { attempt: { draft, failures: res.failures, codes: res.codes, flags: res.flags.length, cached: r.cached, model: r.model, ms: Math.round(performance.now() - t0), evidence: r.evidence }, raw: r.output, cached: r.cached }

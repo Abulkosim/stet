@@ -10,7 +10,7 @@ import { choosePrimary, type RankOut, type Candidate } from './rank.ts'
 export const MIN_PRIMARY_CHARS = 150
 
 export interface FullTextOut {
-  candidates: (Candidate & { eligible: boolean; reason?: string; binding: TextBinding | null; texts: Record<string, { ok: boolean; chars: number; method: string | null; reason: string | null }> })[]
+  candidates: (Candidate & { eligible: boolean; reason?: string; shortText?: boolean; binding: TextBinding | null; texts: Record<string, { ok: boolean; chars: number; method: string | null; reason: string | null }> })[]
   fetched: number
   failed: number
 }
@@ -48,6 +48,7 @@ export async function fulltextStage(ctx: RunCtx) {
       members: [primary, ...c.members.filter((m) => m !== primary)],
       eligible: !reason,
       reason,
+      ...(reason?.startsWith('primary text too short') ? { shortText: true } : {}),
       binding,
       texts: Object.fromEntries(Object.entries(recs).map(([k, v]) => [k, { ok: !!v.ok, chars: v.chars, method: v.method, reason: v.reason }])),
     })

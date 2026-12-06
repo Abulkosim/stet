@@ -394,3 +394,53 @@ test('trim titles: at most 60 characters, a clean shorter form when there is one
   assert.ok(t.length <= 60 && !t.endsWith('…') && !/\s(a|of|for|about|the)$/.test(t), t)
   assert.ok('Story two, with a title that goes on for a long while about many things that do not fit'.startsWith(t))
 })
+
+// ---------- review 3, defect 1: durable writes ----------
+test('review 3 #1: a short write never reaches the rename; the old file stays whole', async () => {
+  const { writeDurable } = await import('../src/util.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'stet-durable-'))
+  const f = join(dir, 'manifest.json')
+  writeFileSync(f, '{"old":1}\n')
+  // a filesystem that writes at most 4 bytes per call: the loop must finish the file
+  const fs = await import('node:fs')
+  const short = { writeSync: (fd: number, b: Buffer, off: number, len: number) => fs.writeSync(fd, b, off, Math.min(4, len)), fsyncSync: fs.fsyncSync }
+  writeDurable(f, '{"new":123456}\n', short)
+  assert.equal(readFileSync(f, 'utf8'), '{"new":123456}\n')
+  // a filesystem that stops writing: the call throws and the old file is untouched, no temp file left
+  const stuck = { writeSync: (fd: number, b: Buffer, off: number, len: number) => (off === 0 ? fs.writeSync(fd, b, off, Math.min(4, len)) : 0), fsyncSync: fs.fsyncSync }
+  assert.throws(() => writeDurable(f, '{"newer":1}\n', stuck), /short write/)
+  assert.equal(readFileSync(f, 'utf8'), '{"new":123456}\n')
+  assert.deepEqual(readdirSync(dir), ['manifest.json'])
+  // a failed fsync is an error, not a shrug
+  const badSync = { writeSync: fs.writeSync as any, fsyncSync: () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }) } }
+  assert.throws(() => writeDurable(f, '{"x":1}\n', badSync), /EIO/)
+  assert.equal(readFileSync(f, 'utf8'), '{"new":123456}\n')
+  // a new directory is synced into its parent: every directory created is fsynced via its parent
+  const synced: string[] = []
+  const watch = { writeSync: fs.writeSync as any, fsyncSync: fs.fsyncSync, syncDir: (d: string) => synced.push(d) }
+  writeDurable(join(dir, 'archive', '2026-12-06', 'a.json'), '{}', watch)
+  assert.ok(synced.includes(dir) && synced.includes(join(dir, 'archive')) && synced.includes(join(dir, 'archive', '2026-12-06')), synced.join(', '))
+})
+
+test('review 3 #1: the archived pair is re-read and checked against its digests before the manifest switches', async () => {
+  const { verifyArchived } = await import('../src/stages/publish.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'stet-verify-'))
+  mkdirSync(join(dir, 'archive', '2026-12-06'), { recursive: true })
+  const body = '{"a":1}'
+  const ref = { file: `archive/2026-12-06/${sha(body)}.json`, sha256: sha(body) }
+  writeFileSync(join(dir, ref.file), body)
+  verifyArchived(dir, [ref])
+  writeFileSync(join(dir, ref.file), '{"a":')
+  assert.throws(() => verifyArchived(dir, [ref]), /does not match/)
+})
+
+test('review 3 #5: a resumed run refuses to go on when an item row it snapshotted has changed', async () => {
+  const { rowsChangedSinceSnapshot, snapshotRow } = await import('../src/stages/fetch.ts')
+  db.prepare(`INSERT OR REPLACE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, content_hash, summary_text, content_text, inline_is_primary, links, product, version, prerelease, noise, position) VALUES ('snap:1', 's', 'Old title', 'https://s.example/1', 'https://s.example/1', '2026-12-05T00:00:00Z', 'time', 'x', 'x', NULL, 'old body', NULL, 1, '[]', NULL, NULL, 0, NULL, 0)`).run()
+  const row: any = db.prepare("SELECT * FROM items WHERE id = 'snap:1'").get()
+  const snap = [snapshotRow(row)]
+  assert.deepEqual(rowsChangedSinceSnapshot(snap), [])
+  db.prepare("UPDATE items SET title = 'Corrected title' WHERE id = 'snap:1'").run()
+  assert.deepEqual(rowsChangedSinceSnapshot(snap), ['snap:1'])
+  assert.deepEqual(rowsChangedSinceSnapshot([{ id: 'snap:1', source_id: 's', canonical_url: 'x', noise: null }] as any), ['snap:1'], 'a snapshot without row digests cannot vouch for the rows')
+})

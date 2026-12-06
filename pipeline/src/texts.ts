@@ -95,13 +95,24 @@ export function storeBody(text: string): { digest: string; file: string } {
   return { digest, file }
 }
 
+/**
+ * May a stored article be reused? Only a fetch of the same URL for the same content whose body is
+ * intact; and when the item carries no revision signal (no content hash, as on list pages), only
+ * a fetch from the last 20 hours: a later day's run asks again (the HTTP cache makes that a
+ * conditional GET), so a publisher's correction is picked up.
+ */
+export function reusableText(have: Pick<TextRec, 'url' | 'content_hash' | 'fetched_at'>, r: Pick<ItemRow, 'url' | 'content_hash'>, now: Date, bodyIntact: boolean): boolean {
+  if (!bodyIntact || have.url !== r.url || have.content_hash !== r.content_hash) return false
+  if (r.content_hash == null && !(Date.parse(have.fetched_at) > now.getTime() - 20 * 3600e3)) return false
+  return true
+}
+
 /** Fetch (or reuse) the primary text of an item. Never throws. */
 export async function ensureText(r: ItemRow, source: Source, now: Date): Promise<TextRec> {
   const db = openDb()
   const have = getText(r.id)
   // reuse only a fetch of the same URL for the same content, whose body is still intact
-  const sameInput = have && have.content_hash === r.content_hash && have.url === r.url
-  if (sameInput && (have.ok ? readText(have) !== '' : Date.parse(have.fetched_at) > now.getTime() - 6 * 3600e3)) return have
+  if (have && (have.ok ? reusableText(have, r, now, readText(have) !== '') : have.content_hash === r.content_hash && have.url === r.url && Date.parse(have.fetched_at) > now.getTime() - 6 * 3600e3)) return have
   let ft
   try {
     ft = await fetchFullText(rowToItem(r), source)
@@ -175,6 +186,8 @@ export function withHeader(r: ItemRow, source: Source, rec: TextRec | undefined,
   }
   if (r.version) lines.push(`Version: ${r.version}`)
   // the public permalink only: a stored URL from before the permalink policy never reaches a model
-  lines.push(`URL: ${permalink(r.url) ?? r.url}`)
+  // (no public permalink can be made: the URL is left out rather than sent as it is stored)
+  const pub = permalink(r.url)
+  if (pub) lines.push(`URL: ${pub}`)
   return `${lines.join('\n')}\n\n${body}`
 }

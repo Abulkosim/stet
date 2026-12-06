@@ -104,6 +104,22 @@ export function mutations(): { name: string; draft: StoryDraft; target: string }
   restates.why = 'Codex CLI users can type `codex --cloud` to start a Cloud chat. `codex exec` now honors configured approvals for new chats.'
   restates.claims[4] = { field: 'why', sentence: 'Codex CLI users can type `codex --cloud` to start a Cloud chat.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
 
+  // the third design review: a delta a reader cannot parse on first read (nouns stacked on the subject)
+  const unclear = good()
+  unclear.delta = { kind: 'added', segments: [{ t: 'text', s: 'Codex CLI Cloud chat terminal start ' }, { t: 'ins', s: 'works with `codex --cloud`' }, { t: 'text', s: '.' }] }
+  unclear.claims = unclear.claims.map((c) => (c.field === 'delta' ? { ...c, sentence: 'Codex CLI Cloud chat terminal start works with `codex --cloud`.' } : c))
+
+  // review 3: a lead wider than its body (every plugin install; the body says remote installs of signed archives)
+  const wider = good()
+  wider.headline = 'Codex CLI 0.174.0 verifies plugin installs'
+  wider.delta = { kind: 'added', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'ins', s: 'verifies every plugin install' }, { t: 'text', s: '.' }] }
+  wider.why = 'Plugins you install are checked before their files are extracted. `codex exec` now honors configured approvals for new chats.'
+  wider.claims = wider.claims.map((c) =>
+    c.field === 'headline' ? { ...c, sentence: wider.headline, snippet: 'Remote plugin installs and updates verify the digest and signature' }
+    : c.field === 'delta' ? { ...c, sentence: 'Codex CLI verifies every plugin install.', snippet: 'Remote plugin installs and updates verify the digest and signature of signed archives' }
+    : c.field === 'why' && c.sentence.startsWith('Reopen') ? { ...c, sentence: 'Plugins you install are checked before their files are extracted.', snippet: 'verify the digest and signature of signed archives before extracting files' }
+    : c)
+
   return [
     { name: 'reversed claim', draft: reversed, target: reversed.details[0] },
     { name: 'appended unsupported benefit', draft: benefit, target: benefit.details[0] },
@@ -112,6 +128,8 @@ export function mutations(): { name: string; draft: StoryDraft; target: string }
     { name: 'false fact inside an instruction', draft: advice, target: 'Check your billing settings because cloud chats are free forever.' },
     { name: 'why about another change', draft: offHeadline, target: 'why_explains_headline' },
     { name: 'why repeats the headline', draft: restates, target: 'why_adds_to_headline' },
+    { name: 'delta that does not read cleanly', draft: unclear, target: 'headline_reads_cleanly' },
+    { name: 'lead wider than its body', draft: wider, target: 'headline_consistent_with_body' },
   ]
 }
 

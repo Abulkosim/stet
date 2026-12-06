@@ -56,6 +56,7 @@ export interface JudgeContext {
   subjects: string[] // names the delta may open with: the cluster's organisations and products
   topics: string[] // allowed topic names
   versions?: string[] // a release train's versions, newest first
+  cutShort?: string[] // labels of texts capped before their end
 }
 
 /** A quote as published: whole source sentences in the source's own characters. */
@@ -120,7 +121,11 @@ export const FAILURE_RULES = {
   'ins-long': 'The inserted phrase is longer than 9 words. Insert only the new state itself.',
   'ins-verb': 'The inserted phrase must start with its verb ("supports ...").',
   'ins-now': 'Do not start the inserted phrase with "now": the mark already says it is new. Start with the verb ("starts a Cloud chat ...").',
+  'headline-inconsistent': 'The headline and the delta must agree with the body: the same actor and scope (a subset stays a subset), the body\'s dates and tense ("from January 5, 2027", not "requires" for a rule that starts later), and any exception the body states beside the claim, in the delta or the first sentence of why.',
+  'delta-removed': 'There is no "removed" delta: a struck phrase alone would show a removal no sentence states. Write it as kind "added" with an inserted verb that says it ("Acme CLI {+drops the old prompt+}."), and give that sentence its claim.',
   'delta-no-verb': 'Read without its struck words, the delta must still be a whole sentence: the subject, then a verb. A removal is written as an insertion that says it ("Acme CLI {+drops the old prompt+}.", kind "added").',
+  'headline-unclear': 'Read aloud without marks, the headline and the delta must each be one grammatical sentence a developer understands on first read: the product alone as the subject (any command or flag after the verb), named once, and the changed thing named with the noun a reader would search for ("post-quantum cryptography migration", not "systems migration").',
+  'delta-stacked-subject': 'The subject is the product alone. Put the command, flag or file after the verb: "Claude Code {+exits 1 from `claude -p` when ...+}", not "Claude Code `claude -p` runs {+exit 1 ...+}".',
   'why-restates-headline': 'The first sentence of why repeats the headline. Add what the headline does not say: a consequence, a scope, a deadline or the next command.',
   'quote-repeats': 'The quote repeats what the headline and the delta already say. Quote a sentence that adds something, or none.',
   'ins-boundary': 'The inserted phrase sits inside a phrase. Move the mark to where the verb starts.',
@@ -323,7 +328,7 @@ export function sentenceSpans(raw: string): [number, number][] {
  * adds), widen it to whole source sentences and return the source's own characters. Null, with
  * the reason, when that cannot be done: the quote is then dropped, never the story.
  */
-export function resolveQuote(q: { text: string; label: string } | null | undefined, texts: Record<string, string>): { quote: ResolvedQuote | null; dropped?: string } {
+export function resolveQuote(q: { text: string; label: string } | null | undefined, texts: Record<string, string>, cutShort: Set<string> = new Set()): { quote: ResolvedQuote | null; dropped?: string } {
   const want = normWithMap(String(q?.text ?? '').trim()).text.trim()
   if (!want) return { quote: null }
   const labels = [q!.label, ...Object.keys(texts).filter((l) => l !== q!.label)].filter((l) => l in texts)
@@ -346,6 +351,8 @@ export function resolveQuote(q: { text: string; label: string } | null | undefin
     text = text.replace(/^\s*(?:[-*•]|\d+\.)\s+/, '').trim()
     if (text.length > 240) return { quote: null, dropped: `the whole sentence is ${text.length} characters; at most 240` }
     if (EM_DASH.test(text)) return { quote: null, dropped: 'the source sentence has an em dash' }
+    // a capped text: what follows the quote may be gone, and with it a qualifier ("but only ...")
+    if (cutShort.has(label) && body.length - last[1] < 200) return { quote: null, dropped: 'ends where the text was cut short, so what follows it is unknown' }
     const a = Math.max(0, first[0] - 300)
     const b = Math.min(body.length, last[1] + 300)
     const context = `${a > 0 ? '…' : ''}${body.slice(a, b).replace(/\s+/g, ' ').trim()}${b < body.length ? '…' : ''}`
@@ -355,8 +362,8 @@ export function resolveQuote(q: { text: string; label: string } | null | undefin
 }
 
 /** The quote a story may publish, or null with the reason it is dropped. */
-export function storyQuote(d: StoryDraft, texts: Record<string, string>): { quote: ResolvedQuote | null; dropped?: string } {
-  const r = resolveQuote(d.quote, texts)
+export function storyQuote(d: StoryDraft, texts: Record<string, string>, cutShort: Set<string> = new Set()): { quote: ResolvedQuote | null; dropped?: string } {
+  const r = resolveQuote(d.quote, texts, cutShort)
   if (!r.quote) return r
   const about = contentWords(`${d.headline} ${deltaText(d.delta)} ${d.whatChanged} ${d.why} ${d.details.join(' ')}`)
   const qw = [...contentWords(r.quote.text)]
@@ -427,7 +434,7 @@ export function checkSentences(d: StoryDraft, ctx: JudgeContext, r: JudgeResult)
   for (const c of r.sentences) for (const f of c.flags) r.flags.push({ i: c.i, sentence: c.sentence, flag: f })
   r.stats.flagged = r.sentences.filter((c) => c.flags.length).length
   // the quote: found, widened and rendered by code; dropped (never failed) when it cannot be
-  const q = storyQuote(d, ctx.texts)
+  const q = storyQuote(d, ctx.texts, new Set(ctx.cutShort ?? []))
   r.quote = q.quote
   if (q.dropped) r.quoteDropped = q.dropped
 }
@@ -474,6 +481,7 @@ export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
     const both = [...a].filter((w) => b.has(w))
     if (both.length) fail(r, 'marks-share-words', `the struck and inserted phrases both say "${both.join('", "')}"; keep shared words outside the marks`, { ...at, untrusted: both.join(', ') })
   }
+  if (d.delta.kind === 'removed') fail(r, 'delta-removed', 'kind "removed" is not used: write the removal as an inserted verb ("drops ...", kind "added")', at)
   if (d.delta.kind === 'changed') {
     const k = segs.findIndex((g) => g.t === 'del')
     if (k < 0 || segs[k + 1]?.t !== 'ins') fail(r, 'marks-apart', 'a "changed" delta has its struck phrase directly before its inserted phrase', at)
@@ -481,6 +489,7 @@ export function checkDelta(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   // the struck words are always gone: what is left is a whole sentence, the subject and then a verb
   const opener = subjects.filter((x) => norm(line).startsWith(norm(x))).sort((a, b) => b.length - a.length)[0] ?? ''
   const rest = line.slice(opener.length).trim().replace(/`[^`]*`/g, 'X')
+  if (/^`/.test(line.slice(opener.length).trim())) fail(r, 'delta-stacked-subject', `a command or flag is stacked onto the subject before the verb: "${clip(line)}"`, at)
   if (!looksLikeVerbPhrase(rest)) fail(r, 'delta-no-verb', `read without its struck words, the delta has no verb after the subject: "${clip(line)}"`, at)
   // an insertion is a whole phrase that starts with its verb, at a phrase boundary (amendment 8)
   segs.forEach((g, k) => {

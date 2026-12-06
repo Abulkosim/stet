@@ -150,8 +150,19 @@ export function cluster(corpus: MergeItem[], edges = buildEdges(corpus)): Cluste
   }
   // An aggregator item that corroborates nothing is a candidate on its own.
   // (an undated attach-only entry never becomes a candidate of its own, even when it reads like a roundup)
+  // Two aggregator feeds carrying the same post (one canonical URL) are one candidate: the second attaches.
+  const soloByUrl = new Map<string, Cluster>()
   corpus.forEach((it, i) => {
-    if (it.aggregator && !it.attachOnly && !attachedSomewhere.has(i)) clusters.push({ members: [i], attached: [], keys: [] })
+    if (!it.aggregator || it.attachOnly || attachedSomewhere.has(i)) return
+    const same = soloByUrl.get(it.canonicalUrl)
+    if (same) {
+      same.attached.push(i)
+      if (!same.keys.includes('same-canonical-url')) same.keys.push('same-canonical-url')
+      return
+    }
+    const c: Cluster = { members: [i], attached: [], keys: [] }
+    soloByUrl.set(it.canonicalUrl, c)
+    clusters.push(c)
   })
   return clusters
 }

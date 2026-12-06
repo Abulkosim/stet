@@ -338,3 +338,52 @@ test('row 10: stored URLs are migrated to permalinks, and the Hacker News lookup
   assert.equal(o.points, 42, 'the lookup went to the permalink row, no request with the token')
   rmSync(dir, { recursive: true })
 })
+
+// ---------- review 3, defect 2: private URL material ----------
+test('review 3 #2: a fragment is kept only when it is a public entry anchor', () => {
+  assert.equal(permalink('https://example.com/changelog#v1-2-3'), 'https://example.com/changelog#v1-2-3')
+  assert.equal(permalink('https://example.com/changelog#december-4-2026'), 'https://example.com/changelog#december-4-2026')
+  assert.equal(permalink('https://example.com/post#access_token=abc123'), 'https://example.com/post')
+  assert.equal(permalink('https://example.com/post#k=v&sig=1'), 'https://example.com/post')
+  assert.equal(permalink('https://example.com/post#eyJhbGciOiJIUzI1NiJ9abcdefGHIJKLmnop1234'), 'https://example.com/post', 'a token-like fragment')
+})
+
+test('review 3 #2: when no public permalink can be made, the URL stays out of model input', async () => {
+  const { withHeader } = await import('../src/texts.ts')
+  const src: any = { name: 'S', kind: 'blog' }
+  const h = withHeader({ title: 'T', url: 'ftp://user:pw@files.example/x', published: null, date_precision: null, version: null } as any, src, undefined, 'body')
+  assert.ok(!/URL:/.test(h) && !/pw@/.test(h), h)
+})
+
+test('review 3 #2: when the migration changes a stored URL, the text fetched through the old URL is dropped and fetched again', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stet-migrate-texts-'))
+  const run = (code: string) => {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, STET_DATA_DIR: dir }, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  const db = JSON.stringify(new URL('../src/db.ts', import.meta.url).href)
+  run(`const { openDb } = await import(${db}); const d = openDb();
+    d.prepare("INSERT INTO items (id, source_id, title, url, canonical_url, first_seen, last_seen, inline_is_primary, links, prerelease, position) VALUES ('i', 's', 't', 'https://n.example/post?subscriber=SECRET', 'https://n.example/post?subscriber=SECRET', 'x', 'x', 0, '[]', 0, 0)").run();
+    d.prepare("INSERT INTO items (id, source_id, title, url, canonical_url, first_seen, last_seen, inline_is_primary, links, prerelease, position) VALUES ('j', 's', 't', 'https://n.example/other', 'https://n.example/other', 'x', 'x', 0, '[]', 0, 0)").run();
+    d.prepare("INSERT INTO texts (item_id, url, ok, fetched_at) VALUES ('i', 'https://n.example/post?subscriber=SECRET', 1, 'x')").run();
+    d.prepare("INSERT INTO texts (item_id, url, ok, fetched_at) VALUES ('j', 'https://n.example/other', 1, 'x')").run();
+    d.exec('PRAGMA user_version = 1')`)
+  const out = run(`const { openDb } = await import(${db}); const d = openDb();
+    console.log(JSON.stringify(d.prepare('SELECT item_id FROM texts ORDER BY item_id').all().map((r) => r.item_id)))`)
+  assert.deepEqual(JSON.parse(out), ['j'], 'the personalised fetch is gone; the other text stays')
+  rmSync(dir, { recursive: true })
+})
+
+// ---------- review 3, defect 5: stale text and resumed runs ----------
+test('review 3 #5: a stored article with no revision signal is fetched again on a later day', async () => {
+  const { reusableText } = await import('../src/texts.ts')
+  const now = new Date('2026-12-06T07:00:00Z')
+  const have: any = { ok: 1, url: 'https://a.example/p', content_hash: null, fetched_at: '2026-12-05T07:00:00Z' }
+  const row: any = { url: 'https://a.example/p', content_hash: null }
+  assert.equal(reusableText(have, row, now, true), false, 'no content hash, fetched a day ago: revalidate')
+  assert.equal(reusableText({ ...have, fetched_at: '2026-12-06T05:00:00Z' }, row, now, true), true, 'fetched earlier today: reuse')
+  assert.equal(reusableText({ ...have, content_hash: 'h1' }, { ...row, content_hash: 'h1' }, now, true), true, 'a content hash that still matches: reuse')
+  assert.equal(reusableText({ ...have, content_hash: 'h1' }, { ...row, content_hash: 'h2' }, now, true), false, 'the hash changed: refetch')
+  assert.equal(reusableText(have, row, now, false), false, 'the stored body is gone: refetch')
+})

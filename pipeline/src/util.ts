@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { writeFileSync, renameSync, mkdirSync, openSync, fsyncSync, closeSync, writeSync } from 'node:fs'
+import { writeFileSync, renameSync, mkdirSync, openSync, fsyncSync, closeSync, writeSync, unlinkSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export const sha1 = (s: string) => createHash('sha1').update(s).digest('hex')
@@ -13,33 +13,62 @@ export function writeAtomic(file: string, content: string) {
   renameSync(tmp, file)
 }
 
+/** The filesystem calls writeDurable makes, so a test can stub a short write or a failed sync. */
+export interface DurableIo {
+  writeSync: (fd: number, buf: Buffer, offset: number, length: number) => number
+  fsyncSync: (fd: number) => void
+  syncDir?: (dir: string) => void
+}
+const realIo: DurableIo = { writeSync: (fd, b, o, l) => writeSync(fd, b, o, l), fsyncSync: (fd) => fsyncSync(fd) }
+
 /**
- * writeAtomic, and durable: the new bytes are on disk before the rename, and the rename is on
- * disk before this returns. For files a reader relies on after a crash (the edition, its
- * provenance, the manifest).
+ * writeAtomic, and durable: every byte is written and on disk before the rename, and the rename
+ * (and any directory this call created) is on disk before this returns. A short write, a failed
+ * write or a failed sync throws before the rename, so the old file stays whole. For files a reader
+ * relies on after a crash (the edition, its provenance, the manifest).
  */
-export function writeDurable(file: string, content: string | Buffer) {
-  mkdirSync(dirname(file), { recursive: true })
+export function writeDurable(file: string, content: string | Buffer, io: DurableIo = realIo) {
+  const dir = dirname(file)
+  const created = mkdirSync(dir, { recursive: true }) // the first directory this call made, if any
+  const sync = io.syncDir ?? syncDir
+  const buf = typeof content === 'string' ? Buffer.from(content) : content
   const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
   const fd = openSync(tmp, 'w')
   try {
-    writeSync(fd, typeof content === 'string' ? Buffer.from(content) : content)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-  renameSync(tmp, file)
-  syncDir(dirname(file))
-}
-export function syncDir(dir: string) {
-  try {
-    const d = openSync(dir, 'r')
-    try {
-      fsyncSync(d)
-    } finally {
-      closeSync(d)
+    let off = 0
+    while (off < buf.length) {
+      const n = io.writeSync(fd, buf, off, buf.length - off)
+      if (!(n > 0)) throw Object.assign(new Error(`short write: ${off} of ${buf.length} bytes written to ${tmp}`), { code: 'ESHORTWRITE' })
+      off += n
     }
-  } catch {}
+    io.fsyncSync(fd)
+  } catch (e) {
+    try {
+      closeSync(fd)
+    } catch {}
+    try {
+      unlinkSync(tmp)
+    } catch {}
+    throw e
+  }
+  closeSync(fd)
+  renameSync(tmp, file)
+  sync(dir)
+  // each directory this call created is an entry in its parent: sync the parents too, outermost first
+  if (created) {
+    const chain: string[] = []
+    for (let d = dir; d.length >= created.length; d = dirname(d)) chain.unshift(d)
+    for (const d of chain) sync(dirname(d))
+  }
+}
+/** fsync a directory, so a rename or a new entry in it is on disk. Errors propagate. */
+export function syncDir(dir: string) {
+  const d = openSync(dir, 'r')
+  try {
+    fsyncSync(d)
+  } finally {
+    closeSync(d)
+  }
 }
 
 /** A release identifier as it may reach a prompt or a page: a version or tag, nothing else. */
@@ -106,7 +135,20 @@ export function permalink(raw: string, base?: string): string | null {
   u.username = ''
   u.password = ''
   for (const k of [...u.searchParams.keys()]) if (!IDENTITY_PARAMS.has(k.toLowerCase())) u.searchParams.delete(k)
-  return u.toString().replace(/\?$/, '')
+  if (u.hash && !isEntryAnchor(u.hash)) u.hash = ''
+  return u.toString().replace(/\?$/, '').replace(/#$/, '')
+}
+
+/**
+ * A fragment that names a public entry of a page: a heading slug or a version ("#v1-2-3",
+ * "#december-4-2026"). Anything with "=" or "&", or a long run that looks like a key or token,
+ * is not one and is dropped.
+ */
+export function isEntryAnchor(hash: string): boolean {
+  const h = hash.replace(/^#/, '')
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(h)) return false
+  // a token: a long run without separators that mixes letters and digits
+  return !h.split(/[-_.]/).some((part) => part.length >= 20 && /\d/.test(part) && /[A-Za-z]/.test(part))
 }
 
 // ---------- URL canonicalisation (merge key #1) ----------
@@ -124,7 +166,7 @@ export function canonicalUrl(raw: string, base?: string, keepFragment = false): 
   if (!keepFragment || u.hash === '#') u.hash = ''
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
   u.searchParams.sort()
-  let p = u.pathname.replace(/\/(index\.html?|amp)$/i, '/').replace(/\/+$/, '')
+  let p = u.pathname.replace(/\/{2,}/g, '/').replace(/\/(index\.html?|amp)$/i, '/').replace(/\/+$/, '')
   if (p === '') p = '/'
   u.pathname = p
   return u.toString().replace(/\?$/, '')

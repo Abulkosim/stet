@@ -11,7 +11,7 @@
 // rewrite must pass the code judge and the verifier again, and otherwise the story is cut as
 // "could not verify". A quote the verifier does not support is dropped; the story stays.
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { VERIFIER_SYSTEM, WRITER_SYSTEM, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, headlineWhyPrompt, headlineWhySchema, type Verdict, type VerifierSentence } from '../prompts.ts'
+import { VERIFIER_SYSTEM, WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, headlineWhyPrompt, headlineWhySchema, type Verdict, type VerifierSentence } from '../prompts.ts'
 import { assembleStory, BindingError } from '../story.ts'
 import { judge, clip, FACTUAL_CODES, inHeadlineOrWhy, touchesDelta, normaliseSegments, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
 import { storyInputs, writeOnce, writeStory, type StoryInputs } from './write.ts'
@@ -39,6 +39,8 @@ export interface VerifyRound {
   quote: SentenceVerdict | null // the quote, read against its context
   whyExplainsHeadline: { verdict: 'yes' | 'no'; reason: string } | null
   whyAddsToHeadline?: { verdict: 'yes' | 'no'; reason: string } | null
+  headlineReadsCleanly?: { verdict: 'yes' | 'no'; reason: string } | null
+  headlineConsistent?: { verdict: 'yes' | 'no'; reason: string } | null
   pass: boolean // every sentence supported, and why explains the headline and adds to it
   model: string | null
   cached: boolean
@@ -98,7 +100,9 @@ export async function verifyDraft(verifier: Writer, model: string, result: Judge
     const yn = (w: any) => ({ verdict: w.verdict as 'yes' | 'no', reason: String(w.reason).trim().slice(0, 300) })
     const why = yn(r.output.why_explains_headline)
     const adds = yn(r.output.why_adds_to_headline)
-    return { verdicts, quote, whyExplainsHeadline: why, whyAddsToHeadline: adds, pass: verdicts.every((v) => v.verdict === 'supported') && why.verdict === 'yes' && adds.verdict === 'yes', model: r.model, cached: r.cached, ms: Math.round(performance.now() - t0), evidence: r.evidence }
+    const reads = yn(r.output.headline_reads_cleanly)
+    const consistent = yn(r.output.headline_consistent_with_body)
+    return { verdicts, quote, whyExplainsHeadline: why, whyAddsToHeadline: adds, headlineReadsCleanly: reads, headlineConsistent: consistent, pass: verdicts.every((v) => v.verdict === 'supported') && [why, adds, reads, consistent].every((x) => x.verdict === 'yes'), model: r.model, cached: r.cached, ms: Math.round(performance.now() - t0), evidence: r.evidence }
   } catch (e: any) {
     return { verdicts: [], quote: null, whyExplainsHeadline: null, pass: false, model: null, cached: false, ms: Math.round(performance.now() - t0), error: `verifier-${String(e?.code ?? 'error').replace(/[^\w-]/g, '')}` }
   }
@@ -110,6 +114,8 @@ export function verdictFailures(round: VerifyRound): string[] {
   const out = round.verdicts.filter((v) => v.verdict !== 'supported').map((v) => `${v.verdict === 'contradicted' ? 'contradicted by' : 'not stated in'} ${v.cites || 'the texts'}: ${v.field} "${clip(v.sentence, 120)}" (${clip(v.reason, 120)})`)
   if (round.whyExplainsHeadline?.verdict === 'no') out.push(`the first sentence of why does not explain the headline (${clip(round.whyExplainsHeadline.reason, 120)})`)
   if (round.whyAddsToHeadline?.verdict === 'no') out.push(`the first sentence of why adds nothing to the headline (${clip(round.whyAddsToHeadline.reason, 120)})`)
+  if (round.headlineReadsCleanly?.verdict === 'no') out.push(`the headline or delta does not read cleanly (${clip(round.headlineReadsCleanly.reason, 120)})`)
+  if (round.headlineConsistent?.verdict === 'no') out.push(`the headline or delta disagrees with the body (${clip(round.headlineConsistent.reason, 120)})`)
   return out
 }
 
@@ -120,6 +126,9 @@ export function verdictCodes(round: VerifyRound): TypedFailure[] {
     .map((v) => ({ code: v.verdict === 'contradicted' ? 'contradicted' : 'not-stated', field: v.field as Field, ...(v.n ? { n: v.n } : {}), untrusted: v.reason.slice(0, 200) }))
   if (round.whyExplainsHeadline?.verdict === 'no') out.push({ code: 'why-off-headline', field: 'why', n: 1, untrusted: round.whyExplainsHeadline.reason.slice(0, 200) })
   if (round.whyAddsToHeadline?.verdict === 'no') out.push({ code: 'why-restates-headline', field: 'why', n: 1, untrusted: round.whyAddsToHeadline.reason.slice(0, 200) })
+  // the delta is the line the reader sees first; the loop then rewrites headline, delta and why
+  if (round.headlineReadsCleanly?.verdict === 'no') out.push({ code: 'headline-unclear', field: 'delta', untrusted: round.headlineReadsCleanly.reason.slice(0, 200) })
+  if (round.headlineConsistent?.verdict === 'no') out.push({ code: 'headline-inconsistent', field: 'delta', untrusted: round.headlineConsistent.reason.slice(0, 200) })
   return out
 }
 
@@ -192,7 +201,7 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
       const shown = withDelta ? s.draft.delta.segments.map((g) => (g.t === 'del' ? `{-${g.s}-}` : g.t === 'ins' ? `{+${g.s}+}` : g.s)).join('') : deltaText(s.draft.delta)
       const prompt = headlineWhyPrompt(inp.base, { headline: s.draft.headline, delta: shown, whatChanged: s.draft.whatChanged, why: s.draft.why, details: s.draft.details }, asked, withDelta)
       try {
-        const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, headlineWhySchema(withDelta), `write ${c.storyId} (headline and why, ${k + 1})`, ctx.cfg.model)
+        const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, headlineWhySchema(withDelta), `write ${c.storyId} (headline and why, ${k + 1})`, ctx.cfg.model, undefined, WRITER_SYSTEM_EARLIER)
         if (!r.cached) out.writerCalls = (out.writerCalls ?? 0) + 1
         const next = await check(ctx, c, inp, withHeadlineWhy(s.draft, r.output), `verify ${c.storyId} (headline and why, ${k + 1})`, out, v)
         v.editorial.push({ failures: asked, model: r.model, cached: r.cached, evidence: r.evidence, headline: next.draft.headline, why: next.draft.why, result: next.kind })
@@ -219,7 +228,7 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
 }
 
 function summary(v: VerifiedStory): string {
-  const rounds = v.rounds.map((r) => (r.error ? r.error : `${r.verdicts.filter((x) => x.verdict === 'supported').length}/${r.verdicts.length} supported, why ${r.whyExplainsHeadline?.verdict ?? '?'}/${r.whyAddsToHeadline?.verdict ?? '?'}${r.quote ? `, quote ${r.quote.verdict}` : ''}${r.cached ? ' cached' : ` ${(r.ms / 1000).toFixed(0)}s`}`)).join('; ')
+  const rounds = v.rounds.map((r) => (r.error ? r.error : `${r.verdicts.filter((x) => x.verdict === 'supported').length}/${r.verdicts.length} supported, why ${r.whyExplainsHeadline?.verdict ?? '?'}/${r.whyAddsToHeadline?.verdict ?? '?'}, reads ${r.headlineReadsCleanly?.verdict ?? '?'}, agrees ${r.headlineConsistent?.verdict ?? '?'}${r.quote ? `, quote ${r.quote.verdict}` : ''}${r.cached ? ' cached' : ` ${(r.ms / 1000).toFixed(0)}s`}`)).join('; ')
   const ed = v.editorial?.length ? `; ${v.editorial.length} headline-and-why rewrite${v.editorial.length > 1 ? 's' : ''}` : ''
   return `${rounds || (v.failures ?? []).map((f) => f.code).join(', ') || 'no draft'}${ed}${v.pass ? '' : ` -> ${v.reason}`}`
 }

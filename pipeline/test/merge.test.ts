@@ -180,3 +180,22 @@ test('row 14: an undated attach-only roundup that attaches nowhere is not a cand
   const cl = cluster(c)
   assert.ok(!cl.some((k) => k.members.includes(1)))
 })
+
+test('review 3 #5: two aggregator feeds carrying the same post (one URL with a trailing slash) are one item, not two cuts', async () => {
+  const { canonicalUrl } = await import('../src/util.ts')
+  const a = canonicalUrl('https://latent.space/p/ainews-bots-drive-cognition/')
+  assert.equal(a, canonicalUrl('https://latent.space/p/ainews-bots-drive-cognition'))
+  const c = [
+    item({ sourceId: 'latent-space', title: '[AINews] Bots drive Cognition to $78B', canonicalUrl: a, aggregator: true }),
+    item({ sourceId: 'ainews-latent-space', title: 'Bots drive Cognition to $78B', canonicalUrl: a, aggregator: true }),
+  ]
+  const cl = cluster(c)
+  assert.equal(cl.length, 1)
+  assert.equal(cl[0].members.length + cl[0].attached.length, 2)
+})
+
+test('review 3 #5: canonical URLs: trailing slash, default port, uppercase host, index.html and doubled slashes', async () => {
+  const { canonicalUrl } = await import('../src/util.ts')
+  const want = 'https://x.example/a/b'
+  for (const u of ['https://x.example/a/b/', 'https://x.example:443/a/b', 'http://x.example:80/a/b', 'https://X.EXAMPLE/a/b', 'https://x.example/a/b/index.html', 'https://x.example//a///b', 'https://www.x.example/a/b']) assert.equal(canonicalUrl(u), want, u)
+})

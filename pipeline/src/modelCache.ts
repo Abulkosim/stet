@@ -24,25 +24,37 @@ export async function cachedComplete(
   label: string,
   model: string,
   validate?: (output: any) => string[],
+  earlier: string[] = [],
 ): Promise<{ output: any; cached: boolean; model: string | null; key: string; evidence: Evidence }> {
   const key = `${kind}:${writer.name}:${sha1([model, system, prompt, JSON.stringify(schema)].join('\u0000'))}`
-  const evidence = saveEvidence(system, prompt)
+  const evidence = () => saveEvidence(system, prompt)
   const db = openDb()
   const ok = (o: unknown) => !schemaProblems(o, schema).length && !(validate?.(o).length)
   const hit = db.prepare('SELECT output, model FROM model_cache WHERE key = ?').get(key) as any
   if (hit) {
     try {
       const output = JSON.parse(hit.output)
-      if (ok(output)) return { output, cached: true, model: hit.model, key, evidence }
+      if (ok(output)) return { output, cached: true, model: hit.model, key, evidence: evidence() }
     } catch {}
     db.prepare('DELETE FROM model_cache WHERE key = ?').run(key)
+  }
+  // an answer made under an earlier system prompt (rules appended since) is carried over: it is
+  // still judged by every check, and its evidence names the prompt it was really made under
+  for (const old of earlier) {
+    const k = `${kind}:${writer.name}:${sha1([model, old, prompt, JSON.stringify(schema)].join('\u0000'))}`
+    const prev = db.prepare('SELECT output, model FROM model_cache WHERE key = ?').get(k) as any
+    if (!prev) continue
+    try {
+      const output = JSON.parse(prev.output)
+      if (ok(output)) return { output, cached: true, model: prev.model, key: k, evidence: saveEvidence(old, prompt) }
+    } catch {}
   }
   const output = await writer.complete(system, prompt, schema, label)
   const used = writer.calls.at(-1)?.model ?? null
   if (schemaProblems(output, schema).length) throw Object.assign(new Error(`model answer does not match its schema (${label})`), { code: 'schema-invalid' })
   if (validate?.(output).length) throw Object.assign(new Error(`model answer breaks its contract (${label})`), { code: 'bad-answer' })
   db.prepare('INSERT OR REPLACE INTO model_cache (key, kind, output, model, created_at) VALUES (?, ?, ?, ?, ?)').run(key, kind, JSON.stringify(output), used, new Date().toISOString())
-  return { output, cached: false, model: used, key, evidence }
+  return { output, cached: false, model: used, key, evidence: evidence() }
 }
 
 /** Where the exact input of a model call is kept: files under data/evidence/, by digest. */
