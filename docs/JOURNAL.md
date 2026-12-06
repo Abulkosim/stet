@@ -13,3 +13,19 @@
 - Direction roll: seed:b711ea1fc9d3efa5 assigned grounded candidate 6 (field guide). Pick card: the marked proof. Both comped on a real hand-edited edition (6 stories from 143 items, 55 sources) in design/directions.
 - Codex critique of both comps chose the marked proof. Fixes it asked for: name the product in each delta line, one mark per change, saved state in the control and not under the headline, plain tally.
 - Subagents cannot write .md files with the Write tool. Reports come back in their final message; the harness writes them.
+- Owner chose direction A, the marked proof. No X API and no Google API. The edition is written by Claude Code run headless on this server.
+- Thin slice built in two tracks behind one contract, `shared/edition.ts`. Pipeline: 10 stages, one command. App: Today, Saved, offline, installable.
+- Catch during the build: the headless CLI put the signed-in account's email in the model's context. An undocumented environment variable stops it; `pipeline/scripts/probe-writer.ts` proves it and must be run after every CLI upgrade.
+
+## 2026-12-06
+
+- Edition No. 1 published from 54 live sources.
+- Three reviews of the slice, saved in `docs/reviews/`. Codex on the pipeline: the judge accepted stories that contradicted their source (20 findings). Impeccable on the app: critique 25 of 40, audit 14 of 20, disposition "fix". Codex on screenshots: struck and inserted words ran together.
+- Round one fixes. Pipeline: one claim per sentence in one named text, a second model that reads each story against its sources, public-address-only fetching, stage files per run, 104 tests. App: every finding answered, wide layout with margin notes, Saved keeps whole stories, the cut list closed by default. Direction amendments 7 to 15 added.
+- Codex's second read of the pipeline: fix first. Publication could mix an edition with another revision's provenance; IPv6 special ranges; quotes could lose a qualifier. Its editorial read: in three stories the first "why" sentence explained a different change than the headline, and 21 of 122 items were in neither the stories nor the cut list.
+- Contract changes after review: `timezone`, segments carry their own spaces, `counts.merged` with counts that must add up, a manifest (`shared/manifest.ts`) as the only switch between pipeline and app.
+- Codex cannot read the local checkout from its sandbox on this machine; it reads the pushed branch. Push before asking it for a code review, and paste data it needs into the prompt.
+- Four fix rounds on the app and three on the pipeline, each answered to a written review in `docs/reviews/`. Final verdicts: impeccable re-test "pass" (critique 30 of 40, audit 16 of 20, no P0 to P2), Codex on screenshots "clean enough to ship as a first slice". Codex's third code review still said "fix first"; its list was fixed and the loop stopped there. What is left is in `docs/known-issues.md`.
+- Lesson: the builders' own walk passed every time and the reviewers still found serious defects by taking paths the walk did not (offline in-app navigation, re-saving on Saved, the opened sources list). Every later fix had to add a check that failed first.
+- Lesson: a `codex exec` started from a background shell can hang on "Reading additional input from stdin". Always close stdin with `< /dev/null`.
+- Cost of the model for one edition: about $1 to $2 at list price on a normal day, free on a rerun, about $3 after a prompt change.

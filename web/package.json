@@ -1,0 +1,30 @@
+{
+  "name": "stet-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite dev --port 5310 --strictPort",
+    "build": "vite build",
+    "start": "node server.js",
+    "preview": "STET_FIXTURE=1 node server.js",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "node --test --test-reporter=spec tests/unit/*.test.ts",
+    "walk": "node tests/walk.ts",
+    "fixture": "node scripts/make-fixture.ts",
+    "icons": "node scripts/make-icons.ts"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "5.5.8",
+    "@sveltejs/kit": "2.70.4",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/node": "24.19.4",
+    "playwright-core": "1.65.2",
+    "svelte": "5.60.2",
+    "svelte-check": "4.7.9",
+    "typescript": "6.0.3",
+    "vite": "8.4.1"
+  }
+}

@@ -1,0 +1,963 @@
+/* Stet: the marked proof */
+
+/* Faces. font-display: optional, so text never swaps after it is painted: with the fonts
+   preloaded (and precached after the first visit) the real faces are there in time; if
+   not, the page keeps the fallback, which is sized to the same metrics. */
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/literata-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/literata-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: optional;
+  src: url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url("/fonts/fragment-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url("/fonts/fragment-mono-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Metric-matched fallbacks: the same average width and vertical metrics as the real
+   faces, so a page set in the fallback wraps and sits the same way. */
+@font-face { font-family: "Literata fb1"; src: local("Georgia"); size-adjust: 107.67%; ascent-override: 109.31%; descent-override: 28.61%; line-gap-override: 0%; }
+@font-face { font-family: "Literata fb2"; src: local("Noto Serif"); size-adjust: 99.79%; ascent-override: 117.95%; descent-override: 30.86%; line-gap-override: 0%; }
+@font-face { font-family: "Literata fb3"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 118.15%; ascent-override: 99.62%; descent-override: 26.07%; line-gap-override: 0%; }
+@font-face { font-family: "Schibsted fb1"; src: local("Arial"), local("Liberation Sans"); size-adjust: 104.49%; ascent-override: 93.46%; descent-override: 24.67%; line-gap-override: 0%; }
+@font-face { font-family: "Schibsted fb2"; src: local("Roboto"); size-adjust: 104.72%; ascent-override: 93.25%; descent-override: 24.62%; line-gap-override: 0%; }
+@font-face { font-family: "Fragment fb1"; src: local("Menlo"); size-adjust: 102.64%; ascent-override: 92.56%; descent-override: 24.36%; line-gap-override: 0%; }
+@font-face { font-family: "Fragment fb2"; src: local("Courier New"), local("Liberation Mono"), local("Roboto Mono"); size-adjust: 102.98%; ascent-override: 92.25%; descent-override: 24.28%; line-gap-override: 0%; }
+
+
+:root {
+  /* proofing stock, a cool white; ink; one blue pencil */
+  --ground: #f4f6f7;
+  --ink: #16181b;
+  --ink-2: #3d4249;
+  --ink-3: #565b63;
+  --struck: #5d626a;
+  --rule: rgb(22 24 27 / 0.13);
+  --underline: rgb(22 24 27 / 0.38);
+  --pencil: #2a4dc8;
+  --select: rgb(42 77 200 / 0.16);
+
+  --serif: "Literata", "Literata fb1", "Literata fb2", "Literata fb3", serif;
+  --sans: "Schibsted Grotesk", "Schibsted fb1", "Schibsted fb2", sans-serif;
+  --mono: "Fragment Mono", "Fragment fb1", "Fragment fb2", monospace;
+
+  /* The page's one geometry. A text column and, to its right, the margin: the reader's
+     space for the save control. Rules run across both. In pixels, so the margin never
+     grows with the text size; when the text outgrows the column, the save control moves
+     under the headline instead (see the container queries below). */
+  /* one outer inset on a phone: text, rules, the date and Save share both edges */
+  --pad-l: 24px;
+  --pad-r: 24px;
+  --margin: 52px;
+  --page: 100%;
+  --nav-h: calc(2rem + 24px);
+  --ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+
+  color-scheme: light dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* the same proof under a reading lamp: dark stock, light ink, a lighter pencil */
+    --ground: #131619;
+    --ink: #e3e6e9;
+    --ink-2: #bfc4cb;
+    --ink-3: #a3a9b1;
+    /* clearly quieter than ink (5.4:1 against 14.5:1), still readable */
+    --struck: #878d96;
+    --rule: rgb(227 230 233 / 0.15);
+    --underline: rgb(227 230 233 / 0.42);
+    --pencil: #8ea5ff;
+    --select: rgb(142 165 255 / 0.24);
+  }
+}
+
+@media (min-width: 720px) {
+  :root {
+    --pad-l: 48px;
+    --pad-r: 36px;
+    --margin: 92px;
+    --page: 820px;
+  }
+}
+
+/* Wide: the story's apparatus moves into the margin as the editor's notes. The reading
+   column keeps its measure; the notes column is as wide as a few short lines. */
+@media (min-width: 1000px) {
+  :root {
+    --col: 640px;
+    --gap: 64px;
+    --notes: 224px;
+    --page: calc(var(--col) + var(--gap) + var(--notes) + var(--pad-l) + var(--pad-r));
+  }
+}
+@media (min-width: 1440px) {
+  :root {
+    --col: 688px;
+    --gap: 80px;
+    --notes: 256px;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--ground);
+  scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent;
+  scroll-padding-top: 16px;
+  /* focus and jumps never land under the fixed navigation */
+  scroll-padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1.0625rem/1.53 var(--serif);
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums;
+  font-kerning: normal;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+  caret-color: var(--pencil);
+}
+
+/* iOS: the reader's system text size (Settings, Display, Text Size) sets the root size;
+   the faces stay ours. */
+@supports (font: -apple-system-body) {
+  html { font: -apple-system-body; }
+  body { font-size: 1rem; }
+}
+
+.page {
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-left: var(--pad-l);
+  padding-right: var(--pad-r);
+  padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+}
+
+::selection { background: var(--select); color: var(--ink); }
+
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: var(--underline);
+  transition: text-decoration-color 160ms var(--ease);
+}
+a:hover { text-decoration-color: currentColor; }
+
+code {
+  font-family: var(--mono);
+  hyphens: manual;
+  font-size: 0.84em;
+  letter-spacing: -0.01em;
+  font-variant-ligatures: none;
+  overflow-wrap: anywhere;
+}
+code.nb { white-space: nowrap; }
+/* a flag never breaks: its dashes stay with its word, at any text size */
+code .flag { white-space: nowrap; }
+/* code with an inner hyphen moves to the next line whole, and breaks at its hyphen only
+   when it cannot fit at all (Runs.svelte glues it to the punctuation after it) */
+code .unit { display: inline-block; max-width: 100%; }
+/* short code never breaks at the normal size: there a box would let a line break beside it */
+code.nb .unit { display: inline; }
+/* in a link title the underline must run through it: an inline box there */
+.trim-title code .unit, .trim-title code.nb .unit.unit { display: inline; }
+.glue { white-space: nowrap; }
+.glue > code:not(.nb), .glue .unit { white-space: normal; }
+/* but short code glued to its full stop still never breaks at the normal size */
+.glue code.nb .unit { white-space: nowrap; }
+/* short code keeps its break points for large text only (see the container query below) */
+code.nb wbr { display: none; }
+.nb { white-space: nowrap; }
+/* code in a line of reading type never makes that line taller */
+.delta code, .why code, .more-body code, .trim-title code { line-height: 1; }
+
+h1, h2, h3, p, ol, ul, blockquote, figure { margin: 0; }
+p, li, h2, h3 { text-wrap: pretty; }
+ol, ul { padding: 0; list-style: none; }
+
+/* Each story, cut item and saved item knows its own width in ems of its text: when the
+   reader's text size leaves the column only a few words wide, its save control moves
+   from the margin to below the headline (see "large text" below). */
+main { container: col / inline-size; }
+.stories > li, .saved-list > li, .trims li:not(.trim-group) { container: item / inline-size; }
+@container col (max-width: 15em) {
+  code.nb { white-space: normal; }
+  code.nb .unit.unit { display: inline-block; }
+  .glue code.nb .unit { white-space: normal; }
+  code.nb wbr { display: inline; }
+}
+
+/* Hyphenation is the remedy for large text only. At the default text size nothing is
+   hyphenated at any width from 320px up. When the reader's text size leaves the column
+   only a few words wide (measured in the column's own em, which grows with the text),
+   long words may break, with a hyphen: in a story, headlines from 13em and running text
+   from 15em; on the plain pages, whose column already gives up the margin, from 12em.
+   Cut titles never: they are cut off at two lines, and a hyphen there reads as a cut. */
+@container item (max-width: 13em) {
+  .delta { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+}
+@container item (max-width: 15em) {
+  .why, .more-body p, .more-body li, .trim-why { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+}
+@container col (max-width: 12em) {
+  .state h1, :is(.state, .state > div) > p, .saved-head h1, .saved-head > p, .cut-intro, .notice, .end-line, .noise-note { hyphens: auto; hyphenate-limit-chars: 7 3 3; }
+}
+
+.vh {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute; left: 12px; top: 8px; z-index: 5;
+  padding: 12px 16px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 0.875rem/1.2 var(--sans);
+  transform: translateY(-200%);
+}
+.skip:focus-visible { transform: none; }
+
+/* ------------------------------------------------------------------ the editor's marks */
+
+[data-marks] { position: relative; }
+.marks {
+  position: absolute; left: 0; top: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--pencil);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* an svg the engine has not sized yet (or never will, without JavaScript) is 300px wide by
+   default: it takes no part in the page until it is drawn */
+.marks:not([width]) { display: none; }
+.marks .draw { stroke-dasharray: 1 1.1; stroke-dashoffset: 1.05; animation: draw 260ms var(--ease) both; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+del, ins { text-decoration: none; }
+del { color: var(--struck); }
+/* Inserted words are one weight heavier than the sentence (code has one weight only). */
+ins { font-weight: 500; }
+
+/* The correction's own room: the loop that closes the struck phrase and the caret that
+   opens the inserted one each get space of their own, so neither touches the other or a
+   letter, on one line or across a break. The marks are planned to fit (geometry.ts). */
+del[data-mark] { margin-right: 0.42em; }
+del[data-mark].spaced { margin-right: 0.2em; }
+/* a phrase struck with nothing inserted needs room for its loop only */
+del[data-mark]:not(.spaced):not(:has(+ ins)) { margin-right: 0.34em; }
+/* a full stop or comma after a struck phrase sits on the baseline, below the loop, so it
+   follows the last struck letter as it would follow any word: no gap before it */
+del[data-mark].tight.tight { margin-right: 0.04em; }
+/* The caret's room before an insert is the space before it, set wider (DeltaLine's
+   .room): when the insert starts a line, that space ends the line above and takes no
+   room, so the insert keeps the text edge and its caret hangs in the gutter. Only an
+   insert that follows a struck phrase with no space between needs room of its own. */
+ins[data-mark] { position: relative; }
+.room { word-spacing: 0.46em; }
+del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
+
+/* Without JavaScript, and only then, a printed strike, caret and dots, set by CSS.
+   With it, the script in the head marks the page (data-js) before the body is parsed,
+   so a browser that paints before the marks engine has run (Safari has no render
+   blocking) shows the words unmarked for that frame, never a printed strike that is
+   then swapped for the drawn one. If the engine fails, it takes data-js off again. */
+:root:not([data-js]) [data-marks]:not([data-drawn]) del[data-mark] {
+  text-decoration: line-through var(--pencil) 0.075em;
+  text-decoration-skip-ink: none;
+}
+:root:not([data-js]) [data-marks]:not([data-drawn]) .keep {
+  text-decoration: underline dotted var(--pencil) 0.12em;
+  text-underline-offset: 0.22em;
+}
+:root:not([data-js]) [data-marks]:not([data-drawn]) ins[data-mark]::before {
+  content: "";
+  position: absolute;
+  left: -0.44em; top: 1.15em;
+  width: 0.3em; height: 0.34em;
+  background: var(--pencil);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+/* ------------------------------------------------------------------ running head */
+
+.runhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 56px;
+}
+.wordmark {
+  display: inline-grid;
+  justify-items: start;
+  row-gap: 3px;
+  margin-right: auto;
+  padding: 8px 0 10px;
+  font: 500 calc(0.5rem + 16px)/1 var(--serif);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  color: var(--ink);
+}
+/* the stet dots are the logo; their distance from the letters does not grow with the text */
+.wordmark-dots {
+  width: 1.64em; height: 4px;
+  margin-left: 0.03em;
+  fill: var(--pencil);
+}
+.runhead-date {
+  font: 400 0.8125rem/1.3 var(--sans);
+  color: var(--ink-2);
+  padding-block: 6px;
+}
+
+/* ------------------------------------------------------------------ navigation */
+
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--ground);
+  border-top: 1px solid var(--rule);
+}
+.tabs a {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-3);
+  text-decoration: none;
+}
+.tab { position: relative; padding-block: 6px; }
+.tabs a[aria-current="page"] { color: var(--ink); font-weight: 500; }
+/* the current tab is underlined where its label is */
+.tabs a[aria-current="page"] .tab::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px;
+  background: currentColor;
+}
+/* the count sits beside the label and takes no room, so it never moves it; the current
+   tab's underline runs on under it, so "Saved 2" reads as one label */
+.tabs .count {
+  position: absolute; left: 100%; top: 0; bottom: 0;
+  padding: 6px 0 6px 6px;
+  font-weight: 400;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.tabs a[aria-current="page"] .count:not(:empty)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px;
+  background: var(--ink);
+}
+/* the sections: in the running head on a wide screen; on a phone the bottom bar, which
+   comes after the content in the page (layout), so the tab order reads the content first */
+.tabs--head { display: none; }
+
+@media (min-width: 720px) {
+  .tabs--head { display: flex; }
+  .tabs.tabs--foot { display: none; }
+  .page { padding-bottom: 0; }
+  html { scroll-padding-bottom: 16px; }
+  .runhead { min-height: 72px; column-gap: 32px; }
+  .tabs {
+    position: static;
+    display: flex; gap: 8px;
+    height: auto; padding: 0;
+    background: none; border: 0;
+    margin-right: -12px;
+  }
+  .tabs a { padding: 0 12px; }
+  /* room for the count is kept whether or not there is one, so it never moves the links */
+  .tabs a[href="/saved"] { padding-right: 32px; }
+}
+
+/* a page on its way: said after a moment, at the top, over nothing it would move */
+.loading {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 4;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink);
+  text-align: center;
+  pointer-events: none;
+}
+.loading > span {
+  display: block;
+  padding: 14px 16px;
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule);
+}
+
+/* ------------------------------------------------------------------ the opener: the tally as the first edit */
+
+.opener {
+  padding: 16px 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.tally {
+  /* no control sits beside the opener, so on a phone it may use the margin's width:
+     "From 143 sources," stays on one line down to 320px */
+  font: 400 min(2.25rem, 10vw)/1.16 var(--serif);
+  letter-spacing: -0.015em;
+}
+.tally del[data-mark] { margin-right: 0.3em; }
+/* The kept count starts its line and keeps the text edge; its caret hangs in the gutter. */
+.edition-line {
+  margin-top: 10px;
+  font: 400 0.8125rem/1.4 var(--sans);
+  color: var(--ink-3);
+}
+.edition-line > span:not(:last-child)::after { content: "\00B7"; margin-left: 0.5em; margin-right: 0.25em; }
+/* online, the edition line says the window; offline, beside the time the copy was kept,
+   it labels the cutoff plainly */
+html[data-offline] .online-only, html:not([data-offline]) .offline-only { display: none; }
+/* the offline page: no edition kept, or this page only is not (service-worker.ts) */
+html[data-elsewhere] .when-nothing-kept, html:not([data-elsewhere]) .when-elsewhere { display: none; }
+
+/* the editor's note to the reader: offline, an old edition, a broken file */
+.notice {
+  margin-top: 12px;
+  font: 400 0.875rem/1.45 var(--sans);
+  color: var(--ink);
+  max-width: 34em;
+}
+.notice + .notice { margin-top: 4px; }
+html:not([data-offline]) .notice--offline { display: none; }
+.problems { margin-top: 8px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); }
+.problems summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em; }
+.problems ul { margin-top: 4px; }
+.problems li + li { margin-top: 4px; }
+.problems > p { margin-top: 8px; }
+
+@media (min-width: 720px) {
+  .opener { padding: 40px 0 28px; }
+  .tally { font-size: 3.25rem; line-height: 1.12; }
+}
+
+/* ------------------------------------------------------------------ stories */
+
+.stories { padding-bottom: 8px; }
+.stories > li { padding-top: 28px; }
+.stories > li + li { margin-top: 12px; }
+.stories > li:first-child { padding-top: 20px; }
+.story { --lh: 1.75rem; scroll-margin-top: 16px; }
+.story--lead { --lh: 2.0625rem; }
+
+/* A cut item: the text column and, to its right, the margin with its Save. */
+.trim, .saved-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--margin);
+}
+.trim > *, .saved-empty > * { grid-column: 1; }
+.margin { grid-column: 2; grid-row: 1; height: 0; display: grid; justify-items: end; align-content: start; }
+
+/* A story: Save sits beside the headline's first line only. The headline keeps that room
+   with a float of one line; below it, why, the notes and the opened story use the full
+   text width. */
+.story { position: relative; }
+.story > .margin {
+  position: absolute; top: 0; right: 0;
+  width: var(--margin); height: var(--lh);
+}
+.delta::before {
+  content: "";
+  float: right;
+  width: var(--margin); height: var(--lh);
+}
+/* Save's target reaches up into the space above the headline, never down over its second
+   line; the word (or the circled stet) is centred on the first line. */
+.story > .margin .save {
+  height: 44px;
+  margin-top: calc(var(--lh) - 44px);
+  grid-template-rows: 1fr var(--lh);
+}
+.story > .margin .save > * { grid-row: 2; }
+
+.delta {
+  font: 400 calc(0.75rem + 9px)/var(--lh) var(--serif);
+  letter-spacing: -0.005em;
+  /* wrap, not pretty: pretty moves words down to even the lines, and beside Save, with
+     code that cannot break, that leaves a hole at the end of the first line */
+  text-wrap: wrap;
+}
+.story--lead .delta { font-size: calc(1rem + 10px); letter-spacing: -0.012em; }
+
+.save-error {
+  font: 400 0.875rem/1.45 var(--sans);
+  color: var(--ink);
+}
+.save-error:not(:empty) { margin-top: 8px; }
+
+.why { margin-top: 10px; }
+.story--lead .why { margin-top: 14px; }
+
+/* the editor's notes: where the story came from, and how much of it was read */
+.notes {
+  margin-top: 8px;
+  font: 400 0.8125rem/1.45 var(--sans);
+  color: var(--ink-3);
+}
+.primary {
+  /* inline, so the outbound mark follows the last word wherever the name wraps; the
+     padding makes the target 44px tall */
+  display: inline-block;
+  min-width: 44px; min-height: 44px;
+  padding-block: calc((44px - 1.45em) / 2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink);
+  text-decoration: none;
+  /* a name breaks at its last space or slash that fits, never earlier for evenness */
+  text-wrap: wrap;
+}
+.primary > .name {
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 160ms var(--ease);
+}
+.primary:hover > .name { text-decoration-color: currentColor; }
+/* the outbound mark and the word before it never part */
+.tail { white-space: nowrap; }
+.ext {
+  width: 0.62em; height: 0.62em;
+  margin-left: 0.3em;
+  overflow: visible;
+  fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
+  vertical-align: 0.06em;
+}
+.note > span + span::before { content: "\00B7"; margin-left: 0.2em; margin-right: 0.45em; }
+
+.more { margin-top: 2px; }
+.more summary, .cut summary, .more-close {
+  list-style: none;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.more-close { appearance: none; border: 0; background: none; padding: 0; margin-top: 16px; }
+.more summary::-webkit-details-marker, .cut summary::-webkit-details-marker { display: none; }
+.more summary svg, .cut summary svg, .more-close svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.more[open] > summary .v, .cut[open] > summary .v { display: none; }
+.more summary:hover, .cut summary:hover, .more-close:hover { color: var(--ink); }
+.more[open] > .more-body, .cut[open] > .cut-body { animation: reveal 240ms var(--ease) both; }
+.more.closing > .more-body, .cut.closing > .cut-body { animation: conceal 150ms var(--ease) both; }
+@keyframes reveal { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes conceal { to { opacity: 0; transform: translateY(-4px); } }
+
+/* opened, the story goes on where the reader was: the rest of why, then what changed */
+.more-body { padding: 2px 0 8px; }
+.more-body h3 {
+  margin: 20px 0 6px;
+  font: 500 0.8125rem/1.4 var(--sans);
+  color: var(--ink);
+}
+.why-rest + h3 { margin-top: 20px; }
+.why-rest ~ h3:first-of-type { margin-top: 20px; }
+.more-body > h3:first-child { margin-top: 4px; }
+.facts { margin-top: 14px; font-size: 1rem; line-height: 1.5; }
+.facts li { position: relative; padding-left: 18px; }
+.facts li + li { margin-top: 8px; }
+.facts li::before { content: "\2013"; position: absolute; left: 0; color: var(--ink-3); }
+.more-body blockquote { margin: 22px 0 0; }
+.more-body blockquote p { font-size: 1.1875rem; line-height: 1.45; text-indent: -0.42em; }
+.more-body blockquote footer { margin-top: 8px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); }
+.sources { font: 400 0.875rem/1.4 var(--sans); }
+.sources li + li { margin-top: 4px; }
+.sources a { text-wrap: wrap; overflow-wrap: break-word; display: inline-block; max-width: 100%; min-width: 44px; min-height: 44px; padding-block: calc((44px - 1.4em) / 2); }
+.sources li > span { display: block; margin-top: -8px; font-size: 0.8125rem; color: var(--ink-3); }
+
+@media (min-width: 720px) {
+  .story { --lh: 2rem; }
+  .story--lead { --lh: 2.5rem; }
+  .stories > li { padding-top: 40px; }
+  .stories > li:first-child { padding-top: 32px; }
+  .delta { font-size: calc(1rem + 8px); }
+  .story--lead .delta { font-size: calc(1.25rem + 12px); }
+  .why { font-size: 1.125rem; line-height: 1.55; }
+}
+
+/* ------------------------------------------------------------------ the save control: the reader's mark */
+
+.save {
+  appearance: none;
+  border: 0; padding: 0; margin: 0;
+  background: none;
+  width: 48px; min-height: 44px;
+  margin-top: calc((var(--lh, 1.5rem) - 44px) / 2);
+  /* its mark ends on the text's right edge */
+  display: grid; place-items: center end;
+  color: var(--ink-2);
+  font: 400 0.8125rem/1 var(--sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.save-word {
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.25em;
+  transition: color 160ms var(--ease);
+}
+.save:hover .save-word { color: var(--ink); }
+.stet-mark { position: relative; display: none; place-items: center; width: 46px; height: 28px; }
+.stet-word { position: relative; z-index: 1; font: 400 15px/1 var(--serif); color: var(--pencil); padding-bottom: 2px; }
+.stet-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--pencil); stroke-width: 1.3; stroke-linecap: round; }
+.save[aria-pressed="true"] .stet-mark { display: grid; }
+.save[aria-pressed="true"] .save-word { display: none; }
+.save.just-saved .stet-mark path { stroke-dasharray: 1 1.1; stroke-dashoffset: 1.05; animation: draw 300ms var(--ease) forwards; }
+.save.just-saved .stet-word { animation: ink-in 300ms var(--ease) both; }
+@keyframes ink-in { from { opacity: 0; } }
+
+/* Large text: the column holds only a few words, so the margin gives its room back and
+   the save control sits under the headline, at the start of the line. */
+@container item (max-width: 15em) {
+  .trim-src > .trim-from, p.note-from { white-space: normal; }
+  .trim, .saved-empty { grid-template-columns: minmax(0, 1fr); }
+  .margin { grid-column: 1; grid-row: auto; height: auto; justify-items: start; }
+  .story > .margin { position: static; width: auto; height: auto; }
+  .delta::before { content: none; }
+  .save, .story > .margin .save { margin-top: 4px; width: auto; min-width: 48px; height: auto; justify-items: start; grid-template-rows: none; }
+  .story > .margin .save > * { grid-row: auto; }
+  .trim .dele-mark, .group-why .dele-mark { display: none; }
+}
+
+/* ------------------------------------------------------------------ the end */
+
+/* centred on the screen, not on the text column: the end spans the page, both gutters included */
+.end {
+  display: grid;
+  justify-items: center;
+  margin-left: calc(-1 * var(--pad-l));
+  margin-right: calc(-1 * var(--pad-r));
+  /* on a phone, one pause of about 76px from the last story's words to the sign */
+  padding: 45px 24px 8px;
+  text-align: center;
+}
+.endmark {
+  width: 112px; height: 46px;
+  fill: none; stroke: var(--pencil); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
+}
+.end-line { margin-top: 16px; font-size: 1.0625rem; color: var(--ink-2); text-wrap: balance; }
+.end-cut { margin-top: 4px; font-size: 1.0625rem; color: var(--ink-2); padding-bottom: 48px; }
+
+/* ------------------------------------------------------------------ what was cut: deleted matter, below the end */
+
+.cut { padding-bottom: 56px; }
+.cut > summary {
+  display: flex; justify-content: center;
+  width: fit-content;
+  margin: 0 auto;
+  /* centred on the screen like the end sign above it */
+  transform: translateX(calc((var(--pad-r) - var(--pad-l)) / 2));
+  font: 400 1rem/1.3 var(--serif);
+  color: var(--ink-2);
+  padding: 0 8px;
+}
+.cut[open] > summary { color: var(--ink); }
+.cut-body {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+.cut-intro { margin-right: var(--margin); font-size: 1rem; line-height: 1.5; color: var(--ink-2); text-wrap: balance; }
+/* the account: a number and its noun to a line */
+.account { margin-top: 2px; font-size: 1rem; line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.trims { margin-top: 12px; }
+.trims > li:not(.trim-group), .trim-group li { padding: 12px 0; }
+/* rows that share a reason: the reason once, as the list's own heading, then the titles */
+.trim-group { padding: 20px 0 4px; }
+.trim-group + li:not(.trim-group) { margin-top: 8px; }
+.group-why {
+  position: relative;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+  font: 500 0.875rem/1.4 var(--sans);
+  color: var(--ink);
+}
+.group-why::first-letter { text-transform: uppercase; }
+.group-n { margin-left: 0.35em; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* 20px between rows: each title's 44px target (16px up, 4px down) meets the next, never covers it */
+.trim-group li { padding: 10px 0; }
+.trim-group li:first-child { padding-top: 12px; }
+/* a long reason shows five rows, then the rest on request */
+.show-more {
+  appearance: none; border: 0; background: none; padding: 0;
+  display: inline-flex; align-items: center;
+  min-height: 44px; margin-top: 4px;
+  font: 400 0.875rem/1 var(--sans);
+  color: var(--ink-2);
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.show-more:hover { color: var(--ink); text-decoration-color: currentColor; }
+.trim { --lh: calc(0.75rem + 12px); position: relative; }
+.dele-mark {
+  position: absolute; left: -20px; top: 3px;
+  pointer-events: none;
+  width: 15px; height: 15px;
+  fill: none; stroke: var(--pencil); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.trim-head {
+  /* a title, like a headline: grows with the reader's text size, more slowly than the reasons */
+  font-size: calc(0.5rem + 8px); line-height: var(--lh);
+  color: var(--ink);
+  /* never hyphenated: a hyphen before the cut-off reads as a word cut in two */
+  hyphens: manual;
+}
+/* The link is a 44px target: it reaches 16px up into the space above the title and 4px
+   down, without moving a thing (its margins take the reach back). */
+.trim-head a {
+  display: inline-block; max-width: 100%;
+  vertical-align: top;
+  padding-block: 16px 4px;
+  margin-block: -16px -4px;
+  color: inherit;
+  text-decoration: none;
+}
+.trim-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  text-decoration: underline 1px var(--underline);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 160ms var(--ease);
+  /* room for the outbound mark after the ellipsis of a title that is cut off (dom.ts) */
+  position: relative;
+  padding-right: 1em;
+}
+.trim-head a:hover .trim-title { text-decoration-color: currentColor; }
+/* the focus ring goes round the title, not round the target's reach over the rows beside it */
+.trim-head a:focus-visible { outline: none; }
+.trim-head a:focus-visible .trim-title { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.trim-title .ext.ext-cut { display: none; position: absolute; margin: 0; }
+.trim-title[data-clamped] .ext.ext-cut { display: block; }
+.trim-title .ext { margin-left: 0.25em; }
+/* on Saved a cut title is whole */
+.saved-item .trim-title { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; padding-right: 0; }
+.trim-why { margin-top: 4px; font-size: 1rem; line-height: 1.5rem; color: var(--ink-2); }
+.trim-why::first-letter { text-transform: uppercase; }
+.trim-src { margin-top: 4px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+/* "Cut from No. 1, 6 December" reads on one line; at a large text size it may break
+   after the comma, and only there (the rest is joined by no-break spaces) */
+.trim-from, .note-from { white-space: nowrap; }
+.trim-src > .trim-from::before { content: "\00B7"; margin-left: 0.45em; margin-right: 0.45em; }
+
+.noise-h { margin-top: 40px; font: 500 0.8125rem/1.4 var(--sans); }
+.noise {
+  width: calc(100% - var(--margin));
+  margin-top: 8px;
+  border-collapse: collapse;
+  font: 400 0.875rem/1.4 var(--sans);
+}
+.noise th { text-align: left; font-weight: 400; color: var(--ink-2); padding: 8px 16px 8px 0; overflow-wrap: anywhere; }
+.noise td { font-variant-numeric: tabular-nums; text-align: right; padding: 8px 0; color: var(--ink); white-space: nowrap; }
+.noise tbody tr + tr > * { border-top: 1px solid var(--rule); }
+.noise tfoot > tr > * { border-top: 1px solid var(--ink); color: var(--ink); font-weight: 500; }
+.noise-note { margin-top: 12px; margin-right: var(--margin); font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
+
+/* ------------------------------------------------------------------ states: nothing to show, or not yet */
+
+.state {
+  margin-right: var(--margin);
+  padding: 24px 0 48px;
+}
+.state h1 {
+  font: 400 min(2rem, 9.5vw)/1.2 var(--serif);
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+  max-width: 16em;
+}
+:is(.state, .state > div) > p { margin-top: 16px; color: var(--ink-2); max-width: 32em; }
+:is(.state, .state > div) > p:first-of-type { margin-top: 20px; }
+.retry {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: none;
+  color: var(--ink);
+  font: 500 0.9375rem/1 var(--sans);
+  cursor: pointer;
+}
+.retry:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.retry:disabled { color: var(--ink-3); border-color: var(--rule); cursor: default; }
+@media (min-width: 720px) {
+  .state { padding-top: 48px; }
+  .state h1 { font-size: 2.5rem; }
+}
+
+/* ------------------------------------------------------------------ saved */
+
+.saved-head { padding: 24px 0 8px; margin-right: var(--margin); }
+.saved-head h1 { font: 400 min(2rem, 9.5vw)/1.2 var(--serif); letter-spacing: -0.015em; }
+.saved-head > p { margin-top: 8px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
+.saved-wait { padding: 24px 0; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-3); }
+.saved-list { padding-bottom: 48px; }
+.saved-item { padding: 24px 0; border-bottom: 1px solid var(--rule); }
+.saved-item .delta { font-size: calc(0.75rem + 9px); }
+.saved-item--off .delta, .saved-item--off .trim-title { color: var(--ink-3); }
+.saved-empty { padding: 16px 0 48px; }
+.saved-empty .stet-mark { display: grid; margin-top: -2px; }
+.saved-empty > p { color: var(--ink-2); max-width: 30em; }
+.saved-empty .lead { font-size: 1.3125rem; line-height: 1.75rem; color: var(--ink); }
+.saved-empty .lead ~ p:not(.lead) { margin-top: 12px; }
+
+/* ------------------------------------------------------------------ wide: the editor's notes in the margin */
+
+@media (min-width: 1000px) {
+  .runhead, .opener, .story, .trim, .saved-empty, .saved-head {
+    display: grid;
+    grid-template-columns: minmax(0, var(--col)) var(--gap) var(--notes);
+  }
+  .runhead { align-items: center; }
+  .runhead > .wordmark { grid-column: 1; grid-row: 1; margin-right: 0; justify-self: start; }
+  /* the date closes the reading column; the sections open the notes column */
+  .runhead > .runhead-date { grid-column: 1; grid-row: 1; justify-self: end; }
+  .runhead > .tabs { grid-column: 3; grid-row: 1; justify-self: start; margin-left: -12px; margin-right: 0; }
+
+  /* the edition line sits on the opener's last baseline */
+  .opener { align-items: last baseline; }
+  .tally { grid-column: 1; margin-right: 0; }
+  .opener > .edition-line { grid-column: 3; grid-row: 1; margin: 0; font-size: 0.875rem; line-height: 1.45; }
+  .opener > .edition-line > span { display: block; }
+  .opener > .edition-line > span::after { display: none; }
+  .opener > :not(.tally, .edition-line) { grid-column: 1; }
+
+  .story { display: grid; }
+  .story > *, .trim > *, .saved-empty > * { grid-column: 1; }
+  .margin { grid-column: 3; grid-row: 1; justify-items: start; }
+  .story > .margin { position: static; width: auto; height: 0; }
+  .delta::before { content: none; }
+  .save, .story > .margin .save { justify-items: start; width: auto; min-width: 48px; height: auto; margin-top: calc((var(--lh, 1.5rem) - 44px) / 2); grid-template-rows: none; }
+  .story > .margin .save > * { grid-row: auto; }
+  /* save first, then the notes under it: the editor's notes beside the story, at a size
+     read without effort. The notes span the story's rows; any height they need beyond the
+     story's own goes to its last row, so they never space out its lines. */
+  .story { grid-template-rows: auto auto auto 1fr; }
+  .story > .notes { grid-column: 3; grid-row: 1 / span 4; margin-top: calc(var(--lh) / 2 + 26px); align-self: start; font-size: 0.875rem; line-height: 1.45; }
+  .story > .notes .primary { font-size: 0.9375rem; }
+  .story > .notes > p + p { margin-top: 2px; }
+  /* on Saved, a cut item's source and edition are notes in the margin too, as a story's are */
+  .saved-item .trim { grid-template-rows: auto auto auto 1fr; }
+  .saved-item .trim > .trim-src { grid-column: 3; grid-row: 1 / span 4; margin-top: calc(var(--lh) / 2 + 26px); align-self: start; font-size: 0.875rem; line-height: 1.45; }
+  /* the circled stet says what pressing it again does, beside it, on hover and on focus */
+  .save { position: relative; }
+  .save[aria-pressed="true"]::after {
+    content: "Remove from Saved";
+    /* clear of the focus ring (3px out, 2px wide) by 7px */
+    position: absolute; left: calc(100% + 12px); top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    font: 400 0.8125rem/1 var(--sans);
+    color: var(--ink-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms var(--ease);
+  }
+  .save[aria-pressed="true"]:is(:hover, :focus-visible)::after { opacity: 1; }
+  .group-why { font-size: 0.9375rem; }
+  .saved-item .trim-src > .trim-from { display: block; margin-top: 2px; }
+  .saved-item .trim-src > .trim-from::before { display: none; }
+  /* the editor's note to the reader stands clear of the opener's last line and its caret */
+  .opener > .notice { margin-top: 24px; }
+  .note > span { display: block; }
+  .note > span + span::before { display: none; }
+
+  .end { margin: 0; width: var(--col); padding: 80px 0 8px; }
+  .cut > summary { margin-left: calc(var(--col) / 2); transform: translateX(-50%); }
+  .cut-intro, .noise-note { margin-right: 0; max-width: var(--col); }
+  .noise { width: var(--col); }
+  .state, .saved-head { margin-right: 0; }
+  .state > * { max-width: var(--col); }
+  .saved-head > * { grid-column: 1; }
+
+  @container item (max-width: 15em) {
+    .story, .trim, .saved-empty { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .story > .notes { grid-column: 1; grid-row: auto; margin-top: 8px; }
+    .saved-item .trim > .trim-src { grid-column: 1; grid-row: auto; margin-top: 4px; }
+  }
+}
+
+/* the widest screens: the same page, its type a step larger, the measure kept */
+@media (min-width: 1440px) {
+  .why { font-size: 1.1875rem; }
+  .story--lead { --lh: 2.75rem; }
+  .story--lead .delta { font-size: calc(1.25rem + 15px); }
+  .tally { font-size: 3.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marks .draw, .save.just-saved .stet-mark path, .save.just-saved .stet-word,
+  .more[open] > .more-body, .more.closing > .more-body,
+  .cut[open] > .cut-body, .cut.closing > .cut-body { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  a, .save-word, .primary > .name, .trim-title, .save::after { transition: none; }
+}
+
+/* ------------------------------------------------------------------ forced colours */
+/* High contrast themes: the editor's marks take the system's text colour, and the current
+   tab, whose underline is a painted box the theme would hide, keeps a border instead. */
+@media (forced-colors: active) {
+  :root { --pencil: CanvasText; }
+  .tabs a[aria-current="page"] .tab { border-bottom: 2px solid CanvasText; }
+  .tabs a[aria-current="page"] .tab::after, .tabs a[aria-current="page"] .count:not(:empty)::after { display: none; }
+}

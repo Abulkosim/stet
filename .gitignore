@@ -10,3 +10,8 @@ spikes/**/results.json
 .claude/settings.local.json
 spikes/x/raw/
 !spikes/youtube/results.json
+data/
+web/.svelte-kit/
+web/build/
+.impeccable/review/
+web/shots/

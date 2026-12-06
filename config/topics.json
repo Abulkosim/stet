@@ -1,0 +1,25 @@
+{
+  "note": "At most five topics: the writer must pick one of these names for each story. Keywords are lower-case and raise a cluster's rank when they appear in its title or opening text.",
+  "topics": [
+    {
+      "name": "Agents & coding tools",
+      "keywords": ["claude code", "codex", "cursor", "agent", "agents", "coding", "cli", "ide", "mcp", "opencode", "goose", "gemini cli", "zed", "subagent", "hooks", "plugin", "terminal", "sandbox"]
+    },
+    {
+      "name": "Models",
+      "keywords": ["model", "opus", "sonnet", "haiku", "fable", "gpt", "gemini", "grok", "llama", "qwen", "mistral", "deepseek", "open-weight", "open weights", "weights", "benchmark", "context window", "reasoning"]
+    },
+    {
+      "name": "APIs & SDKs",
+      "keywords": ["api", "sdk", "endpoint", "rate limit", "pricing", "caching", "cache", "tool use", "function calling", "structured output", "batch", "deprecat", "ai sdk", "responses api", "messages api"]
+    },
+    {
+      "name": "Security",
+      "keywords": ["security", "vulnerability", "cryptography", "post-quantum", "prompt injection", "jailbreak", "cve", "token", "credential", "safeguard"]
+    },
+    {
+      "name": "Research",
+      "keywords": ["paper", "research", "interpretability", "alignment", "evaluation", "eval", "study", "training", "pretraining"]
+    }
+  ]
+}

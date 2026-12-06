@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-color",
+        "value": "rgb(0, 0, 0)",
+        "files": [
+          "web/src/app.html"
+        ],
+        "createdAt": "2026-12-06T03:34:57.630Z",
+        "reason": "agent, from the code: app.html is the raw SvelteKit template; app.css is imported by +layout.svelte, so a static read of the template sees the browser default black; the rendered body colour is var(--ink)"
+      }
+    ]
+  }
+}
