@@ -8,6 +8,11 @@ spikes/**/cache/
 spikes/**/results.json
 !spikes/x/results.json
 .claude/settings.local.json
+# the impeccable design tool, vendored by `npx impeccable install`; not part of the project
+.claude/skills/
+.claude/agents/
+.agents/skills/
+.codex/hooks.json
 spikes/x/raw/
 !spikes/youtube/results.json
 data/

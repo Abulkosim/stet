@@ -1,9 +1,10 @@
 // Draws the app icons from the wordmark: "Stet" in Literata with the stet dots under it,
 // in ink on proofing stock. Run: node scripts/make-icons.ts (uses the local Chromium).
 // Each icon carries its provenance in a PNG tEXt chunk (impeccable embed-prompt): drawn
-// from the wordmark by this script, not by an image model.
+// from the wordmark by this script, not by an image model. Without the impeccable tool
+// (not in git; `npx impeccable install`) the icons are drawn without that chunk.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -44,7 +45,8 @@ try {
     await p.setContent(page(size, word, scale));
     await p.evaluate(() => document.fonts.ready);
     writeFileSync(resolve(out, name), await p.screenshot({ type: 'png' }));
-    execFileSync(impeccable, ['embed-prompt', resolve(out, name), '--prompt', PROVENANCE], { stdio: 'inherit' });
+    if (existsSync(impeccable)) execFileSync(impeccable, ['embed-prompt', resolve(out, name), '--prompt', PROVENANCE], { stdio: 'inherit' });
+    else console.log(`${name}: no provenance chunk written; the impeccable tool is not installed (npx impeccable install)`);
     await p.close();
     console.log('wrote', name);
   }
