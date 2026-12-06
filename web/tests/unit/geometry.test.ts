@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toLines, strikeGeom, caretX, caretGeom, plan, hand, weight, STRIKE_RISE, type Run } from '../../src/lib/marks/geometry.ts';
+import { toLines, strikeGeom, caretX, caretGeom, plan, hand, weight, STRIKE_RISE, LOOP_REACH, CARET_AT, CARET_HALF, type Run } from '../../src/lib/marks/geometry.ts';
 
 const run = (left: number, right: number, base: number, fs = 20): Run => ({ left, right, top: base - fs * 0.9, bottom: base + fs * 0.3, base });
 
@@ -30,37 +30,78 @@ test('the strike crosses the words at mid lowercase and overshoots both ends a l
   assert.ok(g.y0 > line.top && g.y1 < line.bottom);
 });
 
-test('the caret sits in the gap after struck words, or before the first new letter', () => {
+test('the caret sits just before the first new letter, wherever the insert starts', () => {
   const fs = 20;
-  const del = run(10, 100, 30, fs);
   const ins = run(108, 200, 30, fs);
-  const x = caretX(ins, del, fs);
-  assert.ok(x > 100 && x < 108 + fs * 0.05, `in the gap: ${x}`);
-  // the new words start the next line: caret at their first letter
-  const insNext = run(0, 80, 58, fs);
-  assert.ok(Math.abs(caretX(insNext, del, fs) - 0) < fs * 0.1);
-  // no struck words: in the word space before the insert
-  const lone = caretX(ins, null, fs);
-  assert.ok(lone < 108 && lone > 108 - fs * 0.2, `${lone}`);
+  const x = caretX(ins, fs);
+  assert.ok(Math.abs(x - (108 - fs * CARET_AT)) < 0.01, `${x}`);
   // apex on the baseline, legs below it
   const g = caretGeom(x, 30, fs, hand('c'));
   assert.ok(Math.abs(g.ay - 30) < fs * 0.05);
   assert.ok(g.ly > 30 && g.ry > 30);
 });
 
-test('one gesture per change: a strike per struck line (loop on the last), one caret, nothing else', () => {
+/** The x extent of a path's points (control points included, so an upper bound). */
+function extent(d: string): [number, number] {
+  const xs: number[] = [];
+  let x = 0;
+  let y = 0;
+  for (const [, cmd, args] of d.matchAll(/([MQcCh])([^MQcCh]*)/g)) {
+    const v = args.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (cmd === 'M') [x, y] = v;
+    else if (cmd === 'Q') {
+      xs.push(v[0]);
+      [x, y] = [v[2], v[3]];
+    } else if (cmd === 'c') {
+      xs.push(x + v[0], x + v[2]);
+      [x, y] = [x + v[4], y + v[5]];
+    } else if (cmd === 'h') x += v[0];
+    xs.push(x);
+  }
+  void y;
+  return [Math.min(...xs), Math.max(...xs)];
+}
+
+test('the loop and the caret fit the room the layout keeps between the two phrases', () => {
+  for (const key of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+    for (const fs of [17, 21, 26, 32, 52]) {
+      const del = run(10, 100, 30, fs);
+      const ins = run(200, 300, 30, fs);
+      const strokes = plan({ dels: [{ fs, lines: [del] }], inss: [{ fs, lines: [ins] }] }, key);
+      const loop = strokes.find((s) => s.kind === 'loop')!;
+      const caret = strokes.find((s) => s.kind === 'caret')!;
+      const [, loopRight] = extent(loop.d);
+      const [caretLeft, caretRight] = extent(caret.d);
+      assert.ok(loopRight - del.right <= fs * LOOP_REACH, `${key} ${fs}: loop reaches ${(loopRight - del.right) / fs} em`);
+      assert.ok(ins.left - caretRight >= fs * 0.08, `${key} ${fs}: caret ${(ins.left - caretRight) / fs} em from the insert`);
+      assert.ok(ins.left - caretLeft <= fs * (CARET_AT + CARET_HALF + 0.02), `${key} ${fs}: caret spreads ${(ins.left - caretLeft) / fs} em`);
+    }
+  }
+});
+
+test('one gesture per change: a strike per struck line, one loop at the end, one caret', () => {
   const fs = 21;
   const strokes = plan(
     {
       dels: [{ fs, lines: [run(200, 300, 30, fs), run(0, 90, 58, fs)] }],
-      inss: [{ fs, lines: [run(100, 200, 58, fs)], after: 0 }],
+      inss: [{ fs, lines: [run(100, 200, 58, fs)] }],
     },
     'story',
   );
-  assert.deepEqual(strokes.map((s) => s.kind), ['strike', 'strike', 'caret']);
-  assert.ok(!strokes[0].d.includes('c'), 'first strike has no loop');
-  assert.ok(strokes[1].d.includes('c'), 'the last strike ends in the dele loop');
+  assert.deepEqual(strokes.map((s) => s.kind), ['strike', 'strike', 'loop', 'caret']);
   for (const s of strokes) assert.doesNotMatch(s.d, /NaN|undefined/);
+});
+
+test('words that stand get a row of dots under each line, and nothing else', () => {
+  const fs = 20;
+  const strokes = plan({ dels: [], inss: [], keeps: [{ fs, lines: [run(0, 120, 30, fs), run(0, 40, 58, fs)] }] }, 'k');
+  assert.deepEqual(strokes.map((s) => s.kind), ['dots', 'dots']);
+  const dots = [...strokes[0].d.matchAll(/M([\d.-]+) ([\d.-]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.ok(dots.length >= 6, `${dots.length} dots`);
+  for (const [x, y] of dots) {
+    assert.ok(x > -fs * 0.1 && x < 120 + fs * 0.1);
+    assert.ok(y > 30 && y < 30 + fs * 0.35, 'just under the baseline');
+  }
 });
 
 test('marks keep their hand from draw to draw, and differ between blocks', () => {
@@ -76,5 +117,5 @@ test('pencil weight stays between hairline and marker', () => {
 });
 
 test('an insert with nothing measured draws nothing', () => {
-  assert.deepEqual(plan({ dels: [], inss: [{ fs: 20, lines: [], after: null }] }, 'x'), []);
+  assert.deepEqual(plan({ dels: [], inss: [{ fs: 20, lines: [] }] }, 'x'), []);
 });

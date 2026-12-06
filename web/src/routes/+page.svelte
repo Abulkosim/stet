@@ -2,7 +2,6 @@
 	import RunningHead from '$lib/components/RunningHead.svelte';
 	import Today from '$lib/components/Today.svelte';
 	import Problems from '$lib/components/Problems.svelte';
-	import Caret from '$lib/components/Caret.svelte';
 	import { longDate } from '$lib/edition/format.ts';
 	let { data } = $props();
 	const view = $derived(data.view);
@@ -18,16 +17,15 @@
 {#if edition}
 	<Today {edition} servedAt={view.servedAt} stale={view.state === 'stale'} broken={view.state === 'invalid' ? { problems: view.problems, file: view.file } : null} />
 {:else if view.state === 'invalid'}
-	<main class="state">
-		<h1>The new edition did not pass its checks.</h1>
-		<p>Stet shows an edition only when every check passes, and there is no earlier one on this server to show instead.</p>
+	<main id="content" class="state">
+		<h1>Today's edition failed its checks.</h1>
+		<p>Stet shows an edition only when every check passes, so this one is held back. There is no earlier edition here to show instead.</p>
+		<p>What you saved is still here: <a href="/saved">Saved</a>.</p>
 		<Problems problems={view.problems} file={view.file} />
-		<p>Fix the cause and run <code class="nb">pnpm edition</code> again.</p>
 	</main>
 {:else}
-	<main class="state">
-		<h1>No edition yet<Caret /></h1>
-		<p>Stet makes one edition a day from your sources. The first appears here once the pipeline has run.</p>
-		<p>To make it now, run <code class="nb">pnpm edition</code> on the server.</p>
+	<main id="content" class="state">
+		<h1>No edition yet.</h1>
+		<p>Stet makes one edition a day from your sources. The first one has not been made yet; it will be here when it is.</p>
 	</main>
 {/if}

@@ -1,30 +1,40 @@
-// The delta sentence as parts to render: plain words, struck words, inserted words.
-// Each marked part carries the label a screen reader hears before it.
+// The delta sentence as parts to render: plain words, struck words, inserted words,
+// and words that stand. Each part keeps exactly the characters the edition gives it.
 
 import type { Delta } from '$shared/edition.ts';
 import { inline, type Inline } from './format.ts';
 
 export interface DeltaPart {
-  tag: 'text' | 'del' | 'ins';
-  /** spoken before the words, hidden on screen */
+  tag: 'text' | 'del' | 'ins' | 'keep';
+  /**
+   * Spoken before the words, hidden on screen. Only a change that has two states
+   * is labelled ("was", "now"); an addition reads as the plain sentence it is.
+   */
   label: string;
   runs: Inline[];
+  /** del: whitespace follows the struck words, so the loop needs less room of its own */
+  spaced?: boolean;
 }
 
 export function deltaParts(delta: Delta): DeltaPart[] {
-  // leading space: the edition may put no space between the struck and inserted words
-  const insLabel = delta.kind === 'added' ? ' new: ' : ' now: ';
-  const delLabel = delta.kind === 'removed' ? 'removed: ' : 'was: ';
-  return delta.segments.map((g) => {
-    if (g.t === 'del') return { tag: 'del', label: delLabel, runs: inline(g.s) };
-    if (g.t === 'ins') return { tag: 'ins', label: insLabel, runs: inline(g.s) };
-    // "keep" (a delta of kind "stands") reads as plain words: the review moved the stet
-    // dots off headlines, so words that stand carry no mark of their own.
+  const segs = delta.segments;
+  return segs.map((g, i) => {
+    if (g.t === 'del') {
+      const next = segs[i + 1]?.s ?? '';
+      const label = delta.kind === 'removed' ? 'removed: ' : 'was: ';
+      return { tag: 'del', label, runs: inline(g.s), spaced: /\s$/.test(g.s) || /^\s/.test(next) };
+    }
+    if (g.t === 'ins') return { tag: 'ins', label: delta.kind === 'changed' ? 'now: ' : '', runs: inline(g.s) };
+    if (g.t === 'keep') return { tag: 'keep', label: '', runs: inline(g.s) };
     return { tag: 'text', label: '', runs: inline(g.s) };
   });
 }
 
 /** What a screen reader hears: the labels and both states, in order. */
 export function spoken(parts: DeltaPart[]): string {
-  return parts.map((p) => p.label + p.runs.map((r) => r.s).join('')).join('').replace(/\s+/g, ' ').trim();
+  return parts
+    .map((p) => (p.label ? ` ${p.label}` : '') + p.runs.map((r) => r.s).join(''))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

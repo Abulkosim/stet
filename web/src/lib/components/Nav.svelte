@@ -5,6 +5,6 @@
 </script>
 
 <nav class="tabs" aria-label="Sections">
-	<a href="/" aria-current={current === 'today' ? 'page' : undefined}><span>Today</span></a>
-	<a href="/saved" aria-current={current === 'saved' ? 'page' : undefined}><span>Saved<span class="count" aria-hidden="true">{n || ''}</span>{#if n}<span class="vh">, {n}</span>{/if}</span></a>
+	<a href="/" aria-current={current === 'today' ? 'page' : undefined}><span class="tab">Today</span></a>
+	<a href="/saved" aria-current={current === 'saved' ? 'page' : undefined}><span class="tab">Saved<span class="count" aria-hidden="true">{n || ''}</span>{#if n}<span class="vh">, {n}</span>{/if}</span></a>
 </nav>

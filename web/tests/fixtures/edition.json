@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "number": 1,
   "date": "2026-12-05",
+  "timezone": "Europe/London",
   "generatedAt": "2026-12-05T22:04:01.873Z",
   "window": {
     "from": "2026-12-03T22:04:01.873Z",
@@ -107,15 +108,15 @@
         "segments": [
           {
             "t": "text",
-            "s": "Claude Code 2.1.337 ends `claude -p` and SDK runs with "
+            "s": "Claude Code 2.1.337 "
           },
           {
             "t": "ins",
-            "s": "`is_error: true` and exit 1"
+            "s": "now exits 1 with `is_error: true`"
           },
           {
             "t": "text",
-            "s": " when auto mode could not check an action."
+            "s": " in `claude -p` and SDK runs when auto mode could not check an action."
           }
         ]
       },
@@ -243,11 +244,11 @@
         "segments": [
           {
             "t": "text",
-            "s": "Codex CLI 0.174.0 can start a Cloud chat with "
+            "s": "Codex CLI 0.174.0 "
           },
           {
             "t": "ins",
-            "s": "`codex --cloud`"
+            "s": "can now start a Cloud chat with `codex --cloud`"
           },
           {
             "t": "text",
@@ -295,15 +296,15 @@
         "segments": [
           {
             "t": "text",
-            "s": "Alibaba released Qwen4-35B-A3B, "
+            "s": "Alibaba "
           },
           {
             "t": "ins",
-            "s": "the first open-weight Qwen4 model"
+            "s": "released Qwen4-35B-A3B"
           },
           {
             "t": "text",
-            "s": ", under Apache 2.0."
+            "s": ", the first open-weight Qwen4 model, under Apache 2.0."
           }
         ]
       },

@@ -1,68 +1,122 @@
 <script lang="ts">
-	import type { Edition, Story } from '$shared/edition.ts';
-	import { splitWhy, evidenceLine, dayMonthOf } from '$lib/edition/format.ts';
+	// One story: the delta line, why it matters, the editor's notes (where it came from and
+	// how much of it was read), and the rest behind one disclosure that opens downward.
+	import type { Story } from '$shared/edition.ts';
+	import type { SavedEdition } from '$lib/save/store.ts';
+	import { storyItem } from '$lib/save/store.ts';
+	import { deltaText } from '$shared/edition.ts';
+	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf } from '$lib/edition/format.ts';
 	import { marks } from '$lib/marks/attach.ts';
 	import DeltaLine from './DeltaLine.svelte';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
+	import SaveError from './SaveError.svelte';
+	import ExternalMark from './ExternalMark.svelte';
+	import Name from './Name.svelte';
 
-	let { story, edition, lead = false }: { story: Story; edition: Edition; lead?: boolean } = $props();
+	let {
+		story,
+		edition,
+		lead = false,
+		from = false,
+	}: { story: Story; edition: SavedEdition; lead?: boolean; from?: boolean } = $props();
 	const why = $derived(splitWhy(story.why));
-	const item = $derived({
-		id: story.id,
-		kind: 'story' as const,
-		edition: { number: edition.number, date: edition.date },
-		title: story.headline,
-		delta: story.delta,
-		source: story.primary.name,
-		url: story.primary.url,
-	});
+	const zone = $derived(zoneOf(edition));
+	const item = $derived(storyItem(story, edition));
+	const name = $derived(plain(deltaText(story.delta)));
+	let failed = $state(false);
+	let details: HTMLDetailsElement;
 
-	// Collapse eases out too: let the body fade before the section closes.
-	function summaryClick(e: MouseEvent) {
-		const details = (e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement;
-		if (!details.open || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-		e.preventDefault();
+	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	/** The bottom of what the reader can see: above the fixed navigation on a phone. */
+	function visibleBottom(): number {
+		const nav = document.querySelector('.tabs');
+		const r = nav?.getBoundingClientRect();
+		return r && getComputedStyle(nav!).position === 'fixed' ? r.top : innerHeight;
+	}
+
+	// The body opens below the control and nothing above it changes. When the control sits
+	// low on the screen, the page scrolls just enough to show the start of what opened,
+	// and never so far that the control itself leaves the screen.
+	function reveal() {
+		const body = details.querySelector<HTMLElement>('.more-body');
+		const summary = details.querySelector('summary');
+		if (!body || !summary) return;
+		const b = body.getBoundingClientRect();
+		const want = Math.min(b.height, 168);
+		const short = b.top + want - (visibleBottom() - 8);
+		if (short <= 0) return;
+		const room = summary.getBoundingClientRect().top - 16;
+		const by = Math.min(short, Math.max(0, room));
+		if (by > 0) scrollBy({ top: by, behavior: reduced() ? 'instant' : 'smooth' });
+	}
+
+	function close(after?: () => void) {
+		if (reduced()) {
+			details.open = false;
+			after?.();
+			return;
+		}
 		details.classList.add('closing');
 		setTimeout(() => {
 			details.classList.remove('closing');
 			details.open = false;
+			after?.();
 		}, 150);
+	}
+
+	// Collapse eases out too: let the body fade before the section closes.
+	function summaryClick(e: MouseEvent) {
+		if (!details.open) return;
+		e.preventDefault();
+		close();
+	}
+
+	function closeFromEnd() {
+		close(() => {
+			const s = details.querySelector('summary')!;
+			s.focus({ preventScroll: true });
+			s.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' });
+		});
 	}
 </script>
 
-<li class="story" class:story--lead={lead} id={story.id}>
-	<article aria-labelledby="{story.id}-h">
-		<h2 class="delta" id="{story.id}-h" data-marks {@attach marks({ key: story.id })}><svg class="marks" aria-hidden="true"></svg><DeltaLine delta={story.delta} /></h2>
-		<div class="margin"><SaveControl {item} /></div>
-		<p class="why"><Inline text={why.lead} />{#if why.rest}{' '}<span class="why-rest"><Inline text={why.rest} /></span>{/if}</p>
-		<p class="byline">
-			<span class="src"><a href={story.primary.url}>{story.primary.name}</a>{#if story.alsoIn.length}{' '}and {story.alsoIn.length} more{/if}</span>
-			<span class="meta"><span>{story.topic}</span> <span>{evidenceLine(story.evidence)}</span></span>
-		</p>
-		<details class="more">
-			<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Details and sources</span></summary>
-			<div class="more-body">
-				<h3>What changed</h3>
-				<p><Inline text={story.whatChanged} /></p>
-				{#if story.details.length}
-					<ul class="facts">
-						{#each story.details as d}<li><Inline text={d} /></li>{/each}
-					</ul>
-				{/if}
-				{#if story.quote}
-					<blockquote>
-						<p>“<Inline text={story.quote.text} />”</p>
-						<footer>{story.quote.source}</footer>
-					</blockquote>
-				{/if}
-				<h3>Sources</h3>
-				<ul class="sources">
-					<li><a href={story.primary.url}>{story.primary.name}</a><span>primary source{#if story.primary.published}, {dayMonthOf(story.primary.published)}{/if}{#if story.evidence !== 'full'}; {evidenceLine(story.evidence).toLowerCase()}{/if}</span></li>
-					{#each story.alsoIn as s}<li><a href={s.url}>{s.name}</a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
-					{#if story.discussion}<li><a href={story.discussion.url}>Hacker News</a><span>{story.discussion.points.toLocaleString('en-GB')} points, {story.discussion.comments.toLocaleString('en-GB')} comments</span></li>{/if}
+<article class="story" class:story--lead={lead} id={story.id} aria-labelledby="{story.id}-h">
+	<h2 class="delta" id="{story.id}-h" data-marks={story.id} {@attach marks()}><svg class="marks" aria-hidden="true"></svg><DeltaLine delta={story.delta} /></h2>
+	<div class="margin"><SaveControl {item} {name} bind:failed /></div>
+	<SaveError {failed} />
+	<p class="why"><Inline text={why.lead} /></p>
+	<div class="notes">
+		<p class="note-src"><a class="primary" href={story.primary.url}><Name text={story.primary.name} /><span class="vh">, the primary source</span><ExternalMark /></a></p>
+		{#if story.alsoIn.length}<p class="note">Merged with {plural(story.alsoIn.length, 'other source', 'other sources')}</p>{/if}
+		<p class="note"><span>{story.topic}</span> <span class="evidence">{evidenceLine(story.evidence)}</span></p>
+		{#if from}<p class="note nb">From No. {edition.number}, {dayMonth(edition.date)}</p>{/if}
+	</div>
+	<details class="more" bind:this={details} ontoggle={() => details.open && reveal()}>
+		<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Details and sources</span></summary>
+		<div class="more-body">
+			{#if why.rest}<p class="why-rest"><Inline text={why.rest} /></p>{/if}
+			<h3>What changed</h3>
+			<p><Inline text={story.whatChanged} /></p>
+			{#if story.details.length}
+				<ul class="facts">
+					{#each story.details as d}<li><Inline text={d} /></li>{/each}
 				</ul>
-			</div>
-		</details>
-	</article>
-</li>
+			{/if}
+			{#if story.quote}
+				<blockquote>
+					<p>“<Inline text={story.quote.text} />”</p>
+					<footer>{story.quote.source}</footer>
+				</blockquote>
+			{/if}
+			<h3>Sources</h3>
+			<ul class="sources">
+				<li><a href={story.primary.url}><Name text={story.primary.name} /><ExternalMark /></a><span>Primary source{#if story.primary.published}, {dayMonthOf(story.primary.published, zone)}{/if}. {evidenceLine(story.evidence)}.</span></li>
+				{#each story.alsoIn as s}<li><a href={s.url}><Name text={s.name} /><ExternalMark /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
+				{#if story.discussion}<li><a href={story.discussion.url}>Hacker News<ExternalMark /></a><span>{story.discussion.points.toLocaleString('en-GB')} points, {story.discussion.comments.toLocaleString('en-GB')} comments</span></li>{/if}
+			</ul>
+			<button class="more-close" type="button" onclick={closeFromEnd}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg><span>Close details</span></button>
+		</div>
+	</details>
+</article>

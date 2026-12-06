@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "vite dev --port 5310 --strictPort",
     "build": "vite build",
-    "start": "node build",
-    "preview": "node build",
+    "start": "node server.js",
+    "preview": "node server.js",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "node --test --test-reporter=spec tests/unit/*.test.ts",
     "walk": "node tests/walk.ts",

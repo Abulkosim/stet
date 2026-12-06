@@ -19,6 +19,7 @@ const D = (s: string): DeltaSegment => ({ t: 'del', s });
 const I = (s: string): DeltaSegment => ({ t: 'ins', s });
 
 // Subject first; reading the sentence without the struck words gives the new state.
+// An insertion is a whole phrase that starts with its verb (amendment 8).
 const deltas: Record<string, { kind: 'changed' | 'added'; segments: DeltaSegment[] }> = {
   'openai-anthropic-cryptography': {
     kind: 'changed',
@@ -26,7 +27,7 @@ const deltas: Record<string, { kind: 'changed' | 'added'; segments: DeltaSegment
   },
   'claude-code-2-1-337': {
     kind: 'added',
-    segments: [T('Claude Code 2.1.337 ends `claude -p` and SDK runs with '), I('`is_error: true` and exit 1'), T(' when auto mode could not check an action.')],
+    segments: [T('Claude Code 2.1.337 '), I('now exits 1 with `is_error: true`'), T(' in `claude -p` and SDK runs when auto mode could not check an action.')],
   },
   'gemini-mid-conversation-instructions': {
     kind: 'changed',
@@ -34,11 +35,11 @@ const deltas: Record<string, { kind: 'changed' | 'added'; segments: DeltaSegment
   },
   'codex-cli-0-174-0': {
     kind: 'added',
-    segments: [T('Codex CLI 0.174.0 can start a Cloud chat with '), I('`codex --cloud`'), T(' and reopen one with `codex resume --cloud`.')],
+    segments: [T('Codex CLI 0.174.0 '), I('can now start a Cloud chat with `codex --cloud`'), T(' and reopen one with `codex resume --cloud`.')],
   },
   'qwen4-35b-a3b': {
     kind: 'added',
-    segments: [T('Alibaba released Qwen4-35B-A3B, '), I('the first open-weight Qwen4 model'), T(', under Apache 2.0.')],
+    segments: [T('Alibaba '), I('released Qwen4-35B-A3B'), T(', the first open-weight Qwen4 model, under Apache 2.0.')],
   },
   'ai-sdk-7-1': {
     kind: 'changed',
@@ -62,6 +63,8 @@ const edition: Edition = {
   schemaVersion: 1,
   number: src.edition.number,
   date: src.edition.date,
+  // the design edition's times are UTC; London is on UTC in December, and has a zone name
+  timezone: 'Europe/London',
   generatedAt: src.edition.window.to,
   window: src.edition.window,
   counts: {

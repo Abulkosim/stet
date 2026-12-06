@@ -32,11 +32,13 @@ export function inline(text: string): Inline[] {
 }
 
 function codeRun(s: string): Inline {
-  if (s.length <= SHORT_CODE) return { code: true, s, nb: true };
-  if (/\s/.test(s)) return { code: true, s }; // long code with spaces wraps at its spaces
-  // one long token: allow a break after _ / . : so it never overflows a phone
-  const parts = s.split(/(?<=[_/.:])(?=.)/);
-  return { code: true, s, parts };
+  // code may break after _ / . : and between the humps of camelCase, so it never
+  // overflows a phone or splits mid-word; and at its own spaces, as words do
+  const parts = s.split(/(?<=\S[_/.:])(?=\S)|(?<=[a-z])(?=[A-Z])/);
+  const split = parts.length > 1 ? { parts } : {};
+  // short code stays on one line, except at large text sizes (see app.css)
+  if (s.length <= SHORT_CODE) return { code: true, s, nb: true, ...split };
+  return { code: true, s, ...split }; // long code wraps at its spaces, or at its break points
 }
 
 /** Plain text of a string with backticks removed, for labels and titles. */
@@ -84,7 +86,7 @@ function ymd(date: string): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-/** "Saturday 5 December" from YYYY-MM-DD. Calendar dates are not moved by time zones. */
+/** "Saturday 5 December" from YYYY-MM-DD. A calendar date is already in the edition's zone. */
 export function longDate(date: string): string {
   const d = ymd(date);
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
@@ -96,34 +98,77 @@ export function dayMonth(date: string): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
-export function weekday(date: string): string {
-  return DAYS[ymd(date).getUTCDay()];
+// ------------------------------------------------------------------ instants, in the edition's zone
+
+/** The zone every time on screen is shown in: the edition's, or UTC. */
+export function zoneOf(e: { timezone?: string } | null | undefined): string {
+  const z = e?.timezone;
+  if (!z) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: z });
+    return z;
+  } catch {
+    return 'UTC';
+  }
 }
 
-/** "5 December" for an instant, in UTC. */
-export function dayMonthOf(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+const fmts = new Map<string, Intl.DateTimeFormat>();
+function parts(iso: string, zone: string): Record<string, string> {
+  let f = fmts.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'short',
+    });
+    fmts.set(zone, f);
+  }
+  const out: Record<string, string> = {};
+  for (const p of f.formatToParts(new Date(iso))) out[p.type] = p.value;
+  return out;
 }
 
-/** "22:04 UTC". Times are given in UTC everywhere, so a cached page never disagrees with itself. */
-export function utcTime(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+/** The zone's short name at that instant: "UTC", "GMT+5", "EST". */
+export function zoneName(iso: string, zone: string): string {
+  return parts(iso, zone).timeZoneName ?? zone;
 }
 
-/** "The 48 hours to 22:04 UTC" */
-export function windowLine(w: { from: string; to: string }): string {
-  const hours = Math.round((Date.parse(w.to) - Date.parse(w.from)) / 3_600_000);
-  return `The ${plural(hours, 'hour', 'hours')} to ${utcTime(w.to)}`;
+/** "5 December" for an instant, in the zone. */
+export function dayMonthOf(iso: string, zone = 'UTC'): string {
+  const p = parts(iso, zone);
+  return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]}`;
 }
 
-/** How the story's primary text was read, in words. */
+/** "07:02" for an instant, in the zone, without the zone's name. */
+export function clock(iso: string, zone = 'UTC'): string {
+  const p = parts(iso, zone);
+  return `${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
+}
+
+/** "07:02 GMT+5": a time with its zone, for the one place in a line where a time appears. */
+export function zonedTime(iso: string, zone = 'UTC'): string {
+  return `${clock(iso, zone)} ${zoneName(iso, zone)}`;
+}
+
+export function windowHours(w: { from: string; to: string }): number {
+  return Math.round((Date.parse(w.to) - Date.parse(w.from)) / 3_600_000);
+}
+
+/** "News from the 48 hours to 07:00 GMT+5": the edition's cutoff, said as one. */
+export function windowLine(w: { from: string; to: string }, zone = 'UTC'): string {
+  return `News from the ${plural(windowHours(w), 'hour', 'hours')} to ${zonedTime(w.to, zone)}`;
+}
+
+/** How much of the story's primary text was read, in words. */
 export function evidenceLine(e: 'full' | 'partial' | 'listing'): string {
-  if (e === 'full') return 'Read in full';
-  if (e === 'partial') return 'Read in part';
-  return 'From the listing only, not the full text';
+  if (e === 'full') return 'Full text read';
+  if (e === 'partial') return 'Part of the text read';
+  return 'From the listing only';
 }
 
 /** Version-only titles ("v2.4.5", "ai@6.0.343") read as code. */

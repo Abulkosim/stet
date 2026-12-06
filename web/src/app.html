@@ -15,6 +15,8 @@
 		<link rel="preload" href="%sveltekit.assets%/fonts/literata-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="%sveltekit.assets%/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="%sveltekit.assets%/fonts/fragment-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+		<!-- Paint nothing until the marks engine at the end of the page has run, so the first frame has its marks. -->
+		<link rel="expect" href="#stet-marked" blocking="render" />
 		<script>
 			// Saved state lives on this device. Show it before any other script runs, so a saved
 			// story never flashes as unsaved. The ids mirror what IndexedDB holds.
@@ -22,15 +24,15 @@
 				var ids = JSON.parse(localStorage.getItem('stet:saved-ids') || '[]'), css = '';
 				for (var i = 0; i < ids.length; i++) {
 					var k = '.save[data-save-id="' + CSS.escape(ids[i]) + '"]';
-					css += k + ' .save-word,' + k + ' .dele{display:none}' + k + ' .stet-mark{display:grid}' +
-						'.trim:has(' + k + ') .trim-title{color:var(--ink)}';
+					css += k + ' .save-word{display:none}' + k + ' .stet-mark{display:grid}';
 				}
 				if (css) { var st = document.createElement('style'); st.id = 'stet-prepaint'; st.textContent = css; document.head.appendChild(st); }
 			} catch (e) {}
 		</script>
 		%sveltekit.head%
 	</head>
-	<body data-sveltekit-reload>
+	<body>
 		<div style="display: contents">%sveltekit.body%</div>
+		<!--stet-marks--><i id="stet-marked" hidden></i>
 	</body>
 </html>

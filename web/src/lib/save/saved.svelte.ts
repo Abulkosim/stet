@@ -1,6 +1,7 @@
 // The save store as reactive state for the components. Starts on the client only.
 
-import { createStore, pickBackend, IDS_KEY, type SavedItem, type SaveStore } from './store.ts';
+import { createStore, pickBackend, upgrade, IDS_KEY, type SavedItem, type SaveStore } from './store.ts';
+import type { Edition } from '$shared/edition.ts';
 
 let store: SaveStore | null = null;
 let starting: Promise<void> | null = null;
@@ -40,6 +41,18 @@ export const saved = {
       });
     })();
     return starting;
+  },
+  /** Makes items saved by the first version whole, from the edition they came from. */
+  async upgrade(edition: Edition): Promise<void> {
+    await this.start();
+    const next = upgrade(store!.list(), edition);
+    if (!next.length) return;
+    try {
+      await store!.replace(next);
+    } catch {
+      /* the old item stays as it was; nothing is lost */
+    }
+    items = store!.list();
   },
   async toggle(item: Omit<SavedItem, 'savedAt'>): Promise<boolean> {
     await this.start();

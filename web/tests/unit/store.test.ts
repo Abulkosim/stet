@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, memoryBackend, localBackend, pickBackend, IDS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
+import { readFileSync } from 'node:fs';
+import { createStore, memoryBackend, localBackend, pickBackend, storyItem, trimItem, upgrade, isWhole, IDS_KEY, type Backend, type SavedItem } from '../../src/lib/save/store.ts';
+import type { Edition } from '../../../shared/edition.ts';
+
+const fixture: Edition = JSON.parse(readFileSync(new URL('../fixtures/edition.json', import.meta.url), 'utf8'));
 
 class FakeStorage {
   m = new Map<string, string>();
@@ -65,4 +69,44 @@ test('a corrupt localStorage entry reads as empty, not as an error', async () =>
   ls.setItem('stet:saved', '{not json');
   const s = await createStore(localBackend(ls as unknown as Storage));
   assert.deepEqual(s.list(), []);
+});
+
+test('a story is saved whole, so it reads later without the edition', async () => {
+  const story = fixture.stories[2];
+  const s = await createStore(memoryBackend());
+  await s.toggle(storyItem(story, fixture));
+  const [it] = s.list();
+  assert.equal(it.kind, 'story');
+  assert.deepEqual(it.story, story);
+  assert.equal(it.title, story.headline);
+  assert.deepEqual(it.edition, { number: fixture.number, date: fixture.date, timezone: fixture.timezone });
+  assert.ok(isWhole(it));
+  const trim = fixture.trims[0];
+  await s.toggle(trimItem(trim, fixture));
+  assert.deepEqual(s.list().find((i) => i.kind === 'trim')!.trim, trim);
+});
+
+test('items saved by the first version are kept, and made whole by their own edition', async () => {
+  const story = fixture.stories[1];
+  const v1: SavedItem = {
+    id: story.id, kind: 'story', savedAt: '2026-12-05T08:00:00.000Z',
+    edition: { number: fixture.number, date: fixture.date },
+    title: story.headline, delta: story.delta, source: story.primary.name, url: story.primary.url,
+  };
+  const ls = new FakeStorage();
+  ls.setItem('stet:saved', JSON.stringify({ [v1.id]: v1 }));
+  const s = await createStore(localBackend(ls as unknown as Storage));
+  assert.equal(s.list().length, 1);
+  assert.equal(isWhole(s.list()[0]), false);
+  // another edition (same id, different number) does not touch it
+  assert.deepEqual(upgrade(s.list(), { ...fixture, number: 2 }), []);
+  const next = upgrade(s.list(), fixture);
+  assert.equal(next.length, 1);
+  await s.replace(next);
+  const [it] = s.list();
+  assert.equal(it.savedAt, v1.savedAt, 'keeps when it was saved');
+  assert.deepEqual(it.story, story);
+  // and the upgrade is written through
+  const again = await createStore(localBackend(ls as unknown as Storage));
+  assert.ok(isWhole(again.list()[0]));
 });

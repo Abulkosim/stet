@@ -155,6 +155,8 @@ export function validateEdition(e: any): string[] {
     if (!isStr(s.name)) bad(`${path}.name`, 'missing');
     if (!SOURCE_KINDS.includes(s.kind)) bad(`${path}.kind`, 'unknown kind');
     if (!isHttpUrl(s.url)) bad(`${path}.url`, 'must be an http(s) url');
+    if (s.published !== undefined && (!isStr(s.published) || Number.isNaN(Date.parse(s.published)))) bad(`${path}.published`, 'must be an ISO date');
+    if (s.note !== undefined && !isStr(s.note)) bad(`${path}.note`, 'must be text');
   };
   e.stories.forEach((s: any, i: number) => {
     const p = `stories[${i}]`;
@@ -166,6 +168,12 @@ export function validateEdition(e: any): string[] {
     if (isStr(s.topic)) topics.add(s.topic);
     if (!Array.isArray(s.details) || !s.details.every(isStr)) bad(`${p}.details`, 'must be an array of strings');
     if (s.quote !== undefined && (!isObj(s.quote) || !isStr(s.quote.text) || !isStr(s.quote.source))) bad(`${p}.quote`, 'needs text and source');
+    if (s.discussion !== undefined) {
+      const d = s.discussion;
+      if (!isObj(d) || !Number.isInteger(d.points) || d.points < 0 || !Number.isInteger(d.comments) || d.comments < 0 || !isHttpUrl(d.url)) {
+        bad(`${p}.discussion`, 'needs points, comments and an http(s) url');
+      }
+    }
     if (!EVIDENCE.includes(s.evidence)) bad(`${p}.evidence`, 'unknown value');
     if (typeof s.readMinutes !== 'number' || s.readMinutes <= 0) bad(`${p}.readMinutes`, 'must be positive');
     checkSource(s.primary, `${p}.primary`);
@@ -204,10 +212,14 @@ export function validateEdition(e: any): string[] {
     for (const k of ['title', 'source', 'why']) if (!isStr(t[k])) bad(`${p}.${k}`, 'missing');
     if (!SOURCE_KINDS.includes(t.kind)) bad(`${p}.kind`, 'unknown kind');
     if (!isHttpUrl(t.url)) bad(`${p}.url`, 'must be an http(s) url');
+    if (t.published !== undefined && (!isStr(t.published) || Number.isNaN(Date.parse(t.published)))) bad(`${p}.published`, 'must be an ISO date');
   });
   e.noise.forEach((n: any, i: number) => {
-    if (!isStr(n?.label) || !Number.isInteger(n?.count)) bad(`noise[${i}]`, 'needs label and count');
+    if (!isObj(n) || !isStr(n.label) || !Number.isInteger(n.count) || n.count < 0) return bad(`noise[${i}]`, 'needs label and count');
+    if (n.atLeast !== undefined && typeof n.atLeast !== 'boolean') bad(`noise[${i}].atLeast`, 'must be true or false');
   });
+  const noiseSum = e.noise.reduce((a: number, n: any) => a + (Number.isInteger(n?.count) ? n.count : 0), 0);
+  if (e.noise.length && noiseSum !== c.routine) bad('noise', 'counts must add up to counts.routine');
   return out;
 }
 

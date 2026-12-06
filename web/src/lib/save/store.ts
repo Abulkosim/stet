@@ -2,22 +2,89 @@
 // when IndexedDB cannot open (some private modes); memory as the last resort, so the
 // control still works for the session. No framework code here, so it can be tested in Node.
 
-import type { DeltaSegment } from '$shared/edition.ts';
+import type { DeltaSegment, Story, Trim } from '$shared/edition.ts';
 
+/** The edition an item was saved from: enough to name it and to show its times. */
+export interface SavedEdition {
+  number: number;
+  date: string;
+  timezone?: string;
+}
+
+/**
+ * One saved item. Since version 2 the whole story (or the whole cut item) is kept, so
+ * it reads later and offline, after newer editions have replaced the one it came from.
+ * Version 1 kept only the headline; those items are kept as they are and upgraded when
+ * the edition they came from is open again (see `upgrade`).
+ */
 export interface SavedItem {
   id: string;
   kind: 'story' | 'trim';
   /** when it was saved, ISO */
   savedAt: string;
-  edition: { number: number; date: string };
+  edition: SavedEdition;
   /** story headline, or trim title */
   title: string;
-  /** stories: the delta sentence, to show it as it was edited */
-  delta?: { kind: string; segments: DeltaSegment[] };
-  /** trims: why it was cut */
-  why?: string;
   source: string;
   url: string;
+  /** version 2: the whole story */
+  story?: Story;
+  /** version 2: the whole cut item */
+  trim?: Trim;
+  /** version 1, stories: the delta sentence only */
+  delta?: { kind: string; segments: DeltaSegment[] };
+  /** version 1, trims: why it was cut */
+  why?: string;
+}
+
+/** A story as a saved item, whole. */
+export function storyItem(story: Story, edition: SavedEdition): Omit<SavedItem, 'savedAt'> {
+  return {
+    id: story.id,
+    kind: 'story',
+    edition: { number: edition.number, date: edition.date, ...(edition.timezone ? { timezone: edition.timezone } : {}) },
+    title: story.headline,
+    source: story.primary.name,
+    url: story.primary.url,
+    story,
+  };
+}
+
+/** A cut item as a saved item, whole. */
+export function trimItem(trim: Trim, edition: SavedEdition): Omit<SavedItem, 'savedAt'> {
+  return {
+    id: trim.id,
+    kind: 'trim',
+    edition: { number: edition.number, date: edition.date, ...(edition.timezone ? { timezone: edition.timezone } : {}) },
+    title: trim.title,
+    source: trim.source,
+    url: trim.url,
+    trim,
+  };
+}
+
+/** True when the item holds its whole text (saved by version 2, or upgraded since). */
+export function isWhole(item: SavedItem): boolean {
+  return item.kind === 'story' ? !!item.story : !!item.trim;
+}
+
+/**
+ * Items saved by version 1 that this edition can make whole: the same id, from the same
+ * edition. Returns the upgraded items (with their original save time), nothing else.
+ */
+export function upgrade(
+  items: SavedItem[],
+  edition: { number: number; date: string; timezone?: string; stories: Story[]; trims: Trim[] },
+): SavedItem[] {
+  const out: SavedItem[] = [];
+  for (const it of items) {
+    if (isWhole(it) || it.edition.number !== edition.number || it.edition.date !== edition.date) continue;
+    const story = it.kind === 'story' ? edition.stories.find((s) => s.id === it.id) : undefined;
+    const trim = it.kind === 'trim' ? edition.trims.find((t) => t.id === it.id) : undefined;
+    const whole = story ? storyItem(story, edition) : trim ? trimItem(trim, edition) : null;
+    if (whole) out.push({ ...whole, savedAt: it.savedAt });
+  }
+  return out;
 }
 
 export interface Backend {
@@ -136,6 +203,8 @@ export interface SaveStore {
   toggle(item: Omit<SavedItem, 'savedAt'>, now?: Date): Promise<boolean>;
   /** Re-reads the backend, for changes made in another tab. */
   refresh(): Promise<void>;
+  /** Replaces saved items in place (an upgrade); unknown ids are ignored. */
+  replace(items: SavedItem[]): Promise<void>;
 }
 
 /**
@@ -185,6 +254,14 @@ export async function createStore(backend: Backend, mirror?: Pick<Storage, 'setI
     },
     async refresh() {
       items = newestFirst(await backend.all());
+      sync();
+    },
+    async replace(next) {
+      for (const it of next) {
+        if (!items.some((i) => i.id === it.id)) continue;
+        await backend.put(it);
+        items = newestFirst(items.map((i) => (i.id === it.id ? it : i)));
+      }
       sync();
     },
   };

@@ -15,10 +15,20 @@ export interface Run {
 export type Line = Run;
 
 export interface Stroke {
-  kind: 'strike' | 'caret';
+  /** strike: one per struck line; loop: the dele that closes a struck phrase; caret: one per insert; dots: one row per line that stands */
+  kind: 'strike' | 'loop' | 'caret' | 'dots';
   d: string;
   width: number;
 }
+
+/**
+ * The room the marks take, in ems of the text they mark. The layout (app.css) gives the
+ * struck and the inserted phrase this much space between them, so the loop and the caret
+ * never touch each other or a letter. The walk measures the result.
+ */
+export const LOOP_REACH = 0.3; // the loop's furthest point right of the last struck letter
+export const CARET_AT = 0.29; // the caret's apex, left of the first inserted letter
+export const CARET_HALF = 0.15; // half the caret's spread
 
 /** Strike sits this far above the baseline, in ems: through the middle of the lowercase. */
 export const STRIKE_RISE = 0.29;
@@ -82,7 +92,7 @@ export interface StrikeGeom {
 export function strikeGeom(line: Line, fs: number, r: () => number, last: boolean): StrikeGeom {
   const y = line.base - fs * STRIKE_RISE;
   const x0 = line.left - fs * (0.08 + r() * 0.05);
-  const x1 = line.right + fs * (0.05 + r() * 0.04);
+  const x1 = line.right + fs * (0.03 + r() * 0.03);
   const y0 = y + fs * (0.035 + r() * 0.03);
   const y1 = y - fs * (0.02 + r() * 0.03);
   const cx = (x0 + x1) / 2 + jitter(r, fs * 0.6);
@@ -90,17 +100,23 @@ export function strikeGeom(line: Line, fs: number, r: () => number, last: boolea
   return { x0, y0, x1, y1, cx, cy, loop: last };
 }
 
-export function strikePath(g: StrikeGeom, fs: number): string {
-  let d = `M${n(g.x0)} ${n(g.y0)}Q${n(g.cx)} ${n(g.cy)} ${n(g.x1)} ${n(g.y1)}`;
-  if (g.loop) {
-    // the dele: the pencil runs on, doubles back over the last letters in a loop, and leaves through the line
-    const s = fs;
-    d +=
-      `c${n(0.14 * s)} ${n(-0.02 * s)} ${n(0.26 * s)} ${n(-0.14 * s)} ${n(0.22 * s)} ${n(-0.3 * s)}` +
-      `c${n(-0.04 * s)} ${n(-0.17 * s)} ${n(-0.36 * s)} ${n(-0.2 * s)} ${n(-0.43 * s)} ${n(-0.03 * s)}` +
-      `c${n(-0.05 * s)} ${n(0.13 * s)} ${n(0.16 * s)} ${n(0.24 * s)} ${n(0.45 * s)} ${n(0.19 * s)}`;
-  }
-  return d;
+export function strikePath(g: StrikeGeom): string {
+  return `M${n(g.x0)} ${n(g.y0)}Q${n(g.cx)} ${n(g.cy)} ${n(g.x1)} ${n(g.y1)}`;
+}
+
+/**
+ * The dele: the pencil runs on from the end of the strike, doubles back over the last
+ * letters in a small loop, and leaves through the line. Drawn as its own stroke, so it
+ * follows the strike. It reaches at most LOOP_REACH em past the last letter.
+ */
+export function loopPath(g: StrikeGeom, fs: number): string {
+  const s = fs * 0.85;
+  return (
+    `M${n(g.x1)} ${n(g.y1)}` +
+    `c${n(0.13 * s)} ${n(-0.02 * s)} ${n(0.24 * s)} ${n(-0.14 * s)} ${n(0.2 * s)} ${n(-0.3 * s)}` +
+    `c${n(-0.04 * s)} ${n(-0.17 * s)} ${n(-0.34 * s)} ${n(-0.2 * s)} ${n(-0.41 * s)} ${n(-0.03 * s)}` +
+    `c${n(-0.05 * s)} ${n(0.13 * s)} ${n(0.15 * s)} ${n(0.24 * s)} ${n(0.42 * s)} ${n(0.19 * s)}`
+  );
 }
 
 export interface CaretGeom {
@@ -114,28 +130,25 @@ export interface CaretGeom {
 }
 
 /**
- * Where the caret goes. After struck words on the same line: in the gap between them
- * and the new words. Otherwise just before the first new letter, in the word space.
+ * Where the caret goes: just before the first inserted letter, in the room the layout
+ * keeps for it, whether the insert follows struck words, plain words, or starts a line.
  */
-export function caretX(first: Line, before: Line | null, fs: number): number {
-  if (before && Math.abs(before.base - first.base) < fs * 0.5 && before.right <= first.left + 1) {
-    return (before.right + first.left) / 2 + fs * 0.03;
-  }
-  return first.left - fs * (before ? 0.04 : 0.13);
+export function caretX(first: Line, fs: number): number {
+  return first.left - fs * CARET_AT;
 }
 
 /** The caret: under the line at the point of insertion, its apex on the baseline. */
 export function caretGeom(x: number, base: number, fs: number, r: () => number): CaretGeom {
   const h = fs * 0.34;
-  const w = fs * 0.15;
-  const ax = x + jitter(r, fs * 0.03);
+  const w = fs * (CARET_HALF - 0.02);
+  const ax = x + jitter(r, fs * 0.02);
   const ay = base - fs * 0.02;
   return {
     ax,
     ay,
-    lx: ax - w - r() * fs * 0.02,
+    lx: ax - w - r() * fs * 0.015,
     ly: ay + h,
-    rx: ax + w + r() * fs * 0.03,
+    rx: ax + w + r() * fs * 0.02,
     ry: ay + h - fs * (0.02 + r() * 0.03),
   };
 }
@@ -149,16 +162,37 @@ export function caretPath(g: CaretGeom): string {
   );
 }
 
+/**
+ * Stet dots: a row of pencil dots under words that stand, one every third of an em,
+ * a little below the baseline. Each dot is a zero-length stroke with a round cap.
+ */
+export function dotsPath(line: Line, fs: number, r: () => number): string {
+  const step = fs * 0.34;
+  const width = line.right - line.left;
+  const count = Math.max(2, Math.round(width / step) + 1);
+  const gap = width / (count - 1);
+  let d = '';
+  for (let i = 0; i < count; i++) {
+    const x = line.left + i * gap + jitter(r, fs * 0.05);
+    const y = line.base + fs * (0.2 + jitter(r, 0.04));
+    d += `M${n(x)} ${n(y)}h0.01`;
+  }
+  return d;
+}
+
 export interface Measured {
   /** each struck phrase, its lines in reading order */
   dels: { lines: Line[]; fs: number }[];
-  /** each inserted phrase with the struck phrase right before it, if any */
-  inss: { lines: Line[]; fs: number; after: number | null }[];
+  /** each inserted phrase */
+  inss: { lines: Line[]; fs: number }[];
+  /** each phrase that stands */
+  keeps?: { lines: Line[]; fs: number }[];
 }
 
 /**
- * Plans every stroke for one block: one strike per line of struck words, the last
- * ending in the dele loop; one caret per inserted phrase. Nothing in the margin.
+ * Plans every stroke for one block: one strike per line of struck words and one loop
+ * after the last; one caret per inserted phrase; a row of dots under each line that
+ * stands. Nothing in the margin.
  */
 export function plan(m: Measured, key: string): Stroke[] {
   const r = hand(key);
@@ -166,15 +200,18 @@ export function plan(m: Measured, key: string): Stroke[] {
   for (const del of m.dels) {
     del.lines.forEach((line, i) => {
       const g = strikeGeom(line, del.fs, r, i === del.lines.length - 1);
-      out.push({ kind: 'strike', d: strikePath(g, del.fs), width: weight(del.fs) });
+      out.push({ kind: 'strike', d: strikePath(g), width: weight(del.fs) });
+      if (g.loop) out.push({ kind: 'loop', d: loopPath(g, del.fs), width: weight(del.fs) });
     });
   }
   for (const ins of m.inss) {
     const first = ins.lines[0];
     if (!first) continue;
-    const before = ins.after == null ? null : (m.dels[ins.after]?.lines.at(-1) ?? null);
-    const g = caretGeom(caretX(first, before, ins.fs), first.base, ins.fs, r);
+    const g = caretGeom(caretX(first, ins.fs), first.base, ins.fs, r);
     out.push({ kind: 'caret', d: caretPath(g), width: weight(ins.fs) });
+  }
+  for (const keep of m.keeps ?? []) {
+    for (const line of keep.lines) out.push({ kind: 'dots', d: dotsPath(line, keep.fs, r), width: Math.max(2.2, keep.fs * 0.11) });
   }
   return out;
 }

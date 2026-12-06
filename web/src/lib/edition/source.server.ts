@@ -76,3 +76,27 @@ export function loadView(now = new Date()): View {
   const age = now.getTime() - Date.parse(r.edition.generatedAt);
   return { state: age > STALE_HOURS * 3_600_000 ? 'stale' : 'ok', edition: r.edition, servedAt };
 }
+
+/**
+ * The edition as the page needs it in the browser: everything it shows, and everything a
+ * reader can save (a saved story is kept whole), but not what only the server uses.
+ * This is the copy SvelteKit writes into the page for hydration.
+ */
+function slim(e: Edition): Edition {
+  const src = <T extends { kind?: unknown }>(s: T) => {
+    const { kind: _k, ...rest } = s;
+    return rest as T;
+  };
+  return {
+    ...e,
+    generatedAt: '',
+    stories: e.stories.map(({ readMinutes: _r, ...s }) => ({ ...s, primary: src(s.primary), alsoIn: s.alsoIn.map(src) }) as Edition['stories'][number]),
+    trims: e.trims.map(({ kind: _k, published: _p, ...t }) => t as Edition['trims'][number]),
+  };
+}
+
+export function forClient(view: View): View {
+  if (view.state === 'ok' || view.state === 'stale') return { ...view, edition: slim(view.edition) };
+  if (view.state === 'invalid') return { ...view, fallback: view.fallback && slim(view.fallback) };
+  return view;
+}
