@@ -14,7 +14,8 @@
     "test": "node --test --test-reporter=spec tests/unit/*.test.ts",
     "walk": "node tests/walk.ts",
     "fixture": "node scripts/make-fixture.ts",
-    "icons": "node scripts/make-icons.ts"
+    "icons": "node scripts/make-icons.ts",
+    "readme-shots": "node scripts/readme-shots.ts"
   },
   "devDependencies": {
     "@internationalized/date": "3.12.4",
