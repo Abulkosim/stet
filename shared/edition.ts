@@ -14,12 +14,14 @@ export type DeltaKind = 'changed' | 'added' | 'removed' | 'stands';
  * - keep: words that stand (kind "stands"); the app sets stet dots under them
  *
  * Segments are joined exactly as written, so each carries its own spaces.
- * For "changed", "added" and "stands", reading the sentence without its `del`
- * segment must give a natural sentence that names its subject first and states
- * what is true now. For "removed", the struck phrase is the thing that is gone
- * and the sentence is read with it. An `ins` segment starts at a natural
- * boundary and carries its verb ("now supports ..."), so the mark never sits
- * in the middle of a phrase. Inline code is written between backticks.
+ * For every kind, reading the sentence without its `del` segment must give a
+ * natural, complete sentence that names its subject first and states what is
+ * true now. A reader follows the pencil: what is struck is gone. So a removal
+ * is written so the sentence survives the strike ("removed"), or as an
+ * insertion that says it ("... drops the old cloud prompt", kind "added").
+ * An `ins` segment starts at a natural boundary and carries its verb, so the
+ * mark never sits in the middle of a phrase. Inline code is written between
+ * backticks.
  */
 export interface DeltaSegment {
   t: 'text' | 'del' | 'ins' | 'keep';
@@ -228,7 +230,7 @@ export function validateEdition(e: any): string[] {
 /** The delta sentence as plain text, without the struck words. */
 export function deltaText(d: Delta): string {
   return d.segments
-    .filter((g) => d.kind === 'removed' || g.t !== 'del')
+    .filter((g) => g.t !== 'del')
     .map((g) => g.s)
     .join('')
     .replace(/\s+/g, ' ')
