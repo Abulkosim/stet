@@ -30,7 +30,7 @@ test('finding 1, mutation 1: a reversed claim with a genuine snippet is flagged;
   d.claims[6].sentence = d.details[0]
   const r = run(d)
   assert.equal(r.pass, false)
-  assert.ok(r.flags.some((f) => f.flag.startsWith('negation differs')), JSON.stringify(r.flags))
+  assert.ok(r.flags.some((f) => f.flag === 'negation-differs'), JSON.stringify(r.flags))
   // even when everything else is fine, the flag blocks until the verifier answers "supported"
   assert.equal(r.codePass, true)
 })
@@ -51,7 +51,7 @@ test('finding 1, mutation 2b: with an exact claim, the appended benefit is flagg
   d.claims[6].sentence = d.details[0]
   const r = run(d)
   assert.equal(r.pass, false)
-  assert.ok(r.flags.some((f) => f.flag.includes('grant') && f.flag.includes('lifetime')), JSON.stringify(r.flags))
+  assert.ok(r.flags.some((f) => f.flag === 'novel-words'), JSON.stringify(r.flags))
 })
 
 test('finding 1, mutation 3: a smaller version inside a bigger one fails (6.0.0 is not in 16.0.0)', () => {

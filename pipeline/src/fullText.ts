@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
 import type { FullText, Item, Source } from './types.ts'
 import { ARTICLE_MAX_BYTES, blockedReason, fetchText } from './http.ts'
-import { decodeEntities, extractLinks, permalink, stripHtml, toIso } from './util.ts'
+import { decodeEntities, extractLinks, permalink, stripHtml, toIso, isEntryAnchor } from './util.ts'
 import { mediaOf } from './media.ts'
 
 // Lifted from spikes/feeds/src/fullText.ts. Changes: the text itself is returned (the spike kept
@@ -63,9 +63,17 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   let links: string[] = []
   try {
     const { document } = parseHTML(r.body)
+    // a link to one entry of a page (#dec-3): that entry, not the whole page
+    const section = u.hash && isEntryAnchor(u.hash) ? anchorSection(document, decodeURIComponent(u.hash.slice(1))) : null
+    if (section && section.text.length >= 40) {
+      return done({ ok: true, method: 'anchor-section', evidence: 'full', status: r.status, textLen: section.text.length, text: section.text, links: extractLinks(section.html, r.finalUrl).slice(0, 60) })
+    }
     const art = new Readability(document as any, { charThreshold: 200 }).parse()
     text = (art?.textContent ?? '').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
     links = extractLinks(art?.content ?? '', r.finalUrl).slice(0, 60)
+    // a byline and a site name from the page itself: display data, never a model's instruction
+    if (!meta.pageByline && art?.byline) meta.pageByline = cleanName(art.byline)
+    if (!meta.pageSite && art?.siteName) meta.pageSite = cleanName(art.siteName)
   } catch (e: any) {
     return done({ ok: false, method: 'readability', status: r.status, reason: 'extract error: ' + String(e?.message ?? e).slice(0, 100), textLen: 0 })
   }
@@ -93,8 +101,40 @@ export function pageIdentity(u: URL | string): string {
   return `${p.origin}${path}${p.search}`
 }
 
-// og:title, publish date and canonical from the page head / JSON-LD.
-export function pageMeta(html: string): { pageTitle?: string; pageDate?: string | null; pageCanonical?: string } {
+/** A short display name: one line, no markup, at most 80 characters; undefined when empty. */
+export function cleanName(v: string | null | undefined): string | undefined {
+  const s = String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/^by\s+/i, '').trim().slice(0, 80)
+  return s || undefined
+}
+
+/** The text of one entry of a page: the element with that id (or the heading it marks) to the next heading of its level. */
+export function anchorSection(document: any, id: string): { text: string; html: string } | null {
+  let el = document.getElementById?.(id) ?? document.querySelector?.(`[name="${id.replace(/"/g, '')}"]`)
+  if (!el) return null
+  // an anchor inside a heading marks that heading
+  const heading = (n: any) => n && /^H[1-6]$/.test(n.tagName ?? '')
+  if (!heading(el) && heading(el.parentElement)) el = el.parentElement
+  const parts: string[] = []
+  const html: string[] = []
+  if (heading(el)) {
+    const level = Number(el.tagName[1])
+    parts.push(el.textContent ?? '')
+    html.push(el.outerHTML ?? '')
+    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) {
+      if (heading(n) && Number(n.tagName[1]) <= level) break
+      parts.push(n.textContent ?? '')
+      html.push(n.outerHTML ?? '')
+    }
+  } else {
+    parts.push(el.textContent ?? '')
+    html.push(el.outerHTML ?? '')
+  }
+  const text = parts.join('\n').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return text ? { text, html: html.join('') } : null
+}
+
+// og:title, site name, byline, publish date and canonical from the page head / JSON-LD.
+export function pageMeta(html: string): { pageTitle?: string; pageDate?: string | null; pageCanonical?: string; pageSite?: string; pageByline?: string } {
   const head = html.slice(0, 300_000)
   const attr = (re: RegExp) => {
     const m = head.match(re)
@@ -109,5 +149,12 @@ export function pageMeta(html: string): { pageTitle?: string; pageDate?: string 
     attr(/"datePublished"\s*:\s*"([^"]+)"/) ??
     attr(/<time[^>]+datetime=["']([^"']+)/i)
   const pageCanonical = attr(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i) ?? attr(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical/i)
-  return { pageTitle, pageDate: toIso(rawDate), pageCanonical }
+  const pageSite = cleanName(attr(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)/i) ?? attr(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:site_name/i))
+  const pageByline = cleanName(
+    attr(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)/i) ??
+      attr(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']author["']/i) ??
+      attr(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/) ??
+      attr(/"author"\s*:\s*\[\s*\{[^}]*"name"\s*:\s*"([^"]+)"/),
+  )
+  return { pageTitle, pageDate: toIso(rawDate), pageCanonical, ...(pageSite ? { pageSite } : {}), ...(pageByline ? { pageByline } : {}) }
 }

@@ -76,7 +76,12 @@ export interface RunOut {
 }
 
 // what the CLI says when it has no login: no call can succeed until someone logs in again
-const LOGGED_OUT = /not logged in|please run \/login|invalid api key|oauth token (?:has )?(?:expired|been revoked)|authentication_error/i
+// a structured answer first (an HTTP 401 from the API, an authentication error type); else only
+// the CLI's own top-level diagnostics, at the start of a line (never "MCP server is not logged in"
+// in the middle of a message)
+const LOGGED_OUT = /^(?:not logged in|invalid api key|please run \/login|oauth token (?:has )?(?:expired|been revoked)|failed to authenticate)\b/im
+const loggedOutText = (...parts: string[]) => parts.some((p) => LOGGED_OUT.test(p.slice(0, 2000)))
+const structuredAuth = (j: Record<string, any>) => j.api_error_status === 401 || j.error?.type === 'authentication_error' || j.error === 'authentication_error'
 
 /** Decide what one CLI run produced. Pure, so every failure shape can be tested. */
 export function interpret(exitCode: number | null, stdout: string, schema: object, stderr = ''): { ok: true; json: any } | { ok: false; code: CliError } {
@@ -84,12 +89,12 @@ export function interpret(exitCode: number | null, stdout: string, schema: objec
   try {
     json = JSON.parse(stdout)
   } catch {
-    if (exitCode !== 0 && LOGGED_OUT.test(`${stdout.slice(0, 2000)}\n${stderr.slice(0, 2000)}`)) return { ok: false, code: 'writer-auth' }
+    if (exitCode !== 0 && loggedOutText(stdout, stderr)) return { ok: false, code: 'writer-auth' }
     return { ok: false, code: exitCode === 0 ? 'not-json' : 'exit-nonzero' }
   }
   if (typeof json !== 'object' || json === null || Array.isArray(json)) return { ok: false, code: 'bad-envelope' }
   const j = json as Record<string, any>
-  if (j.is_error === true && typeof j.result === 'string' && LOGGED_OUT.test(j.result.slice(0, 2000))) return { ok: false, code: 'writer-auth' }
+  if (j.is_error === true && (structuredAuth(j) || loggedOutText(typeof j.result === 'string' ? j.result : '', stderr))) return { ok: false, code: 'writer-auth' }
   if (j.is_error === true || j.subtype !== 'success') return { ok: false, code: 'cli-error' }
   if (exitCode !== 0) return { ok: false, code: 'exit-nonzero' }
   const so = j.structured_output

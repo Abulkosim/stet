@@ -8,6 +8,7 @@
 // Health (beyond the contract's fields, in `health`): "failing" after three failed runs in a row;
 // "quiet" when a source that published weekly has published nothing for seven days.
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { DATA_DIR, allSources } from './config.ts'
 import { openDb } from './db.ts'
 import { errorCode } from './codes.ts'
@@ -101,6 +102,16 @@ export function writeCatalog(c: Catalog) {
 export const stageError = (stage: string) => `stage-${stage.replace(/[^a-z]/g, '')}`
 
 export type StatusFile = RunStatus & { attempts?: number; lastError?: string; warnings?: string[]; runId?: string }
+
+/** The status file as written, or null when absent or unreadable. */
+export function readStatus(): StatusFile | null {
+  try {
+    const s = JSON.parse(readFileSync(statusFile(), 'utf8'))
+    return statusProblems(s).length ? null : s
+  } catch {
+    return null
+  }
+}
 
 export function writeStatus(s: StatusFile) {
   writeDurable(statusFile(), JSON.stringify(s, null, 1) + '\n')

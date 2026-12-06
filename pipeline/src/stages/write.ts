@@ -4,7 +4,8 @@
 // listed. A writer that fails to answer is not asked again here: the CLI writer already retried
 // once, and that is the only transport retry.
 import { cachedComplete } from '../modelCache.ts'
-import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
+import { withMerged } from './edit.ts'
+import { WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, writerPrompt, retryPrompt, writerSchema, topicIds } from '../prompts.ts'
 import { buildTexts, subjectsForCandidate, assembleStory, BindingError, promptText, type BoundCandidate, type StoryText } from '../story.ts'
 import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure } from './judge.ts'
 import type { Evidence } from '../modelCache.ts'
@@ -60,7 +61,9 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
   const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []
   // a story from a post is what its author says, attributed by handle
   const author = isPost(primary) ? metaOf(primary).by : undefined
-  return { posts, texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics, ...(versions.length > 1 ? { versions } : {}), ...(author ? { author } : {}) } }
+  // the schema and the judge know topics by id only; the reader's names stay data
+  const ids = topicIds(topics)
+  return { posts, texts, subjects, base, schema: writerSchema(ids), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), cutShort: texts.filter((t) => t.truncated).map((t) => t.label), subjects, topics: ids, speakers: Object.fromEntries(texts.map((t) => [t.label, t.speaker])), ...(versions.length > 1 ? { versions } : {}), ...(author ? { author } : {}) } }
 }
 
 /** One writer call and its code verdict. Throws only for a writer failure (with a code). */
@@ -111,7 +114,7 @@ export async function writeStage(ctx: RunCtx) {
   const edit = loadStage<EditOut>(ctx, 'edit')
   const out: WriteOut = { stories: [], calls: 0, cachedCalls: 0 }
   for (const pick of edit.picks) {
-    const c = ft.candidates.find((x) => x.storyId === pick.id)!
+    const c = withMerged(ft.candidates.find((x) => x.storyId === pick.id)!, edit, ft.candidates)
     out.stories.push(await writeStory(ctx, c, out))
   }
   const passed = out.stories.filter((s) => s.codePass).length

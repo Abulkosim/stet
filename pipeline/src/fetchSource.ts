@@ -107,7 +107,7 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
   if (invalid) extra.invalid = ((extra.invalid as number) ?? 0) + invalid
   for (const it of items) it.noise = classifyNoise(it, source)
   // an entry that is a post on X or a video is read by its own reader, never from the feed's copy
-  if (source.method === 'rss' || source.method === 'html-list' || source.method === 'sitemap') items = await routeMedia(items, source, now)
+  if (source.method === 'rss' || source.method === 'html-list' || source.method === 'sitemap') items = await routeMedia(items, source, now, { window })
   // newest first; stable for equal dates so file order wins
   items = items.map((it, i) => [it, i] as const).sort((a, b) => (b[0].published ?? '').localeCompare(a[0].published ?? '') || a[1] - b[1]).map(([it]) => it)
   const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method], auth) : 'skipped'

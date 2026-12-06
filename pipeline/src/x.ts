@@ -321,8 +321,11 @@ export function cachedPost(id: string, now: Date): { post: XPost } | { error: st
   if (row.ok) {
     try {
       const post = JSON.parse(row.json)
-      // a pruned post kept only its facts: if it is ever asked for again, it is read again
-      return post?.pruned || !Array.isArray(post?.posts) ? null : { post: post as XPost }
+      // a pruned post kept only its facts: if it is ever asked for again, it is read again. A
+      // cached answer is about the post asked for, or it is not used (read again)
+      if (post?.pruned || !Array.isArray(post?.posts)) return null
+      if (post.id !== id && !post.posts.some((x: any) => x?.id === id)) return null
+      return { post: post as XPost }
     } catch {
       return null
     }
@@ -346,6 +349,14 @@ export const KEEP_TEXT_DAYS = 7
  */
 export function prunePostText(now: Date, windowHours: number): number {
   const db = openDb()
+  // a sent post no published edition has placed yet keeps its text until one does
+  const keep = new Set((db.prepare("SELECT item_id FROM inbox_keys WHERE status = 'pending' AND item_id IS NOT NULL").all() as any[]).map((r) => r.item_id as string))
+  const keepPosts = new Set<string>()
+  for (const id of keep) {
+    const m = (db.prepare('SELECT url FROM items WHERE id = ?').get(id) as any)?.url
+    const p = m ? parseStatusUrl(m) : null
+    if (p) keepPosts.add(p.id)
+  }
   const cutoff = now.getTime() - (windowHours * 3600e3 + KEEP_TEXT_DAYS * 86400e3)
   let n = 0
   const upd = db.prepare('UPDATE x_posts SET json = ? WHERE id = ?')
@@ -357,6 +368,7 @@ export function prunePostText(now: Date, windowHours: number): number {
       continue
     }
     if (!p || p.pruned) continue
+    if (keepPosts.has(r.id) || (Array.isArray(p.posts) && p.posts.some((x: any) => keepPosts.has(x?.id)))) continue
     const t = Date.parse(p.createdAt ?? '') || snowflakeTime(r.id) || 0
     if (t >= cutoff) continue
     upd.run(JSON.stringify({ id: p.id ?? r.id, headId: p.headId, handle: p.handle, url: p.url, createdAt: p.createdAt, pruned: true }), r.id)
@@ -369,6 +381,7 @@ export function prunePostText(now: Date, windowHours: number): number {
   const clear = db.prepare('UPDATE items SET title = ?, summary_text = NULL, content_text = NULL, meta = ? WHERE id = ?')
   const dropText = db.prepare('DELETE FROM texts WHERE item_id = ?')
   for (const r of rows) {
+    if (keep.has(r.id)) continue
     const published = (pub.get(r.id) as any)?.published
     if (!published || published >= iso) continue
     let m: any = {}

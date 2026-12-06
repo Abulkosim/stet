@@ -16,6 +16,7 @@ import { windowItems, getItem, type ItemRow } from '../items.ts'
 import { sha256 } from '../util.ts'
 import { writeInboxState } from '../inbox.ts'
 import { beginXSession, prunePostText } from '../x.ts'
+import { beginListingBudget } from '../media.ts'
 import type { RunCtx } from '../run.ts'
 import type { Item, SourceResult } from '../types.ts'
 
@@ -154,6 +155,7 @@ export async function fetchStage(ctx: RunCtx) {
   const db = openDb()
   // one X budget for the whole run, whoever asks; post text past its retention goes first
   beginXSession()
+  beginListingBudget()
   const pruned = prunePostText(ctx.now, ctx.cfg.windowHours)
   const before = { ...httpStats }
   const results: SourceResult[] = await Promise.all(ctx.sources.map((s) => fetchContained(s, { window: ctx.window, now: ctx.now })))

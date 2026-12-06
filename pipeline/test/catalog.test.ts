@@ -2,12 +2,13 @@
 // the limits in plain words, the last run.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const DATA = mkdtempSync(join(tmpdir(), 'stet-catalog-'))
 process.env.STET_DATA_DIR = DATA
+mkdirSync(join(DATA, 'reader'), { recursive: true })
 const cat = await import('../src/catalog.ts')
 const { openDb } = await import('../src/db.ts')
 const { resetSettings } = await import('../src/config.ts')
@@ -28,7 +29,7 @@ test('health: three failed runs in a row, or quiet for seven days after publishi
 
 test('the catalog: every source, on or off, added or not, its last fetch as a fixed code, items in the window, health, limits', () => {
   const db = openDb()
-  writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ schemaVersion: 1, timezone: 'UTC', time: '07:00', depth: 6, topics: [{ name: 'Models', keywords: ['model'], on: true }], sourcesOff: ['openai-news'], sourcesAdded: [{ id: 'user-blog', name: 'A blog', type: 'feed', url: 'https://blog.example.org/feed.xml', addedAt: '2026-12-06T00:00:00Z' }] }))
+  writeFileSync(join(DATA, 'reader', 'settings.json'), JSON.stringify({ schemaVersion: 1, timezone: 'UTC', time: '07:00', depth: 6, topics: [{ name: 'Models', keywords: ['model'], on: true }], sourcesOff: ['openai-news'], sourcesAdded: [{ id: 'user-blog', name: 'A blog', type: 'feed', url: 'https://blog.example.org/feed.xml', addedAt: '2026-12-06T00:00:00Z' }] }))
   resetSettings()
   const up = db.prepare('INSERT OR REPLACE INTO sources (id, first_fetched_at, last_ok_at, last_error, consecutive_failures) VALUES (?, ?, ?, ?, ?)')
   up.run('deepmind-blog', '2026-12-01T00:00:00Z', '2026-12-06T03:00:00Z', null, 0)

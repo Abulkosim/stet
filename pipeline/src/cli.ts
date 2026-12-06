@@ -12,7 +12,8 @@
 // One run at a time (an OS-held lock on data/run.lock.db), held until after publication.
 // One line per stage with counts and time. Running a stage first removes its old output and
 // every output downstream of it.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { makeCtx, saveStage, loadStage, beginStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
 import { loadEditionConfig, localDate } from './config.ts'
 import { openDb } from './db.ts'
@@ -29,10 +30,10 @@ import { writeStage } from './stages/write.ts'
 import { judgeStage } from './stages/judgeStage.ts'
 import { verifyStage } from './stages/verify.ts'
 import { publishStage, recoverPublication, loadManifest, readManifest } from './stages/publish.ts'
-import { paths } from './config.ts'
+import { paths, isLiveDataDir, scratchCopy } from './config.ts'
 import { settingsState } from './config.ts'
 import { buildCatalog, writeCatalog, writeStatus, stageError, type StatusFile } from './catalog.ts'
-import { writeInboxState, replayInboxOutcomes } from './inbox.ts'
+import { writeInboxState, replayReceipts } from './inbox.ts'
 import { nextDue, allowedDates, parseTickState, MAX_ATTEMPTS, type TickState } from './schedule.ts'
 import { writerAuthFailed } from './writer/claudeCli.ts'
 import { DATA_DIR } from './config.ts'
@@ -62,6 +63,17 @@ const STAGES: [string, StageFn][] = [
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const dry = process.argv.includes('--dry')
+
+// A dry run, or a run on an injected clock, never changes the live data folder (pruning, receipts,
+// state files, the database): run against the live folder, it runs on a fresh copy of it instead
+// and says where. The live folder is data/ (or STET_LIVE_DATA_DIR); any other STET_DATA_DIR is the
+// caller's own folder and is used as it is.
+if ((dry || arg('now')) && isLiveDataDir() && !process.env.STET_SCRATCH) {
+  const scratch = scratchCopy()
+  console.log(`${dry ? '--dry' : '--now'}: running on a copy of the data folder at ${scratch}; the live data folder is not changed`)
+  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, STET_DATA_DIR: scratch, STET_SCRATCH: '1' } })
+  process.exit(r.status ?? 1)
+}
 const scheduled = process.argv.includes('--scheduled')
 const only = arg('stage')
 const from = arg('from')
@@ -90,19 +102,22 @@ if (Number.isNaN(now.getTime())) {
   console.error(`--now is not a date: ${arg('now')}`)
   process.exit(2)
 }
-const date = arg('date')
-if (date && !allowedDates(now, cfg.timezone).includes(date)) {
-  console.error(`--date=${date} is neither the local date at ${now.toISOString()} nor the next one`)
+let date = arg('date')
+if (date && !allowedDates(now, cfg.timezone, cfg.time).includes(date)) {
+  console.error(`--date=${date} is not an edition date a run at ${now.toISOString()} may make: the local date, or the next one once its edition's lead (${cfg.time} ${cfg.timezone}) has begun`)
   process.exit(2)
 }
 let runId: string | undefined
 if (startIdx > 1) {
-  const found = findRun(localDate(now, cfg.timezone), dry, arg('run'))
+  // a resumed run is found under its target edition date, and keeps its own clock and date
+  const target = date ?? localDate(now, cfg.timezone)
+  const found = findRun(target, dry, arg('run'))
   if (!found) {
-    console.error(`no stored run to resume for ${localDate(now, cfg.timezone)}${arg('run') ? ` with id ${arg('run')}` : ''}; run the whole edition first`)
+    console.error(`no stored run to resume for ${target}${arg('run') ? ` with id ${arg('run')}` : ''}; run the whole edition first`)
     process.exit(2)
   }
   now = found.now
+  date = found.date
   runId = found.runId
 } else runId = newRunId(now)
 
@@ -111,7 +126,8 @@ try {
   release = acquireLock(runId)
 } catch (e: any) {
   console.error(e.message)
-  // another run holds it (not an attempt), or the lock itself is broken (an attempt that failed)
+  // another run holds it (not an attempt; exit 3), or the lock itself is broken (exit 7): the tick
+  // counts that as a failed attempt, so a broken lock is given up like any other failure
   process.exit(/one run at a time/.test(String(e?.message)) ? 3 : 7)
 }
 
@@ -163,14 +179,15 @@ try {
   if (dry) loadManifest()
   else {
     for (const line of recoverPublication()) console.log(`recovery ${line}`)
-    // the outcomes of sent links the live edition committed, in case a run died after its switch
-    const replayed = replayInboxOutcomes(paths.editions, readManifest())
-    if (replayed) console.log(`recovery ${replayed} sent-link outcomes from the live edition applied (idempotent)`)
+    // the receipts of sent links the live edition committed, in case a run died after its switch
+    const replayed = replayReceipts(paths.editions, readManifest())
+    if (replayed.error) throw new Error(`the live edition's sent-link receipts: ${replayed.error}`)
+    if (replayed.applied) console.log(`recovery ${replayed.applied} sent-link receipts from the live edition applied (idempotent)`)
   }
 } catch (e: any) {
   console.error(`recovery failed: ${e.message}`)
   const end = attemptEnd(true)
-  if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'recovery-failed', ...end, nextDue: nextDue('gaveUp' in end ? new Date(now.getTime() + 86400e3) : now, cfg.time, cfg.timezone, new Set()) } as any))
+  if (!dry) writeStatus(status({ finishedAt: new Date().toISOString(), error: 'recovery-failed', ...end, nextDue: nextDue(now, cfg.time, cfg.timezone, new Set(), 'gaveUp' in end ? attempt!.date : undefined) } as any))
   release!()
   process.exit(4)
 }
@@ -242,7 +259,7 @@ try {
     // a scheduled run that failed its last attempt says so now, not at some later tick
     const gaveUp = 'gaveUp' in end
     const warnings = [...(settingsProblem ? [settingsState().code ?? 'settings-invalid'] : []), ...(stateError ? [stateError] : [])]
-    writeStatus(status({ finishedAt: new Date().toISOString(), ok: !failed, ...(pub ? { number: pub } : {}), ...(error ? { error } : {}), ...(warnings.length ? { warnings } : {}), ...end, nextDue: nextDue(gaveUp ? new Date(now.getTime() + 86400e3) : now, cfg.time, cfg.timezone, dates) } as any))
+    writeStatus(status({ finishedAt: new Date().toISOString(), ok: !failed, ...(pub ? { number: pub } : {}), ...(error ? { error } : {}), ...(warnings.length ? { warnings } : {}), ...end, nextDue: nextDue(now, cfg.time, cfg.timezone, dates, gaveUp ? attempt!.date : undefined) } as any))
   }
 } catch (e: any) {
   console.error(`could not write catalog, status or inbox state: ${e?.code ?? e?.message ?? e}`)

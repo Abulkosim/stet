@@ -14,7 +14,7 @@ export type Method =
   | 'github-atom' // github.com/<repo>/releases.atom (no auth)
   | 'x-links' // a feed whose issues link posts on X; each post fetched by id (src/x.ts)
   | 'youtube' // a channel's long-form and live feeds, by channel id (src/youtube.ts)
-  | 'inbox' // links the reader sent, data/inbox/links.jsonl (src/inbox.ts)
+  | 'inbox' // links the reader sent, data/reader/links.jsonl (src/inbox.ts)
 
 export type SourceType = 'feed' | 'page' | 'repo-changelog' | 'github-releases' | 'github-releases-atom' | 'x-links' | 'youtube' | 'inbox'
 
@@ -66,6 +66,9 @@ export interface ItemMeta {
   note?: string // a few plain words for the deeper layer
   quoted?: { by: string; name?: string; url: string; text?: string; evidence?: 'full' | 'partial' } // a post quoted inside a post: its author's words, kept apart
   pruned?: boolean // the text went (retention); only the facts stay
+  host?: string // the page's host name
+  byline?: string // the page's author line (display data)
+  unread?: boolean // a post that could not be read: listed, never a text
 }
 
 export interface Item {
@@ -139,6 +142,8 @@ export interface FullText {
   pageTitle?: string
   pageDate?: string | null
   pageCanonical?: string
+  pageSite?: string // og:site_name or Readability's site name (display data)
+  pageByline?: string // the page's author line (display data)
   links?: string[] // outbound links inside the extracted article (merge key input)
   mediaUrl?: string // the URL is (or redirected to) a post on X or a video: read it with the post or listing reader
 }

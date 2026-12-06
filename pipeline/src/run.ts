@@ -146,7 +146,7 @@ export function recordRun(ctx: RunCtx) {
 }
 
 /** The run to resume: the one named, else the newest run of that date. */
-export function findRun(date: string, dry: boolean, runId?: string): { runId: string; now: Date } | null {
+export function findRun(date: string, dry: boolean, runId?: string): { runId: string; now: Date; date: string } | null {
   const id = runId ?? (() => {
     try {
       return JSON.parse(readFileSync(join(runsDir(date, dry), 'latest-run.json'), 'utf8')).runId as string
@@ -157,7 +157,8 @@ export function findRun(date: string, dry: boolean, runId?: string): { runId: st
   if (!id || !/^[0-9TZ]+-[0-9a-f]{6}$/.test(id)) return null
   try {
     const r = JSON.parse(readFileSync(join(runsDir(date, dry), id, 'run.json'), 'utf8'))
-    return { runId: r.runId, now: new Date(r.now) }
+    // the saved clock and the saved edition date, both: a 23:55 run for the next date resumes as one
+    return { runId: r.runId, now: new Date(r.now), date: typeof r.date === 'string' ? r.date : date }
   } catch {
     return null
   }

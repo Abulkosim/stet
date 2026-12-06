@@ -72,10 +72,14 @@ export function decide(o: { now: Date; time: string; timezone: string; published
   return { due: true, date, reason: 'due', readyAt }
 }
 
-/** The edition dates a run started at `now` may be for: its local date, or the next one in its lead. */
-export function allowedDates(now: Date, timezone: string): string[] {
+/**
+ * The edition dates a run started at `now` may be for: its local date, and the next one only once
+ * that edition's lead has begun (at noon, tomorrow's 07:00 edition is not yet a date to run).
+ */
+export function allowedDates(now: Date, timezone: string, time = '00:00'): string[] {
   const today = localDate(now, timezone)
-  return [today, addDays(today, 1)]
+  const tomorrow = addDays(today, 1)
+  return now.getTime() >= localToUtc(tomorrow, time, timezone) - LEAD_MINUTES * 60e3 ? [today, tomorrow] : [today]
 }
 
 export type TickState = { date: string; n: number; lastExit?: number }
@@ -90,9 +94,15 @@ export function parseTickState(raw: unknown): TickState | null {
   return { date: r.date, n: r.n, ...(r.lastExit !== undefined ? { lastExit: r.lastExit as number } : {}) }
 }
 
-/** When the next edition is due: the reader's time on the first local date from today without one. */
-export function nextDue(now: Date, time: string, timezone: string, published: Set<string>): string {
+/**
+ * When the next edition is due: the reader's time on the first local date from the tick's date
+ * that has no edition and was not given up. A given-up date is skipped by the edition's own local
+ * calendar (never by adding 24 hours, which on a day the clocks move can land on the same date).
+ */
+export function nextDue(now: Date, time: string, timezone: string, published: Set<string>, gaveUp?: string): string {
+  const skip = new Set(published)
+  if (gaveUp) skip.add(gaveUp)
   let date = decide({ now, time, timezone, published }).date
-  for (let i = 0; i < 3 && published.has(date); i++) date = addDays(date, 1)
+  for (let i = 0; i < 4 && skip.has(date); i++) date = addDays(date, 1)
   return new Date(localToUtc(date, time, timezone)).toISOString()
 }

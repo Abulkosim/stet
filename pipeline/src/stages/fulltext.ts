@@ -18,18 +18,8 @@ export interface FullTextOut {
   failed: number
 }
 
-export type PrimaryCut = 'not-transcribed' | 'post-cut-short'
-
-/**
- * Why a bound primary cannot lead a story, judged on the text the writer will be given (after
- * truncation to PRIMARY_CAP): a listing is not a text, and a post is a text only whole.
- */
-export function primaryProblem(pr: ItemRow, binding: TextBinding): { reason: string; cut: PrimaryCut } | null {
-  if (binding.evidence === 'listing' || isListingOnly(pr) || isVideo(pr)) return { reason: 'only a listing was read (not transcribed)', cut: 'not-transcribed' }
-  if (isPost(pr) && binding.evidence !== 'full') return { reason: 'the post was read cut short', cut: 'post-cut-short' }
-  if (isPost(pr) && binding.chars > PRIMARY_CAP) return { reason: 'the post is longer than the writer is given', cut: 'post-cut-short' }
-  return null
-}
+export { primaryProblem, type PrimaryCut } from '../story.ts'
+import { primaryProblem } from '../story.ts'
 
 export async function fulltextStage(ctx: RunCtx) {
   const rank = loadStage<RankOut>(ctx, 'rank')
@@ -49,9 +39,17 @@ export async function fulltextStage(ctx: RunCtx) {
     )
     let primary = c.primary
     let reason: string | undefined
+    // one predicate for every member that could lead: fetched, long enough, citable, and whole
+    // within what the writer is given
+    const usable = (m: string) => {
+      const r = getItem(m)
+      const b = bindingOf(recs[m])
+      return !!r && !!b && recs[m]?.ok && recs[m].chars >= MIN_PRIMARY_CHARS && ctx.sourceById.get(r.source_id)!.role !== 'aggregator' && citable(r) && !primaryProblem(r, b)
+    }
+    if (!usable(primary) && c.members.some(usable)) primary = choosePrimary(c.members.filter(usable).map((m) => getItem(m)!), ctx.sourceById).id
     if (!(recs[primary]?.ok && recs[primary].chars >= MIN_PRIMARY_CHARS)) {
       // only a text that could be cited can lead: never a video's listing or a post read cut short
-      const okRows = c.members.filter((m) => recs[m]?.ok && recs[m].chars >= MIN_PRIMARY_CHARS && ctx.sourceById.get(getItem(m)!.source_id)!.role !== 'aggregator' && citable(getItem(m)!) && recs[m].evidence !== 'listing').map((m) => getItem(m)!)
+      const okRows = c.members.filter((m) => usable(m)).map((m) => getItem(m)!)
       if (okRows.length) primary = choosePrimary(okRows, ctx.sourceById).id
       else reason = recs[primary]?.ok ? `primary text too short (${recs[primary].chars} chars)` : `primary text could not be fetched (${recs[primary]?.reason ?? 'unknown'})`
     }

@@ -40,6 +40,8 @@ export interface Claim {
   text: string // label of the text the snippet comes from, e.g. "T1"
 }
 
+export type SentenceFlag = 'negation-differs' | 'novel-words' | 'sources-disagree'
+
 export interface StoryDraft {
   topic: string
   headline: string
@@ -58,6 +60,8 @@ export interface JudgeContext {
   versions?: string[] // a release train's versions, newest first
   cutShort?: string[] // labels of texts capped before their end
   author?: string // when the primary source is a post on X: its author's handle, which the headline must name
+  speakers?: Record<string, string> // label -> who says that text's words (E2); T1's is the story's own voice
+  brief?: boolean // the short form a strong story gets after its rewrites failed (E4)
 }
 
 /** A quote as published: whole source sentences in the source's own characters. */
@@ -83,7 +87,7 @@ export interface SentenceCheck {
   sentence: string
   snippet: string
   text: string // the cited label
-  flags: string[] // what code could not settle; the verifier must answer "supported"
+  flags: SentenceFlag[] // what code could not settle (fixed codes); the verifier must answer "supported"
 }
 
 export interface JudgeResult {
@@ -140,7 +144,10 @@ export const FAILURE_RULES = {
   'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in untrusted_subject_names, and say what the author says or shows.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
-  'details-count': 'details must have 2 to 6 items.',
+  'details-count': 'details must have 2 to 4 items (none in a brief).',
+  'claim-attribution': 'This sentence cites a text whose speaker is not the story\'s primary source. Name that speaker in the sentence ("Raschka measured ...", "Vercel says ..."), or cite the primary source.',
+  'superlative-unsupported': 'A superlative or an optimum ("best", "fastest", "optimal") needs the cited text to say it in those words, and the sentence must name who says it. Otherwise give the measured numbers.',
+  'why_is_consequence': 'why must state a consequence for the reader, in the order the story needs: a behaviour change (trigger, what the reader observes, who is affected, then the fix), availability (where, preview or GA, what it lets the reader do, the limit), research (the evidence and its author, the result that changes the reading, the caveat), distribution or pricing (what changes in access or cost, for whom, limits and dates). Setup steps go in details.',
   'detail-long': 'A detail is longer than 220 characters.',
   'sentence-long': 'A sentence is longer than 260 characters.',
   'em-dash': 'No em dashes.',
@@ -155,7 +162,7 @@ export const FAILURE_RULES = {
 export type FailureCode = keyof typeof FAILURE_RULES
 
 /** Failures of fact: fail closed. Every other code is editorial (writing rules). */
-export const FACTUAL_CODES = new Set<string>(['no-claim', 'stray-claim', 'duplicate-claim', 'no-snippet', 'snippet-short', 'snippet-long', 'bad-label', 'snippet-wrong-text', 'snippet-ellipsis', 'snippet-missing', 'snippet-unrelated', 'token-missing', 'novel-words', 'not-stated', 'contradicted', 'contract'])
+export const FACTUAL_CODES = new Set<string>(['no-claim', 'stray-claim', 'duplicate-claim', 'no-snippet', 'snippet-short', 'snippet-long', 'bad-label', 'snippet-wrong-text', 'snippet-ellipsis', 'snippet-missing', 'snippet-unrelated', 'token-missing', 'novel-words', 'not-stated', 'contradicted', 'contract', 'claim-attribution', 'superlative-unsupported'])
 /** Do these failures all sit in the fields the editorial loop rewrites: the headline, the delta (its marks and length) and why? */
 export const LOOP_FIELDS = new Set(['headline', 'delta', 'deltaOld', 'why'])
 export const inHeadlineOrWhy = (codes: TypedFailure[]) => codes.length > 0 && codes.every((c) => !!c.field && LOOP_FIELDS.has(c.field))
@@ -373,6 +380,16 @@ export function storyQuote(d: StoryDraft, texts: Record<string, string>, cutShor
   // a third telling of the same fact: the headline and the delta already say it
   const told = new Set([...contentWords(`${d.headline} ${deltaText(d.delta)}`)].map(stem))
   if (qw.length && qw.filter((w) => told.has(stem(w))).length / qw.length >= 0.75) return { quote: null, dropped: 'repeats what the headline and the delta say' }
+  // a quote adds something why does not already say (E5)
+  const why = new Set([...contentWords(d.why)].map(stem))
+  if (qw.length && qw.filter((w) => why.has(stem(w))).length / qw.length >= 0.6) return { quote: null, dropped: 'repeats what why says' }
+  // nor a sentence of it that is a detail or what changed again (sentences an extractor glued
+  // together, "sign-in.Subscribe", are split too)
+  const told2 = [d.whatChanged, ...d.details].flatMap((f) => String(f ?? '').split(/(?<=[.!?])\s+/)).map((x) => new Set([...contentWords(x)].map(stem))).filter((x) => x.size >= 4)
+  for (const part of r.quote.text.split(/(?<=[.!?])\s+|(?<=[a-z][.!?])(?=[A-Z])/)) {
+    const pw = [...contentWords(part)].map(stem)
+    if (pw.length >= 4 && told2.some((t) => pw.filter((w) => t.has(w)).length / pw.length >= 0.6)) return { quote: null, dropped: 'repeats a sentence the story already has' }
+  }
   return r
 }
 
@@ -428,11 +445,13 @@ export function checkSentences(d: StoryDraft, ctx: JudgeContext, r: JudgeResult)
     for (const t of hardTokens(s.sentence)) if (!hasToken(normTexts[label], t)) fail(r, 'token-missing', `"${t}" is not in ${label} as a whole token (${s.field}: "${clip(s.sentence, 60)}")`, { ...at, untrusted: t })
     const ns = negations(s.sentence).join(',')
     const nn = negations(snippet).join(',')
-    if (ns !== nn) chk.flags.push(`negation differs: sentence [${ns || 'none'}], snippet [${nn || 'none'}]`)
+    // flags are fixed codes: what goes to the verifier carries no words of the draft
+    if (ns !== nn) chk.flags.push('negation-differs')
     const novel = novelWords(s.sentence, prefixes)
     if (novel.length >= 3) fail(r, 'novel-words', `words in no fetched text: ${novel.join(', ')} ("${clip(s.sentence)}")`, { ...at, untrusted: novel.join(', ') })
-    else if (novel.length) chk.flags.push(`words in no fetched text: ${novel.join(', ')}`)
+    else if (novel.length) chk.flags.push('novel-words')
   })
+  checkSpeakers(d, ctx, r)
   for (const c of r.sentences) for (const f of c.flags) r.flags.push({ i: c.i, sentence: c.sentence, flag: f })
   r.stats.flagged = r.sentences.filter((c) => c.flags.length).length
   // the quote: found, widened and rendered by code; dropped (never failed) when it cannot be
@@ -568,13 +587,20 @@ export function checkWriting(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
   }
 }
 
-export function checkLengths(d: StoryDraft, r: JudgeResult) {
+export function checkLengths(d: StoryDraft, r: JudgeResult, brief = false) {
   if (!d.headline || d.headline.length > 80) fail(r, 'headline-long', `headline is ${d.headline?.length ?? 0} chars; 1 to 80`, { field: 'headline' })
   const wc = sentences(d.whatChanged).length
-  if (wc < 2 || wc > 4) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 2 to 4`, { field: 'whatChanged' })
   const wy = sentences(d.why).length
-  if (wy < 2 || wy > 3) fail(r, 'why-count', `why has ${wy} sentences; 2 to 3`, { field: 'why' })
-  if (d.details.length < 2 || d.details.length > 6) fail(r, 'details-count', `${d.details.length} details; 2 to 6`, { field: 'details' })
+  // a brief (E4): the headline, the delta, one or two sentences of what changed, one sentence of why, nothing else
+  if (brief) {
+    if (wc < 1 || wc > 2) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 1 to 2 in a brief`, { field: 'whatChanged' })
+    if (wy !== 1) fail(r, 'why-count', `why has ${wy} sentences; 1 in a brief`, { field: 'why' })
+    if (d.details.length) fail(r, 'details-count', `${d.details.length} details; none in a brief`, { field: 'details' })
+  } else {
+    if (wc < 2 || wc > 4) fail(r, 'whatchanged-count', `whatChanged has ${wc} sentences; 2 to 4`, { field: 'whatChanged' })
+    if (wy < 2 || wy > 3) fail(r, 'why-count', `why has ${wy} sentences; 2 to 3`, { field: 'why' })
+    if (d.details.length < 2 || d.details.length > 4) fail(r, 'details-count', `${d.details.length} details; 2 to 4`, { field: 'details' })
+  }
   d.details.forEach((x, k) => {
     if (x.length > 220) fail(r, 'detail-long', `detail is ${x.length} chars; at most 220: "${clip(x)}"`, { field: 'details', n: k + 1 })
   })
@@ -626,7 +652,7 @@ export function judge(d: StoryDraft, story: Story, ctx: JudgeContext, cleared: S
   checkSentences(d, ctx, r)
   checkDelta(d, ctx, r)
   checkWriting(d, ctx, r)
-  checkLengths(d, r)
+  checkLengths(d, r, !!ctx.brief)
   checkStyle(d, ctx, r)
   checkContract(story, r)
   if (ctx.author && !d.headline.toLowerCase().includes(ctx.author.toLowerCase())) fail(r, 'post-attribution', `headline must name the post's author, ${ctx.author}`, { field: 'headline' })
@@ -660,3 +686,67 @@ export function toDraft(o: any): StoryDraft {
 
 export const clip = (s: string, n = 80) => (s.length > n ? s.slice(0, n - 3) + '...' : s)
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Words that make a claim of rank: the text must say it in those terms, and the sentence names who says it. */
+const SUPERLATIVE = /\b(best|fastest|cheapest|largest|biggest|smallest|strongest|highest|lowest|optimal|optimum|state[- ]of[- ]the[- ]art)\b/i
+
+/** The names a sentence may use for a speaker: the whole name, a handle with or without @, each long word of it. */
+export function speakerNames(speaker: string): string[] {
+  const out = new Set<string>()
+  const t = speaker.trim()
+  if (!t) return []
+  out.add(t.toLowerCase())
+  for (const m of t.matchAll(/@([A-Za-z0-9_]{2,15})/g)) {
+    out.add(`@${m[1].toLowerCase()}`)
+    out.add(m[1].toLowerCase())
+  }
+  // "Sebastian Raschka (@rasbt)", "Roman Olynyk and Zachary Chen", "Hugging Face": each name-like word of 4+ letters
+  for (const w of t.replace(/\([^)]*\)/g, ' ').split(/[\s,&]+|\band\b/)) if (/^[\p{L}][\p{L}'’.-]{3,}$/u.test(w) && !/^(the|blog|news|team|inc|labs?)$/i.test(w)) out.add(w.toLowerCase())
+  return [...out]
+}
+const names = (sentence: string, speaker: string) => {
+  const low = sentence.toLowerCase()
+  return speakerNames(speaker).some((n) => new RegExp(`(^|[^\\p{L}\\p{N}_@])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}_])`, 'u').test(low))
+}
+
+/** Identifiers of a model-like form ("Qwen3.6-35B-A3B", "GPT-4.5"): letters and digits joined by a hyphen. */
+const IDENT = /\b[A-Za-z][A-Za-z0-9.]*\d[A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+\b|\b[A-Za-z]+-\d[A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)*\b/g
+const skeleton = (t: string) => t.toLowerCase().replace(/\d+/g, '#')
+
+/**
+ * E2 and E6, per sentence and the text it cites: a claim from a text whose speaker is not the
+ * primary's names that speaker (the sentence itself, or the sentence before it in the same field
+ * citing the same text); a superlative is in the cited text and attributed; an identifier one text
+ * gives and another gives differently is flagged for the verifier ("sources-disagree").
+ */
+export function checkSpeakers(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) {
+  const sp = ctx.speakers ?? {}
+  const own = sp.T1 ?? ''
+  const normTexts: Record<string, string> = Object.fromEntries(Object.entries(ctx.texts).map(([k, v]) => [k, v.toLowerCase()]))
+  let prev: SentenceCheck | null = null
+  for (const s of r.sentences) {
+    const label = s.text
+    const at = { field: s.field, n: s.n }
+    const speaker = sp[label]
+    const named = !!speaker && (names(s.sentence, speaker) || (!!prev && prev.field === s.field && prev.text === label && names(prev.sentence, speaker)))
+    const same = !!speaker && !!own && (speaker.toLowerCase().includes(own.toLowerCase()) || own.toLowerCase().includes(speaker.toLowerCase()))
+    if (label in normTexts && speaker && own && !same && s.field !== 'deltaOld' && !named) {
+      fail(r, 'claim-attribution', `${s.field} sentence cites ${label} (another speaker) without naming it: "${clip(s.sentence)}"`, { ...at, untrusted: speaker.slice(0, 80) })
+    }
+    const sup = s.sentence.match(SUPERLATIVE)
+    if (sup && label in normTexts) {
+      const word = sup[1].toLowerCase().replace(/[- ]/g, '[- ]')
+      const inText = new RegExp(`\\b${word}\\b`, 'i').test(s.snippet) || new RegExp(`\\b${word}\\b`, 'i').test(normTexts[label])
+      if (!inText || !(speaker && names(s.sentence, speaker))) fail(r, 'superlative-unsupported', `"${sup[1]}" needs the cited text's words and its speaker named: "${clip(s.sentence)}"`, { ...at, untrusted: sup[1] })
+    }
+    // an identifier the cited text gives, that another text gives with other digits and never as written
+    if (label in normTexts && !ctx.versions?.length) {
+      for (const id of s.sentence.match(IDENT) ?? []) {
+        const sk = skeleton(id)
+        const disagree = Object.entries(normTexts).some(([k, txt]) => k !== label && !txt.includes(id.toLowerCase()) && (txt.match(IDENT) ?? []).some((o) => skeleton(o) === sk && o.toLowerCase() !== id.toLowerCase()))
+        if (disagree && !s.flags.includes('sources-disagree')) s.flags.push('sources-disagree')
+      }
+    }
+    prev = s
+  }
+}

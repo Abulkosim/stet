@@ -11,8 +11,9 @@ const DATA = mkdtempSync(join(tmpdir(), 'stet-inbox-'))
 process.env.STET_DATA_DIR = DATA
 const ib = await import('../src/inbox.ts')
 const { validateInboxLink } = await import('../../shared/settings.ts')
+mkdirSync(join(DATA, 'reader'), { recursive: true })
 mkdirSync(join(DATA, 'inbox'), { recursive: true })
-const FILE = join(DATA, 'inbox', 'links.jsonl')
+const FILE = join(DATA, 'reader', 'links.jsonl')
 const NOW = new Date('2026-12-06T04:00:00Z')
 const W = { from: new Date('2026-12-04T04:00:00Z'), to: NOW }
 const line = (url: string, o: any = {}) => JSON.stringify({ url, addedAt: '2026-12-06T03:00:00Z', ...o }) + '\n'
@@ -98,15 +99,18 @@ test('the inbox as a source: each key read once; the state says waiting, read wi
   const r2 = await ib.fetchInbox(src, { window: W, now: NOW }, deps)
   assert.deepEqual(r2.items.map((i) => i.url), ['https://blog.example.org/two'])
   r2.commit!(new Set(r2.items.map((i) => i.id)))
-  ib.applyInboxOutcomes('2026-12-06', ib.inboxOutcomes([{ storyId: 's1', members: [r1.items[0].id], attached: [] }, { storyId: 'c1', members: ['other'], attached: [r2.items[0].id] }], new Set(['s1']), () => false))
+  ib.applyReceipts('2026-12-06', 'a'.repeat(64), [{ key: 'url:https://blog.example.org/one', itemId: r1.items[0].id, where: 'story', storyId: 's1' }, { key: 'url:https://blog.example.org/two', itemId: r2.items[0].id, where: 'cut', trimId: 'trim-c1' }])
   st = ib.inboxState()
   assert.deepEqual(st.links['https://blog.example.org/one'], { status: 'read', edition: '2026-12-06', where: 'story', storyId: 's1' } as any)
   assert.deepEqual(st.links['https://blog.example.org/two'], { status: 'read', edition: '2026-12-06', where: 'cut', trimId: 'trim-c1' } as any)
   // a later edition does not move an outcome already recorded
-  ib.applyInboxOutcomes('2026-12-07', [{ key: 'url:https://blog.example.org/one', itemId: r1.items[0].id, where: 'cut', trimId: 'trim-x' }])
+  ib.applyReceipts('2026-12-07', 'b'.repeat(64), [{ key: 'url:https://blog.example.org/one', itemId: r1.items[0].id, where: 'cut', trimId: 'trim-x' }])
   assert.equal((ib.inboxState().links['https://blog.example.org/one'] as any).edition, '2026-12-06')
+  // a replacement of the same day's edition moves it to where that edition put it
+  ib.applyReceipts('2026-12-06', 'c'.repeat(64), [{ key: 'url:https://blog.example.org/one', itemId: r1.items[0].id, where: 'cut', trimId: 'trim-y' }])
+  assert.deepEqual(ib.inboxState().links['https://blog.example.org/one'], { status: 'read', edition: '2026-12-06', where: 'cut', trimId: 'trim-y' } as any)
   assert.equal(ib.writeInboxState(), null)
-  assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'inbox', 'state.json'), 'utf8')).links['https://blog.example.org/one'].where, 'story')
+  assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'inbox', 'state.json'), 'utf8')).links['https://blog.example.org/one'].where, 'cut')
 })
 
 test('a sent link is in the window from when it was read, whatever its own date', async () => {
@@ -148,7 +152,7 @@ test('finding 6: a fetch that never committed leaves the link unread; a pending 
   const ids = windowItems({ window: { from: new Date(later.getTime() - 48 * 3600e3), to: later }, sourceById: new Map([['inbox', ib.INBOX_SOURCE]]) } as any).map((x) => x.id)
   assert.ok(ids.includes(again.items[0].id))
   // once an edition records it, it leaves with the window like any item
-  ib.applyInboxOutcomes('2026-12-09', [{ key: 'url:https://blog.example.org/crash', itemId: again.items[0].id, where: 'cut', trimId: 'trim-z' }])
+  ib.applyReceipts('2026-12-09', null, [{ key: 'url:https://blog.example.org/crash', itemId: again.items[0].id, where: 'cut', trimId: 'trim-z' }])
   const after = windowItems({ window: { from: new Date(later.getTime() - 48 * 3600e3), to: later }, sourceById: new Map([['inbox', ib.INBOX_SOURCE]]) } as any).map((x) => x.id)
   assert.ok(!after.includes(again.items[0].id))
 })
@@ -162,28 +166,12 @@ test('finding 7: outcomes in the live provenance are replayed after a crash past
   mkdirSync(join(dir, 'archive'), { recursive: true })
   writeFileSync(join(dir, 'archive', 'p.json'), JSON.stringify({ inbox: [{ key: 'url:https://blog.example.org/replay', itemId: r.items[0].id, where: 'story', storyId: 'acme-1' }] }))
   assert.equal(ib.inboxState().links['https://blog.example.org/replay'].status, 'waiting')
-  ib.replayInboxOutcomes(dir, { date: '2026-12-06', provenance: { file: 'archive/p.json' } })
-  ib.replayInboxOutcomes(dir, { date: '2026-12-06', provenance: { file: 'archive/p.json' } })
+  assert.deepEqual(ib.replayReceipts(dir, { date: '2026-12-06', provenance: { file: 'archive/p.json' } }), { applied: 1 })
+  assert.deepEqual(ib.replayReceipts(dir, { date: '2026-12-06', provenance: { file: 'archive/p.json' } }), { applied: 1 })
   assert.deepEqual(ib.inboxState().links['https://blog.example.org/replay'], { status: 'read', edition: '2026-12-06', where: 'story', storyId: 'acme-1' } as any)
-})
-
-// finding 7: where a merged link ended is where the reader finds it
-test('finding 7: a sent article merged into a cut cluster led by another URL ends "cut" with that trim; a video ends in the deeper layer', () => {
-  const outs = ((): any => {
-    openDb().exec("DELETE FROM inbox_keys")
-    openDb().prepare("INSERT INTO inbox_keys (key, status, item_id) VALUES ('url:a', 'pending', 'inbox:a'), ('yt:v', 'pending', 'inbox:v'), ('url:s', 'pending', 'inbox:s'), ('url:r', 'pending', 'inbox:r')").run()
-    return ib.inboxOutcomes([
-      { storyId: 'cut-1', members: ['blog:lead'], attached: ['inbox:a', 'inbox:s'] },
-      { storyId: 'story-1', members: ['blog:x', 'inbox:s'], attached: [] },
-      { storyId: 'cut-2', members: ['inbox:v'], attached: [] },
-    ], new Set(['story-1']), (id) => id === 'inbox:v', ['inbox:a', 'inbox:r'])
-  })()
-  assert.deepEqual(outs, [
-    { key: 'url:a', itemId: 'inbox:a', where: 'cut', trimId: 'trim-cut-1' },
-    { key: 'url:r', itemId: 'inbox:r', where: 'cut' },
-    { key: 'url:s', itemId: 'inbox:s', where: 'story', storyId: 'story-1' },
-    { key: 'yt:v', itemId: 'inbox:v', where: 'rest', trimId: 'trim-cut-2' },
-  ], 'a sent item counted as routine ends in the cuts too')
+  // unreadable receipts are an error said, never "nothing to replay"
+  writeFileSync(join(dir, 'archive', 'p.json'), '{not json')
+  assert.deepEqual(ib.replayReceipts(dir, { date: '2026-12-06', provenance: { file: 'archive/p.json' } }), { applied: 0, error: 'receipts-unreadable' })
 })
 
 // finding 10: valid records win; bounded scans from a durable offset; a partial last line waits
@@ -219,7 +207,7 @@ test('finding 11: tracking-parameter aliases, and x.com and twitter.com forms, a
   assert.equal(reads, 2)
   assert.equal(r.items.length, 2)
   r.commit!(new Set(r.items.map((i) => i.id)))
-  ib.applyInboxOutcomes('2026-12-06', r.items.map((it) => ({ key: it.id === ib.itemIdForKey('url:https://blog.example.org/post') ? 'url:https://blog.example.org/post' : 'x:2128932614069444732', itemId: it.id, where: 'cut' as const, trimId: 'trim-t' })))
+  ib.applyReceipts('2026-12-06', null, r.items.map((it) => ({ key: it.id === ib.itemIdForKey('url:https://blog.example.org/post') ? 'url:https://blog.example.org/post' : 'x:2128932614069444732', itemId: it.id, where: 'cut' as const, trimId: 'trim-t' })))
   const st = ib.inboxState()
   for (const u of ['https://blog.example.org/post?utm_source=a', 'https://blog.example.org/post?utm_source=b', 'https://x.com/dev/status/2128932614069444732', 'https://twitter.com/dev/status/2128932614069444732?s=20']) assert.equal(st.links[u].status, 'read', u)
 })
@@ -247,17 +235,3 @@ test('finding 3: a sent link that redirects to a video or a post is read by that
   assert.equal(r.item.id, ib.itemIdForKey('url:https://short.example.org/abc'))
 })
 
-test('the first inbox table is carried over once: a read link whose item is stored waits for an edition to say where it ended', () => {
-  const db = openDb()
-  reset('')
-  db.exec("DELETE FROM inbox")
-  db.prepare("INSERT OR IGNORE INTO items (id, source_id, title, url, canonical_url, first_seen, last_seen, links, inline_is_primary, prerelease, position) VALUES ('inbox:legacy', 'inbox', 't', 'https://blog.example.org/legacy', 'https://blog.example.org/legacy', '2026-12-06T00:00:00Z', '2026-12-06T00:00:00Z', '[]', 1, 0, 0)").run()
-  db.prepare("INSERT INTO inbox (url, added_at, status, item_id, error, edition, processed_at) VALUES ('https://blog.example.org/legacy', '2026-12-06T00:00:00Z', 'read', 'inbox:legacy', NULL, '2026-12-06', '2026-12-06T01:00:00Z'), ('https://blog.example.org/bad', '2026-12-06T00:00:00Z', 'failed', NULL, 'timeout', NULL, '2026-12-06T01:00:00Z')").run()
-  reset(line('https://blog.example.org/legacy') + line('https://blog.example.org/bad'))
-  ib.scanInbox(FILE)
-  const st = ib.inboxState()
-  assert.deepEqual(st.links['https://blog.example.org/legacy'], { status: 'waiting' })
-  assert.deepEqual(st.links['https://blog.example.org/bad'], { status: 'failed', error: 'timeout' })
-  assert.ok(ib.pendingItemIds().has('inbox:legacy'))
-  db.exec("DELETE FROM inbox")
-})

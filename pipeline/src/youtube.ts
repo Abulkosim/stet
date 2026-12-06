@@ -158,7 +158,7 @@ export async function readVideoListing(url: string, get: Get = (u) => fetchText(
 }
 
 /** A video as an item of a source that is not a channel: listing only, never a story's text. */
-export function listedVideoItem(l: { videoId: string; url: string; title: string; channel: string }, id: string, sourceId: string, extraMeta: Record<string, unknown> = {}, published: string | null = null): Item {
+export function listedVideoItem(l: { videoId: string; url: string; title: string; channel: string }, id: string, sourceId: string, extraMeta: Record<string, unknown> = {}, published: string | null = null, precision: Item['datePrecision'] = 'time'): Item {
   return {
     id,
     sourceId,
@@ -166,7 +166,8 @@ export function listedVideoItem(l: { videoId: string; url: string; title: string
     url: l.url,
     canonicalUrl: canonicalUrl(l.url),
     published,
-    ...(published ? { datePrecision: 'time' as const } : {}),
+    // the precision the source gave (a sitemap's lastmod stays a lastmod), never promoted
+    ...(published && precision ? { datePrecision: precision } : {}),
     summaryText: l.title,
     contentText: l.title,
     inlineIsPrimary: true,

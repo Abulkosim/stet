@@ -292,11 +292,13 @@ test('finding 5: a missing primary text stops the story; another text never beco
   const ob = storeBody('Other body. '.repeat(30))
   db.prepare("INSERT OR REPLACE INTO texts (item_id, url, ok, method, chars, file, digest, evidence, content_hash, links, fetched_at) VALUES ('o:1', 'https://other.example/o', 1, 'readability', 300, ?, ?, 'full', 'h', '[]', 'x')").run(ob.file, ob.digest)
   const ctx: any = { sourceById: new Map([['cl', src], ['other', { ...src, id: 'other', name: 'Other', org: 'O' }]]) }
-  const c: any = { storyId: 's', primary: 'p:1', members: ['p:1', 'o:1'], attached: [], versions: [], binding: { itemId: 'p:1', url: 'https://changes.example/c#p', method: 'source-body', digest: pb.digest, file: pb.file, evidence: 'listing', chars: 420 } }
+  const c: any = { storyId: 's', primary: 'p:1', members: ['p:1', 'o:1'], attached: [], versions: [], binding: { itemId: 'p:1', url: 'https://changes.example/c#p', method: 'source-body', digest: pb.digest, file: pb.file, evidence: 'partial', chars: 420 } }
   const texts = buildTexts(c, ctx)
   assert.equal(texts[0].itemId, 'p:1')
   assert.equal(texts[0].url, 'https://changes.example/c#p')
-  assert.equal(evidenceFor(texts[0]), 'listing', 'listing evidence stays listing')
+  assert.equal(evidenceFor(texts[0]), 'partial', 'the bound evidence is kept')
+  // a listing never leads: the primary is judged again on its binding
+  assert.throws(() => buildTexts({ ...c, binding: { ...c.binding, evidence: 'listing' } }, ctx), BindingError)
   // the bound body disappears: the story cannot be written, and T2 is not promoted
   writeFileSync(join(DATA, 'texts', pb.file), 'gone')
   assert.throws(() => buildTexts(c, ctx), BindingError)

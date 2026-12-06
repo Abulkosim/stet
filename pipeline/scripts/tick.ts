@@ -11,9 +11,13 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DATA_DIR, loadEditionConfig, settingsState } from '../src/config.ts'
+import { DATA_DIR, loadEditionConfig, settingsState, paths, isLiveDataDir } from '../src/config.ts'
+import { writeStatus, readStatus } from '../src/catalog.ts'
+import { writeDurable } from '../src/util.ts'
+import { acquireLock } from '../src/run.ts'
+import { replayReceipts, writeInboxState } from '../src/inbox.ts'
 import { readManifest } from '../src/stages/publish.ts'
-import { decide, parseTickState, MAX_ATTEMPTS, LEAD_MINUTES } from '../src/schedule.ts'
+import { decide, parseTickState, nextDue, MAX_ATTEMPTS, LEAD_MINUTES, type TickState } from '../src/schedule.ts'
 
 // Node 24 or newer (node:sqlite, type stripping, the test runner this code was checked with)
 if (Number(process.versions.node.split('.')[0]) < 24) {
@@ -53,6 +57,41 @@ const d = decide({ now, time: cfg.time, timezone: cfg.timezone, published, attem
 const tag = `tick ${now.toISOString()} ${cfg.timezone} ${cfg.time}: ${d.date}`
 if (settingsState().problem) console.warn(`tick: settings ignored (${settingsState().code})`)
 
+// Not due: under the run lock, the live edition's sent-link receipts are replayed (a run that died
+// after its switch), an attempt killed mid-run is ended, and the inbox state is written. Never with
+// --dry, nor with an injected clock on the live data folder.
+if (!d.due && !dry && (!nowArg || !isLiveDataDir())) settle()
+function settle() {
+  let release: () => void
+  try {
+    release = acquireLock(`tick-${now.toISOString().replace(/[-:.]/g, '')}`)
+  } catch (e: any) {
+    console.log(`tick: receipts not replayed now (${/one run at a time/.test(String(e?.message)) ? 'a run holds the lock' : 'the lock could not be taken'})`)
+    return
+  }
+  try {
+    // a reserved attempt that never ended (its process was killed): with the lock free, no run is
+    // making it, so it is a failed attempt, and the last one is said in status.json now
+    const saved = parseTickState(readJson(STATE))
+    if (saved && saved.lastExit === undefined && !published.has(saved.date)) endAttempt(saved, 'interrupted')
+    const r = replayReceipts(paths.editions, m)
+    if (r.error) console.error(`tick: the live edition's sent-link receipts: ${r.error}`)
+    const st = writeInboxState()
+    if (st) console.error(`tick: ${st}`)
+  } finally {
+    release()
+  }
+}
+
+/** A failed attempt the run itself could not record: counted, and the last one given up in status.json. */
+function endAttempt(t: TickState, error: string) {
+  writeDurable(STATE, JSON.stringify({ ...t, lastExit: 1 }) + '\n')
+  if (t.n < MAX_ATTEMPTS) return
+  const prev = readStatus()
+  writeStatus({ startedAt: prev?.startedAt ?? now.toISOString(), finishedAt: now.toISOString(), ok: false, date: t.date, error, gaveUp: true, attempts: t.n, nextDue: nextDue(now, cfg.time, cfg.timezone, published, t.date) } as any)
+  console.log(`tick: ${t.date} gave up after ${t.n} attempts (${error})`)
+}
+
 if (!d.due) {
   if (d.reason === 'gave-up') console.log(`${tag} gave up after ${attempts!.n} failed runs (recorded in status.json); next is tomorrow's`)
   else if (d.reason === 'published') console.log(`${tag} already published (No. ${m!.number}); skip`)
@@ -73,6 +112,12 @@ if (code === 3) {
 if (code === 6) {
   console.log(`${tag} nothing to do once the lock was held (published meanwhile, or given up)`)
   process.exit(0)
+}
+if (code === 7 && !dry) {
+  // the lock storage itself failed: the run never reserved its attempt, so the tick counts it
+  const saved = parseTickState(readJson(STATE))
+  const n = (saved?.date === d.date ? saved.n : 0) + 1
+  endAttempt({ date: d.date, n }, 'lock-failed')
 }
 const after = dry ? null : parseTickState(readJson(STATE))
 const n = after?.date === d.date ? after.n : 0

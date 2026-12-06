@@ -112,7 +112,9 @@ export function buildRest(rows: ItemRow[], sourceById: Map<string, Source>, stor
     const latest = [...new Set(stableRows.map((r) => r.version!))].sort(cmpVersionDesc)[0]
     const preOnly = !latest && g.some((r) => r.prerelease || PRE_NOISE.has(r.noise ?? ''))
     const dated = [...g].sort((a, b) => t(b) - t(a))
-    const lead = (latest ? dated.find((r) => r.version === latest && when(r)) ?? dated.find((r) => r.version === latest) : null) ?? dated[0]
+    // the row, link and date of the latest stable release all come from the stable rows together
+    const stableDated = dated.filter((r) => stableRows.includes(r))
+    const lead = (latest ? stableDated.find((r) => r.version === latest && when(r)) ?? stableDated.find((r) => r.version === latest) : null) ?? dated[0]
     const s = src(lead)!
     const name = s.productName ?? (key.startsWith('p:') ? key.slice(2) : s.name)
     const storyId = storyIn(g)

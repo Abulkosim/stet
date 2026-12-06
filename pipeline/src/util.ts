@@ -97,6 +97,12 @@ export function stripHtml(html: string): string {
     .trim()
 }
 
+/** A numeric character reference decoded only when it names a character; else left as written. */
+function codePoint(n: number, raw: string): string {
+  if (!Number.isInteger(n) || n <= 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return raw
+  return String.fromCodePoint(n)
+}
+
 export function decodeEntities(s: string): string {
   return s
     .replace(/&lt;/g, '<')
@@ -104,8 +110,8 @@ export function decodeEntities(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d{1,8});/g, (m, n) => codePoint(Number(n), m))
+    .replace(/&#x([0-9a-f]{1,8});/gi, (m, n) => codePoint(parseInt(n, 16), m))
     .replace(/&amp;/g, '&')
 }
 

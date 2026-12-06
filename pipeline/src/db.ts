@@ -1,5 +1,7 @@
 // SQLite through node:sqlite at data/stet.db. One file, no server.
 import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { paths } from './config.ts'
 import { permalink, canonicalUrl } from './util.ts'
 
@@ -110,20 +112,11 @@ export function openDb(file = paths.db): DatabaseSync {
       value TEXT NOT NULL,
       at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS inbox (
-      url TEXT PRIMARY KEY,           -- as the reader sent it
-      added_at TEXT NOT NULL,
-      status TEXT NOT NULL,           -- read | failed
-      item_id TEXT,
-      error TEXT,                     -- a fixed code when failed
-      edition TEXT,                   -- the date of the first edition it reached
-      processed_at TEXT NOT NULL
-    );
     -- the reader's links (src/inbox.ts): each valid line once by URL, malformed lines by offset,
     -- and one outcome per post id, video id or permalink, shared by every alias of it
     CREATE TABLE IF NOT EXISTS inbox_links (url TEXT PRIMARY KEY, key TEXT NOT NULL, added_at TEXT, note TEXT, line_offset INTEGER);
     CREATE TABLE IF NOT EXISTS inbox_bad (line_offset INTEGER PRIMARY KEY, code TEXT NOT NULL, url TEXT);
-    CREATE TABLE IF NOT EXISTS inbox_keys (key TEXT PRIMARY KEY, status TEXT NOT NULL, item_id TEXT, error TEXT, edition TEXT, where_ TEXT, story_id TEXT, trim_id TEXT, read_at TEXT, done_at TEXT);
+    CREATE TABLE IF NOT EXISTS inbox_keys (key TEXT PRIMARY KEY, status TEXT NOT NULL, item_id TEXT, error TEXT, resolved TEXT, edition TEXT, edition_sha TEXT, where_ TEXT, story_id TEXT, trim_id TEXT, rest_id TEXT, read_at TEXT, done_at TEXT);
     CREATE TABLE IF NOT EXISTS editions (
       date TEXT PRIMARY KEY,          -- one number per edition date, reserved before publishing
       number INTEGER NOT NULL UNIQUE,
@@ -140,10 +133,92 @@ export function openDb(file = paths.db): DatabaseSync {
   }
   addColumn('texts', 'digest', 'TEXT')
   addColumn('texts', 'evidence', 'TEXT')
+  addColumn('texts', 'page_site', 'TEXT')
+  addColumn('texts', 'page_byline', 'TEXT')
   addColumn('editions', 'run_id', 'TEXT')
   addColumn('items', 'meta', 'TEXT') // JSON ItemMeta: kind, author, evidence of posts, videos, sent links
+  for (const c of ['resolved', 'edition_sha', 'rest_id']) addColumn('inbox_keys', c, 'TEXT')
   migrate(db)
+  formats(db)
   return db
+}
+
+/**
+ * Formats of what is cached, each versioned on its own (kv "format:<name>"). On a change the
+ * cached rows of that format are dropped and read again; nothing old is converted.
+ * - posts: x_posts rows and every post item with its text (the author's own words apart from a
+ *   quoted post's since posts 2), so a post is always fetched and parsed by the current reader
+ * - texts: extracted texts (anchor sections, site name and byline since texts 2)
+ * - inbox: the links read from data/reader/links.jsonl (3: an unplaced link's old item row goes too). Every link whose outcome no published
+ *   edition's provenance records is read again; recorded outcomes are restored from provenance.
+ */
+export const FORMATS = { posts: 2, texts: 2, inbox: 3 } as const
+function formats(d: DatabaseSync) {
+  const get = (k: string) => (d.prepare('SELECT value FROM kv WHERE key = ?').get(`format:${k}`) as any)?.value
+  const set = (k: string, v: number) => d.prepare('INSERT OR REPLACE INTO kv (key, value, at) VALUES (?, ?, ?)').run(`format:${k}`, String(v), new Date().toISOString())
+  for (const [name, version] of Object.entries(FORMATS)) {
+    if (get(name) === String(version)) continue
+    d.exec('BEGIN IMMEDIATE')
+    try {
+      if (name === 'posts') {
+        // posts and threads, and every row whose URL is a post or a video (an older feed row may
+        // hold one as an article, with the feed's copy as its text): read again by their readers
+        const ids = (d.prepare("SELECT id FROM items WHERE json_extract(meta, '$.kind') IN ('post', 'thread', 'video') OR url LIKE 'https://x.com/%/status/%' OR url LIKE 'https://twitter.com/%/status/%' OR url LIKE '%youtube.com/watch%' OR url LIKE '%youtu.be/%' OR url LIKE '%youtube.com/shorts/%'").all() as any[]).map((r) => r.id as string)
+        for (const id of ids) {
+          d.prepare('DELETE FROM texts WHERE item_id = ?').run(id)
+          d.prepare('DELETE FROM items WHERE id = ?').run(id)
+        }
+        d.exec('DELETE FROM x_posts')
+      }
+      if (name === 'texts') d.exec('DELETE FROM texts')
+      if (name === 'inbox') resetInbox(d)
+      set(name, version)
+      d.exec('COMMIT')
+    } catch (e) {
+      d.exec('ROLLBACK')
+      throw e
+    }
+  }
+}
+
+/** Start the inbox again from the file; keep only what published editions recorded. */
+function resetInbox(d: DatabaseSync) {
+  d.exec("DELETE FROM inbox_links; DELETE FROM inbox_bad; DELETE FROM inbox_keys; DELETE FROM kv WHERE key LIKE 'inbox:%'; DROP TABLE IF EXISTS inbox")
+  const placed = new Set<string>()
+  const put0 = d.prepare("INSERT OR REPLACE INTO inbox_keys (key, status, item_id, edition, edition_sha, where_, story_id, trim_id, rest_id, read_at, done_at) VALUES (?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  for (const p of publishedProvenance()) {
+    for (const o of Array.isArray(p.body?.inbox) ? p.body.inbox : []) {
+      if (typeof o?.key !== 'string' || !['story', 'cut', 'rest'].includes(o.where)) continue
+      put0.run(o.key, o.itemId ?? null, p.date, p.sha ?? null, o.where, o.storyId ?? null, o.trimId ?? null, o.restId ?? null, p.date, p.date)
+      if (typeof o.itemId === 'string') placed.add(o.itemId)
+    }
+  }
+  // an older read of a link no edition placed is read again: its old row would stand beside the
+  // new one as a second candidate for the same link
+  for (const r of d.prepare("SELECT id FROM items WHERE source_id = 'inbox'").all() as any[]) {
+    if (placed.has(r.id)) continue
+    d.prepare('DELETE FROM texts WHERE item_id = ?').run(r.id)
+    d.prepare('DELETE FROM items WHERE id = ?').run(r.id)
+  }
+}
+
+/** The provenance of every edition the manifest names, oldest first; unreadable ones skipped. */
+export function publishedProvenance(): { date: string; sha: string | null; body: any }[] {
+  try {
+    const m = JSON.parse(readFileSync(join(paths.editions, 'manifest.json'), 'utf8'))
+    const entries = [m, ...(Array.isArray(m?.previous) ? m.previous : [])].filter((e) => e?.provenance?.file && e?.date)
+    return entries
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .flatMap((e) => {
+        try {
+          return [{ date: e.date as string, sha: (e.edition?.sha256 as string) ?? null, body: JSON.parse(readFileSync(join(paths.editions, e.provenance.file), 'utf8')) }]
+        } catch {
+          return []
+        }
+      })
+  } catch {
+    return []
+  }
 }
 
 /**

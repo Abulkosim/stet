@@ -7,6 +7,7 @@ import { storyInputs } from './write.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { FullTextOut } from './fulltext.ts'
 import type { WriteOut, Attempt } from './write.ts'
+import { withMerged, type EditOut } from './edit.ts'
 import type { Story } from '../../../shared/edition.ts'
 
 export interface JudgedStory {
@@ -48,7 +49,8 @@ export function judgeStage(ctx: RunCtx) {
   const ft = loadStage<FullTextOut>(ctx, 'fulltext')
   const w = loadStage<WriteOut>(ctx, 'write')
   const out: JudgeOut = { stories: [] }
-  for (const s of w.stories) out.stories.push(judgeOne(ctx, ft.candidates.find((x) => x.storyId === s.storyId)!, s))
+  const edit = loadStage<EditOut>(ctx, 'edit')
+  for (const s of w.stories) out.stories.push(judgeOne(ctx, withMerged(ft.candidates.find((x) => x.storyId === s.storyId)!, edit, ft.candidates), s))
   const pass = out.stories.filter((s) => s.codePass)
   const snippets = pass.reduce((n, s) => n + (s.result?.stats.snippetsFound ?? 0), 0)
   const flagged = pass.reduce((n, s) => n + (s.result?.flags.length ?? 0), 0)

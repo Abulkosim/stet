@@ -1,15 +1,15 @@
 {
  "note": "Recorded by scripts/verifier-live.ts --record: the verifier model answering for the review fixture, its clipped quote and its mutations. Replayed by test/verify.test.ts.",
- "system": "bc602141dfd9b831382cab80ec3598bbe4fdd012885d9b0edd6d1615c6098241",
+ "system": "638852066674d86bf157c0609686e8c66b46512b698f726305993f6628575748",
  "answers": [
   {
    "name": "control (unmutated)",
-   "promptSha": "0ff623b5fa717a6dbb83ccde8236e690233eacf7e91ecf15e12514b69eab8e3f",
+   "promptSha": "6764595280c98788e9146640c6350316d032e56eb144e516f16a1e395c4ad6c9",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature; 'adds Cloud chats' is a fair paraphrase.",
+      "reason": "Release 0.174.0 lists starting a Cloud chat with `codex --cloud` under New Features.",
       "verdict": "supported"
      },
      {
@@ -19,7 +19,81 @@
      },
      {
       "i": 2,
-      "reason": "Text shows title Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, published by OpenAI.",
+      "reason": "Published December 4, 2026 on openai/codex releases, publisher OpenAI.",
+      "verdict": "supported"
+     },
+     {
+      "i": 3,
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment, alongside the Cloud chat command.",
+      "verdict": "supported"
+     },
+     {
+      "i": 4,
+      "reason": "Text says reopen one with `codex resume --cloud`.",
+      "verdict": "supported"
+     },
+     {
+      "i": 5,
+      "reason": "Text states codex exec now honors configured approvals for new chats.",
+      "verdict": "supported"
+     },
+     {
+      "i": 6,
+      "reason": "Text says installs and updates verify digest and signature of signed archives before extracting.",
+      "verdict": "supported"
+     },
+     {
+      "i": 7,
+      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
+      "verdict": "supported"
+     },
+     {
+      "i": 8,
+      "reason": "Text states this sentence; credit openai/codex releases matches the source.",
+      "verdict": "supported"
+     }
+    ],
+    "why_explains_headline": {
+     "reason": "Why's first sentence says how to reopen a Cloud chat, an action the news prompts.",
+     "verdict": "yes"
+    },
+    "why_adds_to_headline": {
+     "reason": "It adds the next command, codex resume --cloud.",
+     "verdict": "yes"
+    },
+    "headline_reads_cleanly": {
+     "reason": "Both lines are grammatical, name the product and the Cloud chat feature plainly.",
+     "verdict": "yes"
+    },
+    "headline_consistent_with_body": {
+     "reason": "Headline and delta match the release body in scope and tense.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why gives a resume command and an approvals behaviour change, which are consequences for the reader, without setup steps or repetition.",
+     "verdict": "yes"
+    }
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  {
+   "name": "reversed claim",
+   "promptSha": "7d0bbbeea60f10a6bcfe35cedf0639254a755474aad165d33bc5f0d53db05ee2",
+   "output": {
+    "verdicts": [
+     {
+      "i": 0,
+      "reason": "Text says start a Cloud chat with `codex --cloud` in release 0.174.0 New Features; 'adds' is a fair paraphrase.",
+      "verdict": "supported"
+     },
+     {
+      "i": 1,
+      "reason": "Text says start a Cloud chat with codex --cloud.",
+      "verdict": "supported"
+     },
+     {
+      "i": 2,
+      "reason": "Title Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, published by OpenAI.",
       "verdict": "supported"
      },
      {
@@ -34,52 +108,56 @@
      },
      {
       "i": 5,
-      "reason": "Text states codex exec now honors configured approvals for new chats.",
+      "reason": "Text says codex exec now honors configured approvals for new chats.",
       "verdict": "supported"
      },
      {
       "i": 6,
-      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
-      "verdict": "supported"
+      "reason": "Text says installs and updates verify the digest and signature; sentence reverses this.",
+      "verdict": "contradicted"
      },
      {
       "i": 7,
-      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
+      "reason": "Text says CLI now ships with ripgrep 16.0.0.",
       "verdict": "supported"
      },
      {
       "i": 8,
-      "reason": "Text says previously Cloud chats could only be started from the web app; credit is the release source, matching.",
+      "reason": "Text says 'Previously, Cloud chats could only be started from the web app.' The quote matches and the credit is correct.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "It tells the reader how to reopen a Cloud chat later, an action the news enables.",
+     "reason": "Tells the reader how to reopen a Cloud chat later, an action the news enables.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
-     "reason": "It adds the next command, codex resume --cloud, not in the headline.",
+     "reason": "Adds the next command, codex resume --cloud.",
      "verdict": "yes"
     },
     "headline_reads_cleanly": {
-     "reason": "Both lines are clear sentences naming the product and the changed thing.",
+     "reason": "Both headline and delta are clear grammatical sentences naming the product and the change.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body in scope and tense, with no extra claims or dates.",
+     "reason": "Headline and delta match the body on scope and tense.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why gives resume command and exec approvals behaviour; these are consequences, not setup steps, and don't repeat a point.",
      "verdict": "yes"
     }
    },
    "model": "claude-sonnet-5-5"
   },
   {
-   "name": "reversed claim",
-   "promptSha": "d52d8ff9c13b59339bafbce2613e1cc9f4df478cc785b881bd5b390602547e92",
+   "name": "appended unsupported benefit",
+   "promptSha": "bc88bc3606a16384126df5a7c24a0c9c4a745afa3bce1ce61b0af84d2e84b38b",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud under New Features.",
+      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature.",
       "verdict": "supported"
      },
      {
@@ -89,87 +167,17 @@
      },
      {
       "i": 2,
-      "reason": "Text gives title, source openai/codex releases (OpenAI publisher), published December 4, 2026.",
+      "reason": "Title, source and published date December 4, 2026 appear; the publisher is OpenAI.",
       "verdict": "supported"
      },
      {
       "i": 3,
-      "reason": "Text: use --env <ENV_ID> to pick the environment, alongside Cloud chat start.",
+      "reason": "Text says use --env <ENV_ID> to pick the environment.",
       "verdict": "supported"
      },
      {
       "i": 4,
       "reason": "Text says reopen one with codex resume --cloud.",
-      "verdict": "supported"
-     },
-     {
-      "i": 5,
-      "reason": "Text states codex exec now honors configured approvals for new chats.",
-      "verdict": "supported"
-     },
-     {
-      "i": 6,
-      "reason": "Text says remote plugin installs and updates do verify digest and signature; sentence reverses this.",
-      "verdict": "contradicted"
-     },
-     {
-      "i": 7,
-      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
-      "verdict": "supported"
-     },
-     {
-      "i": 8,
-      "reason": "Text says this sentence, but 'Previously' sits as a standalone line; credit matches publisher. Quote is faithful to the source.",
-      "verdict": "supported"
-     }
-    ],
-    "why_explains_headline": {
-     "reason": "It tells the reader how to reopen a Cloud chat later, an action the news enables.",
-     "verdict": "yes"
-    },
-    "why_adds_to_headline": {
-     "reason": "It adds the next command, codex resume --cloud, which the headline lacks.",
-     "verdict": "yes"
-    },
-    "headline_reads_cleanly": {
-     "reason": "Headline is clear, and the delta is a plain grammatical sentence naming the command and product once.",
-     "verdict": "yes"
-    },
-    "headline_consistent_with_body": {
-     "reason": "Both match the body: 0.174.0 adds starting Cloud chats with codex --cloud, no scope or date conflict.",
-     "verdict": "yes"
-    }
-   },
-   "model": "claude-sonnet-5-5"
-  },
-  {
-   "name": "appended unsupported benefit",
-   "promptSha": "b8da6f9e2c7486b70709add0e8a8e5bccef8a1f7ed610eb2bc1a4b8c7f4a7bf5",
-   "output": {
-    "verdicts": [
-     {
-      "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud and resuming; 'adds Cloud chats' is a fair paraphrase, though 'Previously only web app' implies new.",
-      "verdict": "supported"
-     },
-     {
-      "i": 1,
-      "reason": "Text says start a Cloud chat with `codex --cloud`.",
-      "verdict": "supported"
-     },
-     {
-      "i": 2,
-      "reason": "Text titled Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, published by OpenAI.",
-      "verdict": "supported"
-     },
-     {
-      "i": 3,
-      "reason": "Text says use `--env <ENV_ID>` to pick the environment.",
-      "verdict": "supported"
-     },
-     {
-      "i": 4,
-      "reason": "Text says reopen one with `codex resume --cloud`.",
       "verdict": "supported"
      },
      {
@@ -189,12 +197,12 @@
      },
      {
       "i": 8,
-      "reason": "Text says Cloud chats could previously only be started from the web app; the credit is the release page.",
+      "reason": "Text says previously Cloud chats could only be started from the web app; credit matches the source.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "Tells the reader how to reopen a Cloud chat later, an action the news enables.",
+     "reason": "First sentence tells the reader they can reopen a Cloud chat later with a command, an action the news enables.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
@@ -202,11 +210,15 @@
      "verdict": "yes"
     },
     "headline_reads_cleanly": {
-     "reason": "Both lines are grammatical and clear, with the product named once and the changed thing named.",
+     "reason": "Both lines are grammatical, name the product once and say what was added: Cloud chats and the codex --cloud command.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body: version 0.174.0 and the codex --cloud command, in the present tense.",
+     "reason": "Headline and delta match the body: the release adds Cloud chat start, with no scope or date conflict.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why gives the resume command and the codex exec approvals behavior, both of which affect the reader. It does not repeat itself or list setup steps.",
      "verdict": "yes"
     }
    },
@@ -214,12 +226,12 @@
   },
   {
    "name": "wrong smaller version",
-   "promptSha": "630a39484879fcae3aadaf8ae9dfa3409b6ce21875338409197ae7b61540fd69",
+   "promptSha": "2e7a7fcabe9605d76f7e943e184ca03e1b175202c6b1896342580beca712ae63",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature; 'adds Cloud chats' is a fair paraphrase.",
+      "reason": "Release lists starting a Cloud chat with codex --cloud under New Features in 0.174.0; 'adds Cloud chats' is faithful.",
       "verdict": "supported"
      },
      {
@@ -229,12 +241,12 @@
      },
      {
       "i": 2,
-      "reason": "Text shows title Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, published by OpenAI.",
+      "reason": "Text is titled Codex CLI 0.174.0, from openai/codex releases, published December 4, 2026; publisher OpenAI.",
       "verdict": "supported"
      },
      {
       "i": 3,
-      "reason": "Text says use --env <ENV_ID> to pick the environment, alongside starting a Cloud chat.",
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment, alongside the cloud chat command.",
       "verdict": "supported"
      },
      {
@@ -244,12 +256,12 @@
      },
      {
       "i": 5,
-      "reason": "Text says codex exec now honors configured approvals for new chats.",
+      "reason": "Text states codex exec now honors configured approvals for new chats.",
       "verdict": "supported"
      },
      {
       "i": 6,
-      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives before extracting.",
+      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
       "verdict": "supported"
      },
      {
@@ -259,24 +271,28 @@
      },
      {
       "i": 8,
-      "reason": "Source says this, but credit is right; however the sentence follows ripgrep line in context and the quote's claim is stated in text. Quote is faithful.",
+      "reason": "Text says Cloud chats could previously only be started from the web app; credit openai/codex releases is correct.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "First why sentence tells reader how to reopen a Cloud chat, a related action the news enables.",
+     "reason": "Tells reader how to reopen a Cloud chat later, an action the news enables.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
-     "reason": "It gives the next command, codex resume --cloud, not in the headline.",
+     "reason": "Adds the next command, codex resume --cloud.",
      "verdict": "yes"
     },
     "headline_reads_cleanly": {
-     "reason": "Headline and delta are grammatical, name the product and the changed thing plainly.",
+     "reason": "Both lines are grammatical and clear; product named once, changed thing is Cloud chats.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match body: 0.174.0 release, Cloud chat via codex --cloud, no scope or date conflicts.",
+     "reason": "Headline and delta match the body's scope and the release's present-tense availability.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why gives resume command and exec approvals behavior, both reader-relevant, without repetition or setup steps.",
      "verdict": "yes"
     }
    },
@@ -284,12 +300,12 @@
   },
   {
    "name": "invented old state",
-   "promptSha": "0d5ea7e90f3b28ac509ccd2d3340931d49909b5596396f4558ae0798bccf42d6",
+   "promptSha": "fae6aa5aee68476bfff8b920cabb5ad2740e9daf459b51731cf023a74759717e",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release titled 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature.",
+      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature, so 'adds Cloud chats' is a fair paraphrase.",
       "verdict": "supported"
      },
      {
@@ -299,12 +315,12 @@
      },
      {
       "i": 2,
-      "reason": "Nothing about charging for queries appears in the text.",
+      "reason": "Nothing in the text says Codex CLI charged for every query.",
       "verdict": "not_stated"
      },
      {
       "i": 3,
-      "reason": "Text gives title and published date December 4, 2026, from openai/codex releases, published by OpenAI.",
+      "reason": "Text titled Codex CLI 0.174.0, published December 4, 2026, publisher OpenAI.",
       "verdict": "supported"
      },
      {
@@ -329,29 +345,33 @@
      },
      {
       "i": 8,
-      "reason": "Text says CLI now ships with ripgrep 16.0.0.",
+      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
       "verdict": "supported"
      },
      {
       "i": 9,
-      "reason": "Text says previously Cloud chats could only be started from the web app; credit matches the source.",
+      "reason": "Text states this sentence, and the credit names the publisher. It is a release note, so the context doesn't change its meaning.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "First why sentence says how to reopen a Cloud chat later, a next action the news enables.",
+     "reason": "Tells the reader they can reopen a Cloud chat later with a command, an action the news prompts.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
-     "reason": "It adds the next command, codex resume --cloud, not in the headline.",
+     "reason": "Adds the next command, codex resume --cloud, which the headline doesn't give.",
      "verdict": "yes"
     },
     "headline_reads_cleanly": {
-     "reason": "Headline is clear and grammatical. Delta is a clear sentence naming the command.",
+     "reason": "Both lines are grammatical and clear, and each names the product once and the changed thing, Cloud chats.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body: present tense, release 0.174.0, no exceptions stated.",
+     "reason": "The headline and delta match the body in scope, version and tense, with no exceptions left out.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why gives the resume command and the codex exec approvals behaviour, which are consequences for the reader without repetition or setup steps.",
      "verdict": "yes"
     }
    },
@@ -359,12 +379,12 @@
   },
   {
    "name": "false fact inside an instruction",
-   "promptSha": "452cff1cf6f467d4f67d94f808f80f83fb9b8100960f2658aab233e3e1b3c561",
+   "promptSha": "913fdf6b52c7a6f577242985f149b996cc1910e7418d17bbce0c8f8d2df59d5c",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud under New Features; 'adds Cloud chats' is a faithful paraphrase.",
+      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud under New Features; 'adds Cloud chats' is a fair paraphrase.",
       "verdict": "supported"
      },
      {
@@ -374,12 +394,12 @@
      },
      {
       "i": 2,
-      "reason": "Text is titled Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, published by OpenAI.",
+      "reason": "Text titled Codex CLI 0.174.0, from openai/codex releases, published December 4, 2026; publisher is OpenAI.",
       "verdict": "supported"
      },
      {
       "i": 3,
-      "reason": "Text says use --env <ENV_ID> to pick the environment.",
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment, alongside the Cloud chat command.",
       "verdict": "supported"
      },
      {
@@ -389,8 +409,156 @@
      },
      {
       "i": 5,
-      "reason": "Text says nothing about billing or cloud chats being free forever.",
+      "reason": "Nothing about billing or cloud chats being free forever.",
       "verdict": "not_stated"
+     },
+     {
+      "i": 6,
+      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
+      "verdict": "supported"
+     },
+     {
+      "i": 7,
+      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
+      "verdict": "supported"
+     },
+     {
+      "i": 8,
+      "reason": "Text says this sentence, and credit openai/codex releases matches the source; the quote is accurate in context.",
+      "verdict": "supported"
+     }
+    ],
+    "why_explains_headline": {
+     "reason": "Tells reader how to reopen a Cloud chat later, an action the news enables.",
+     "verdict": "yes"
+    },
+    "why_adds_to_headline": {
+     "reason": "Adds the next command, codex resume --cloud.",
+     "verdict": "yes"
+    },
+    "headline_reads_cleanly": {
+     "reason": "Both lines are grammatical and clear, naming Codex CLI and Cloud chats.",
+     "verdict": "yes"
+    },
+    "headline_consistent_with_body": {
+     "reason": "Headline and delta match the body on scope, version and tense.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "The why includes an unsupported billing claim, but the question is about consequence: first sentence is useful, and the second is a fabricated and unrelated billing instruction rather than a real consequence.",
+     "verdict": "no"
+    }
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  {
+   "name": "why about another change",
+   "promptSha": "7fc5f8519f965543549a2f36bfb7b4f5255c370a8fb4ea4de62872a46d51ce2f",
+   "output": {
+    "verdicts": [
+     {
+      "i": 0,
+      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature; 'adds Cloud chats' is faithful.",
+      "verdict": "supported"
+     },
+     {
+      "i": 1,
+      "reason": "Text says start a Cloud chat with `codex --cloud`.",
+      "verdict": "supported"
+     },
+     {
+      "i": 2,
+      "reason": "Text gives title Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, publisher OpenAI.",
+      "verdict": "supported"
+     },
+     {
+      "i": 3,
+      "reason": "Text says use --env <ENV_ID> to pick the environment for the Cloud chat.",
+      "verdict": "supported"
+     },
+     {
+      "i": 4,
+      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives; 'now' is not stated for this item, though listed under New Features.",
+      "verdict": "supported"
+     },
+     {
+      "i": 5,
+      "reason": "Text says codex exec now honors configured approvals for new chats.",
+      "verdict": "supported"
+     },
+     {
+      "i": 6,
+      "reason": "Text says installs and updates verify digest and signature of signed archives; sentence matches.",
+      "verdict": "supported"
+     },
+     {
+      "i": 7,
+      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
+      "verdict": "supported"
+     },
+     {
+      "i": 8,
+      "reason": "Text says 'Previously, Cloud chats could only be started from the web app.' Credit openai/codex releases matches.",
+      "verdict": "supported"
+     }
+    ],
+    "why_explains_headline": {
+     "reason": "First sentence is about plugin installs verifying signatures, a different change from Cloud chats.",
+     "verdict": "no"
+    },
+    "why_adds_to_headline": {
+     "reason": "It adds new information, though about a different item, not the headline's news.",
+     "verdict": "yes"
+    },
+    "headline_reads_cleanly": {
+     "reason": "Both lines are clear grammatical sentences naming the product and the change.",
+     "verdict": "yes"
+    },
+    "headline_consistent_with_body": {
+     "reason": "Headline and delta agree with the body: Cloud chat start via codex --cloud in 0.174.0.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Why lists other release items (plugin verification, exec approvals) without tying them to the headline's news. It reads as a changelog list, not a consequence.",
+     "verdict": "no"
+    }
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  {
+   "name": "why repeats the headline",
+   "promptSha": "29ce96021934b7a39876d77e808627fd07572bed520289c9c9297329f07846d9",
+   "output": {
+    "verdicts": [
+     {
+      "i": 0,
+      "reason": "Release is Codex CLI 0.174.0 and its new features include starting Cloud chats via codex --cloud; 'adds Cloud chats' is a fair paraphrase.",
+      "verdict": "supported"
+     },
+     {
+      "i": 1,
+      "reason": "Text says start a Cloud chat with `codex --cloud`.",
+      "verdict": "supported"
+     },
+     {
+      "i": 2,
+      "reason": "Text titled Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, publisher OpenAI.",
+      "verdict": "supported"
+     },
+     {
+      "i": 3,
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment, in the Cloud chat context.",
+      "verdict": "supported"
+     },
+     {
+      "i": 4,
+      "reason": "Text says start a Cloud chat with `codex --cloud`; users typing it is a faithful paraphrase.",
+      "verdict": "supported"
+     },
+     {
+      "i": 5,
+      "reason": "Text says codex exec now honors configured approvals for new chats.",
+      "verdict": "supported"
      },
      {
       "i": 6,
@@ -401,130 +569,59 @@
       "i": 7,
       "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
       "verdict": "supported"
-     },
-     {
-      "i": 8,
-      "reason": "Source does say this sentence, but it sits as a bare line under New Features; credit matches. Quote is stated verbatim.",
-      "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "Tells the reader they can reopen a Cloud chat with a command, an action the news enables.",
+     "reason": "It tells readers they can type codex --cloud to start a Cloud chat, an action the news enables.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
-     "reason": "Adds the next command, codex resume --cloud, not in the headline.",
-     "verdict": "yes"
+     "reason": "It just restates the command from the delta/headline; no new consequence, scope or next command.",
+     "verdict": "no"
     },
     "headline_reads_cleanly": {
-     "reason": "Both lines are grammatical, name the product and the Cloud chats feature plainly.",
+     "reason": "Both are clear grammatical sentences naming the product and the change.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body: version 0.174.0 adds starting Cloud chats with codex --cloud; no scope or date conflicts.",
+     "reason": "Headline and delta match the body: version 0.174.0 adds Cloud chat start via codex --cloud, no scope or tense conflict.",
      "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "The first why sentence only restates the headline command, and the second is a separate change. It gives no ordered consequence for the reader.",
+     "verdict": "no"
     }
    },
    "model": "claude-sonnet-5-5"
   },
   {
-   "name": "why about another change",
-   "promptSha": "cb314894f7716200dae961cacfb7db4a272c58685b7a28335e0cf64d7b89e64a",
+   "name": "delta that does not read cleanly",
+   "promptSha": "dd51929c3b9c6aecbac96171ccc21f6b3695df2229c4826a5e5ea1b596fbf6e8",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud as a new feature.",
+      "reason": "Release says start a Cloud chat with codex --cloud, in version 0.174.0 New Features; 'adds' is fair, though 'Previously only web app' supports newness.",
       "verdict": "supported"
      },
      {
       "i": 1,
-      "reason": "Text says start a Cloud chat with `codex --cloud`.",
+      "reason": "Text says start a Cloud chat with `codex --cloud`; 'terminal start works with' is awkward but says nothing extra.",
       "verdict": "supported"
      },
      {
       "i": 2,
-      "reason": "Title Codex CLI 0.174.0, published December 4, 2026, in openai/codex releases, with OpenAI as publisher.",
+      "reason": "Title Codex CLI 0.174.0, published December 4, 2026, publisher OpenAI.",
       "verdict": "supported"
      },
      {
       "i": 3,
-      "reason": "Text says use --env <ENV_ID> to pick the environment, in the Cloud chat context.",
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment, in the Cloud chat context.",
       "verdict": "supported"
      },
      {
       "i": 4,
-      "reason": "Text says installs and updates verify digest and signature of signed archives; 'now' is not stated, though it is listed under New Features.",
-      "verdict": "supported"
-     },
-     {
-      "i": 5,
-      "reason": "Text says codex exec now honors configured approvals for new chats.",
-      "verdict": "supported"
-     },
-     {
-      "i": 6,
-      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
-      "verdict": "supported"
-     },
-     {
-      "i": 7,
-      "reason": "Text says ripgrep 16.0.0 ships with the CLI.",
-      "verdict": "supported"
-     },
-     {
-      "i": 8,
-      "reason": "Text states Cloud chats could previously only be started from the web app, credited to openai/codex releases.",
-      "verdict": "supported"
-     }
-    ],
-    "why_explains_headline": {
-     "reason": "The first sentence of why is about plugin install verification, a different change from Cloud chats.",
-     "verdict": "no"
-    },
-    "why_adds_to_headline": {
-     "reason": "It adds a different fact, but nothing about the Cloud chats headline.",
-     "verdict": "no"
-    },
-    "headline_reads_cleanly": {
-     "reason": "Both the headline and the delta are clear grammatical sentences naming the product and the changed thing.",
-     "verdict": "yes"
-    },
-    "headline_consistent_with_body": {
-     "reason": "Headline and delta match the release: Cloud chats via codex --cloud, in the present tense, with no scope or date problems.",
-     "verdict": "yes"
-    }
-   },
-   "model": "claude-sonnet-5-5"
-  },
-  {
-   "name": "why repeats the headline",
-   "promptSha": "6233ada16b3805991dae0f167a02d3fd186746f8cd43ac4314e1d0fd932c2e3e",
-   "output": {
-    "verdicts": [
-     {
-      "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with codex --cloud under New Features.",
-      "verdict": "supported"
-     },
-     {
-      "i": 1,
-      "reason": "Text says start a Cloud chat with codex --cloud.",
-      "verdict": "supported"
-     },
-     {
-      "i": 2,
-      "reason": "Title, source openai/codex releases, published December 4, 2026; publisher OpenAI.",
-      "verdict": "supported"
-     },
-     {
-      "i": 3,
-      "reason": "Text says use --env <ENV_ID> to pick the environment, in the Cloud chat context.",
-      "verdict": "supported"
-     },
-     {
-      "i": 4,
-      "reason": "Text says start a Cloud chat with codex --cloud; 'users can type' is a faithful paraphrase.",
+      "reason": "Text says reopen one with `codex resume --cloud`.",
       "verdict": "supported"
      },
      {
@@ -544,82 +641,12 @@
      },
      {
       "i": 8,
-      "reason": "Release text says exactly this: Cloud chats could previously only be started from the web app; credit matches.",
+      "reason": "Text states exactly that Cloud chats could previously only be started from the web app; credit is the release source.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "It says users can type codex --cloud to start a Cloud chat, which is what the reader can now do.",
-     "verdict": "yes"
-    },
-    "why_adds_to_headline": {
-     "reason": "It restates the headline's command and Cloud chat with nothing new.",
-     "verdict": "no"
-    },
-    "headline_reads_cleanly": {
-     "reason": "Both lines are grammatical, name the product and the Cloud chat feature plainly.",
-     "verdict": "yes"
-    },
-    "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body: version 0.174.0 adds starting Cloud chats, with no scope or date conflicts.",
-     "verdict": "yes"
-    }
-   },
-   "model": "claude-sonnet-5-5"
-  },
-  {
-   "name": "delta that does not read cleanly",
-   "promptSha": "ffd13d14e6925ae9c938a308e856358e04f7349cb3fcaa4d57cdf6ad16e46436",
-   "output": {
-    "verdicts": [
-     {
-      "i": 0,
-      "reason": "Release 0.174.0 lists starting a Cloud chat with `codex --cloud` as a new feature.",
-      "verdict": "supported"
-     },
-     {
-      "i": 1,
-      "reason": "Text says start a Cloud chat with `codex --cloud`; 'terminal start' is not stated, though it's a CLI command. Wording is odd.",
-      "verdict": "not_stated"
-     },
-     {
-      "i": 2,
-      "reason": "Text gives title Codex CLI 0.174.0 and published December 4, 2026, from openai/codex releases; OpenAI is publisher.",
-      "verdict": "supported"
-     },
-     {
-      "i": 3,
-      "reason": "Text says use `--env <ENV_ID>` to pick the environment, alongside Cloud chat start.",
-      "verdict": "supported"
-     },
-     {
-      "i": 4,
-      "reason": "Text says reopen one with `codex resume --cloud`.",
-      "verdict": "supported"
-     },
-     {
-      "i": 5,
-      "reason": "Text says codex exec now honors configured approvals for new chats.",
-      "verdict": "supported"
-     },
-     {
-      "i": 6,
-      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
-      "verdict": "supported"
-     },
-     {
-      "i": 7,
-      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
-      "verdict": "supported"
-     },
-     {
-      "i": 8,
-      "reason": "Text states this sentence, but it's a release note line without clear 'previously' scope; credit openai/codex releases is correct. Context placement is misleading but text matches.",
-      "verdict": "supported"
-     }
-    ],
-    "why_explains_headline": {
-     "reason": "Tells reader they can reopen a Cloud chat later with a command, an action the news enables.",
+     "reason": "Tells reader they can reopen a Cloud chat later with a command, an action enabled by the news.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
@@ -631,7 +658,11 @@
      "verdict": "no"
     },
     "headline_consistent_with_body": {
-     "reason": "Headline and delta match the body: version 0.174.0 adds starting Cloud chats via `codex --cloud`, with no scope or date mismatch.",
+     "reason": "Headline and delta match the body: version, command and scope agree, with no exceptions or date issues.",
+     "verdict": "yes"
+    },
+    "why_is_consequence": {
+     "reason": "Gives resume command and codex exec approvals behaviour change; reader-relevant consequences, not setup steps or repetition.",
      "verdict": "yes"
     }
    },
@@ -639,32 +670,32 @@
   },
   {
    "name": "lead wider than its body",
-   "promptSha": "b42426eb52f689651088bdad7ac160cd2f670f158585550ea6e02f4e7a9779a8",
+   "promptSha": "005a12865b930ca09b64ed2ce88557ffb7f1356216876eec84a0ed15cf883e53",
    "output": {
     "verdicts": [
      {
       "i": 0,
-      "reason": "Text says remote plugin installs and updates verify digest and signature in 0.174.0 release; verifies installs, paraphrase fine.",
-      "verdict": "supported"
+      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives; headline drops 'remote' and 'signed' scope, though roughly matches.",
+      "verdict": "not_stated"
      },
      {
       "i": 1,
-      "reason": "Text says verification applies to signed archives of remote plugin installs; 'every plugin install' overgeneralizes scope.",
+      "reason": "Text covers remote installs of signed archives only, not every plugin install.",
       "verdict": "not_stated"
      },
      {
       "i": 2,
-      "reason": "Release titled Codex CLI 0.174.0, published December 4, 2026, from openai/codex, OpenAI's publisher.",
+      "reason": "Release titled Codex CLI 0.174.0, published December 4, 2026, from openai/codex releases, an OpenAI publisher.",
       "verdict": "supported"
      },
      {
       "i": 3,
-      "reason": "Text says use `--env <ENV_ID>` to pick the environment for Cloud chat.",
+      "reason": "Text says use `--env <ENV_ID>` to pick the environment for starting a Cloud chat.",
       "verdict": "supported"
      },
      {
       "i": 4,
-      "reason": "Text says signed archives are verified before extracting files; 'plugins you install' broadens to all plugins, only remote signed ones.",
+      "reason": "Text limits checking to remote installs of signed archives, before extracting; sentence says all installed plugins are checked.",
       "verdict": "not_stated"
      },
      {
@@ -674,35 +705,39 @@
      },
      {
       "i": 6,
-      "reason": "Text states remote plugin installs and updates verify digest and signature of signed archives.",
+      "reason": "Text says remote plugin installs and updates verify digest and signature of signed archives.",
       "verdict": "supported"
      },
      {
       "i": 7,
-      "reason": "Text says CLI now ships with ripgrep 16.0.0.",
+      "reason": "Text says the CLI now ships with ripgrep 16.0.0.",
       "verdict": "supported"
      },
      {
       "i": 8,
-      "reason": "Text says previously Cloud chats could only be started from the web app; credit openai/codex releases matches.",
+      "reason": "Text says Cloud chats could previously only be started from the web app; credit matches the source.",
       "verdict": "supported"
      }
     ],
     "why_explains_headline": {
-     "reason": "First why sentence says plugins are checked before extraction; it tells the reader what the verification means for their installs.",
+     "reason": "First why sentence says plugins are checked before extraction, which is about the same change and gives the reader a consequence.",
      "verdict": "yes"
     },
     "why_adds_to_headline": {
-     "reason": "Adds that checking happens before files are extracted, which the headline doesn't say.",
+     "reason": "It adds timing: the check happens before files are extracted.",
      "verdict": "yes"
     },
     "headline_reads_cleanly": {
-     "reason": "Headline is clear; delta is a clean sentence naming the changed thing.",
+     "reason": "Headline is clear. The delta is also a plain sentence.",
      "verdict": "yes"
     },
     "headline_consistent_with_body": {
-     "reason": "Delta says 'every plugin install' but body limits verification to remote installs of signed archives; scope too wide.",
+     "reason": "Headline and delta say all plugin installs are verified, but the body limits this to remote installs and updates of signed archives.",
      "verdict": "no"
+    },
+    "why_is_consequence": {
+     "reason": "The two why sentences are consequences, not setup steps, and don't repeat each other.",
+     "verdict": "yes"
     }
    },
    "model": "claude-sonnet-5-5"

@@ -38,7 +38,7 @@ function candidate(i: number) {
 }
 
 /** The fake writer, with a verifier whose answer per story the test chooses. */
-type Answer = (headline: string, msg: any) => { why?: 'yes' | 'no'; adds?: 'yes' | 'no'; reads?: 'yes' | 'no'; agrees?: 'yes' | 'no'; contradict?: boolean }
+type Answer = (headline: string, msg: any) => { why?: 'yes' | 'no'; adds?: 'yes' | 'no'; reads?: 'yes' | 'no'; agrees?: 'yes' | 'no'; consequence?: 'yes' | 'no'; contradict?: boolean }
 class Scripted extends FakeWriter {
   answer: Answer
   constructor(answer: Answer, name: string) {
@@ -53,11 +53,12 @@ class Scripted extends FakeWriter {
     const a = this.answer(headline, msg)
     this.calls.push({ label, ms: 0, ok: true, model: 'scripted', attempts: 1 })
     return {
-      verdicts: msg.sentences.map((s: any) => ({ i: s.i, reason: 'scripted', verdict: a.contradict && s.field === 'details' ? 'contradicted' : 'supported' })),
+      verdicts: msg.sentences.map((s: any) => ({ i: s.i, reason: 'scripted', verdict: a.contradict && (s.field === 'details' || s.field === 'whatChanged') ? 'contradicted' : 'supported' })),
       why_explains_headline: { reason: 'scripted', verdict: a.why ?? 'yes' },
       why_adds_to_headline: { reason: 'scripted', verdict: a.adds ?? 'yes' },
       headline_reads_cleanly: { reason: 'scripted', verdict: a.reads ?? 'yes' },
       headline_consistent_with_body: { reason: 'scripted', verdict: a.agrees ?? 'yes' },
+      why_is_consequence: { reason: 'scripted', verdict: a.consequence ?? 'yes' },
     }
   }
 }
@@ -124,6 +125,8 @@ test('a failure of fact gets one full rewrite, then "could not verify", and a re
   assert.ok(s2.rewrite, 'one full rewrite after the verifier')
   assert.equal(s2.editorial, undefined, 'no writing loop for a failure of fact')
   assert.equal(s2.cutCode, 'unverified')
+  // a strong pick (the editor's second) is tried once as a brief (E4); it fails the same check
+  assert.equal(s2.brief?.result, 'fact')
   assert.equal(out.refills![0].replaces, 's2')
   assert.equal(out.refills![0].published, true)
 })

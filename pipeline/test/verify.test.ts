@@ -82,9 +82,9 @@ test('which layer catches which mutation', async () => {
   assert.equal(byName['wrong smaller version'].codePass, false)
   assert.equal(byName['false fact inside an instruction'].codePass, false)
   // code flags these and leaves them to the verifier
-  assert.ok(byName['reversed claim'].flags.some((f) => f.flag.startsWith('negation differs')))
-  assert.ok(byName['appended unsupported benefit'].flags.some((f) => f.flag.includes('lifetime')))
-  assert.ok(byName['invented old state'].flags.some((f) => f.flag.includes('charged')))
+  assert.ok(byName['reversed claim'].flags.some((f) => f.flag === 'negation-differs'))
+  assert.ok(byName['appended unsupported benefit'].flags.some((f) => f.flag === 'novel-words'))
+  assert.ok(byName['invented old state'].flags.some((f) => f.flag === 'novel-words'))
   // and this one only the verifier can see: every sentence is sourced, but why explains another change
   assert.equal(byName['why about another change'].pass, true)
   assert.equal(byName['reversed claim'].pass, false)
@@ -114,10 +114,10 @@ test('defect 4: a "changed" delta sends its complete old reading to the verifier
 })
 
 test('defect 8: the answer must hold exactly the expected numbers, each once with a reason, and a why answer', () => {
-  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } }
+  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } }
   assert.deepEqual(verifierAnswerProblems(ok, [0, 1]), [])
   // the review's answer: empty reasons, plus an out-of-range contradiction
-  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } }
+  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } }
   const p = verifierAnswerProblems(review, [0, 1])
   assert.ok(p.includes('number 0 has no reason') && p.includes('number 1 has no reason') && p.includes('unexpected number 9'), p.join('; '))
   assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0], ok.verdicts[0]] }, [0, 1]).some((x) => x.includes('answered twice')))
@@ -133,7 +133,7 @@ test('defect 8: a malformed answer fails the story closed and is never cached', 
   d.headline = 'Codex CLI 0.174.0 adds Cloud chats from the terminal' // a prompt no recording answers
   const r = judge(structuredClone(d), asStory(d), ctx)
   const n = r.sentences.length + (r.quote ? 1 : 0)
-  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' } })
+  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' }, why_adds_to_headline: { reason: 'r', verdict: 'yes' }, headline_reads_cleanly: { reason: 'r', verdict: 'yes' }, headline_consistent_with_body: { reason: 'r', verdict: 'yes' }, why_is_consequence: { reason: 'r', verdict: 'yes' } })
   const bad = new RecordedWriter('v-bad', [{ match: () => true, output: all('', [{ i: 99, reason: 'x', verdict: 'contradicted' }]) }])
   const v = await verifyDraft(bad, 'm', r, { texts: texts as any }, 'malformed')
   assert.equal(v.pass, false)

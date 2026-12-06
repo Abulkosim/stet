@@ -85,7 +85,9 @@ export interface NoiseOut {
 export function noiseStage(ctx: RunCtx) {
   const fetched = loadStage<FetchOut>(ctx, 'fetch')
   if (!Array.isArray(fetched.window)) throw new Error(`run ${ctx.runId} has no window snapshot; rerun the fetch stage`)
-  const items = fetched.window.filter((it) => ctx.sourceById.has(it.source_id))
+  // a draft release (an authenticated GitHub answer can hold one) is never public: not counted,
+  // not labelled, not in the window at all
+  const items = fetched.window.filter((it) => ctx.sourceById.has(it.source_id) && it.noise !== 'draft')
   const bySource = new Map(fetched.sources.map((s) => [s.id, s]))
   // grouped by source and label: a configured label covers only the items whose reason it names
   const groups = new Map<string, { sid: string; label: string; count: number }>()

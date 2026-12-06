@@ -2,12 +2,13 @@
 // off, sources off, sources added. An invalid file is ignored whole, with a recorded reason.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const DATA = mkdtempSync(join(tmpdir(), 'stet-settings-'))
 process.env.STET_DATA_DIR = DATA
+mkdirSync(join(DATA, 'reader'), { recursive: true })
 const cfg = await import('../src/config.ts')
 const { checkSources } = await import('../src/stages/sources.ts')
 
@@ -29,12 +30,12 @@ const base = {
   ],
 }
 const put = (s: unknown) => {
-  writeFileSync(join(DATA, 'settings.json'), typeof s === 'string' ? s : JSON.stringify(s))
+  writeFileSync(join(DATA, 'reader', 'settings.json'), typeof s === 'string' ? s : JSON.stringify(s))
   cfg.resetSettings()
 }
 
 test('no settings file: the defaults in config/, and the inbox as a source', () => {
-  rmSync(join(DATA, 'settings.json'), { force: true })
+  rmSync(join(DATA, 'reader', 'settings.json'), { force: true })
   cfg.resetSettings()
   const ec = cfg.loadEditionConfig()
   assert.equal(ec.depth, 6)
@@ -87,7 +88,7 @@ test('an added source that cannot be read (a GitHub URL that is not a repository
   assert.ok(!cfg.allSources().some((x) => x.source.id === 'user-bad'))
   assert.ok(cfg.loadSources().some((x) => x.id === 'openai-news'), 'sourcesOff not applied')
   assert.equal(cfg.settingsState().code, 'settings-invalid')
-  assert.match(cfg.settingsState().problem!, /sourcesAdded\[0\]\.url: bad-url/)
+  assert.match(cfg.settingsState().problem!, /sourcesAdded\[0\]\.url: (cannot be followed \()?bad-url/)
   // an X account is not something the pipeline can follow
   put({ ...base, sourcesAdded: [{ id: 'user-x', name: 'X', type: 'feed', url: 'https://x.com/someone', addedAt: '2026-12-06T00:00:00Z' }] })
   assert.match(cfg.settingsState().problem!, /x-not-followable/)
@@ -101,6 +102,6 @@ test('an added source that cannot be read (a GitHub URL that is not a repository
   put({ ...base, sourcesAdded: [{ id: 'user-int', name: 'Int', type: 'feed', url: 'http://intranet.local/feed', addedAt: '2026-12-06T00:00:00Z' }] })
   assert.ok(!cfg.loadSources().some((x) => x.id === 'user-int'))
   assert.match(cfg.settingsState().problem!, /sourcesAdded/)
-  rmSync(join(DATA, 'settings.json'), { force: true })
+  rmSync(join(DATA, 'reader', 'settings.json'), { force: true })
   cfg.resetSettings()
 })

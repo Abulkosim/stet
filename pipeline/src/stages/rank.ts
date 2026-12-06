@@ -169,8 +169,9 @@ export async function rankStage(ctx: RunCtx) {
       1.5 * Math.max(0, 1 - s.newestHoursAgo / ctx.cfg.windowHours) +
       0.6 * Math.min(4, s.topics.length) +
       0.75 * Math.min(2, s.aggregators) +
-      0.5 * Math.min(2, c.versions.length - 1) +
-      (c.sentByYou ? 3 : 0) -
+      0.5 * Math.min(2, c.versions.length - 1) -
+      // a sent link is always a candidate and always gets a receipt (src/stages/publish.ts), but
+      // no boost: it competes on substance like any other
       thin
     )
   }

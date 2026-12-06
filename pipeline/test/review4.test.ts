@@ -2,16 +2,17 @@
 // of the four model calls (editor, cut check, writer, verifier) and the real stored rows.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const DATA = mkdtempSync(join(tmpdir(), 'stet-review4-'))
 process.env.STET_DATA_DIR = DATA
+mkdirSync(join(DATA, 'reader'), { recursive: true })
 const M = 'ZQXMARKER'
 // the reader's own words: a feed name, a topic and its keyword, all carrying the marker
 writeFileSync(
-  join(DATA, 'settings.json'),
+  join(DATA, 'reader', 'settings.json'),
   JSON.stringify({
     schemaVersion: 1,
     timezone: 'Europe/Berlin',
@@ -106,7 +107,7 @@ test('finding 2: names the reader typed, feed names, extracted titles and topic 
   assert.ok(!WRITER_SYSTEM.includes(M))
   // the verifier, through verifyDraft
   const inp = storyInputs(story, ctx)
-  const vr = capture((m) => ({ verdicts: m.sentences.map((s: any) => ({ i: s.i, reason: 'r', verdict: 'supported' })), ...Object.fromEntries(['why_explains_headline', 'why_adds_to_headline', 'headline_reads_cleanly', 'headline_consistent_with_body'].map((k) => [k, { verdict: 'yes', reason: 'r' }])) }))
+  const vr = capture((m) => ({ verdicts: m.sentences.map((s: any) => ({ i: s.i, reason: 'r', verdict: 'supported' })), ...Object.fromEntries(['why_explains_headline', 'why_adds_to_headline', 'headline_reads_cleanly', 'headline_consistent_with_body', 'why_is_consequence'].map((k) => [k, { verdict: 'yes', reason: 'r' }])) }))
   const result: any = { sentences: [{ i: 0, n: 1, field: 'delta', sentence: 'Acme shipped Widget 2.', snippet: 'Acme shipped Widget 2', text: 'T1', flags: [] }], quote: { text: 'Acme shipped Widget 2 today with a planner for long tasks.', label: 'T1', context: '' } }
   await verifyDraft(vr.w, 'sonnet', result, inp, 'marker')
   assert.equal(vr.seen.length, 1)
@@ -199,4 +200,53 @@ test('finding 3: a feed entry that is a video or a post is read by its own reade
   for (const u of ['https://youtu.be/bbbbbbbbbbb', 'https://m.youtube.com/watch?v=bbbbbbbbbbb&t=10', 'https://www.youtube.com/shorts/bbbbbbbbbbb']) assert.equal(canonicalUrl(u), 'https://youtube.com/watch?v=bbbbbbbbbbb', u)
   // a sent link's own reader is the inbox's; the inbox source never reads a feed copy
   assert.equal(INBOX_SOURCE.method, 'inbox')
+})
+
+// ---------- round two, finding 2: the complete model request ----------
+test('round two finding 2: the complete claude request (argv and stdin) of the writer and the verifier holds reader words only in untrusted fields; the schema holds topic ids; notes are codes', async () => {
+  const { ClaudeCliWriter } = await import('../src/writer/claudeCli.ts')
+  const { writeStory } = await import('../src/stages/write.ts')
+  const { chmodSync, readFileSync, readdirSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'stet-fullreq-'))
+  const bin = join(dir, 'claude')
+  // records every argument and the whole stdin of each call, then answers a schema-invalid result
+  writeFileSync(bin, `#!/bin/sh\nn=$(ls "${dir}" | grep -c '^call')\nmkdir "${dir}/call$n"\nfor a in "$@"; do printf '%s\\000' "$a"; done > "${dir}/call$n/argv"\ncat > "${dir}/call$n/stdin"\necho '{"type":"result","subtype":"success","is_error":false,"structured_output":{}}'\n`)
+  chmodSync(bin, 0o755)
+  const calls = () => readdirSync(dir).filter((f) => f.startsWith('call')).sort().map((c) => ({ argv: readFileSync(join(dir, c, 'argv'), 'utf8').split('\0').slice(0, -1), stdin: readFileSync(join(dir, c, 'stdin'), 'utf8') }))
+  const cli = new ClaudeCliWriter({ model: 'opus', timeoutSec: 10, bin })
+  const wctx: any = Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { writer: cli, verifier: cli })
+  await writeStory(wctx, cand('zqx:1', ['zqx:1', 'inbox:zqx']), { calls: 0, cachedCalls: 0 })
+  const wr = calls()
+  assert.ok(wr.length >= 1, 'the writer ran the CLI')
+  for (const c of wr) {
+    assert.ok(!c.argv.some((a) => a.includes(M)), 'no reader word in argv (system prompt, schema, flags)')
+    const schema = JSON.parse(c.argv[c.argv.indexOf('--json-schema') + 1])
+    assert.deepEqual(schema.properties.topic.enum, ['t1'])
+    assert.ok(c.stdin.includes(M), 'the reader words are in the message')
+    assert.deepEqual(markerOnlyUntrusted(JSON.parse(c.stdin)), [])
+  }
+  // the verifier: a sentence whose novel word carries the marker; the note is a code, not the word
+  const n0 = wr.length
+  const inp = storyInputs(cand('zqx:1', ['zqx:1']), ctx)
+  const result: any = { sentences: [{ i: 0, n: 1, field: 'delta', sentence: `Acme shipped ${M} Widget 2.`, snippet: 'Acme shipped Widget 2', text: 'T1', flags: ['novel-words'] }], quote: null }
+  await verifyDraft(cli, 'sonnet', result, inp, 'marker').catch(() => null)
+  const vr = calls().slice(n0)
+  assert.ok(vr.length >= 1)
+  for (const c of vr) {
+    assert.ok(!c.argv.some((a) => a.includes(M)))
+    const msg = JSON.parse(c.stdin)
+    assert.deepEqual(markerOnlyUntrusted(msg), [])
+    assert.deepEqual(msg.sentences[0].notes, ['novel-words'])
+    assert.ok(msg.note_meanings['novel-words'])
+  }
+})
+
+test('round two finding 5: the quoted author\'s permalink, given to the writer, is among the published sources', () => {
+  const c = cand('zqx:1', ['zqx:1', 'x:alice'])
+  const texts = buildTexts(c, ctx)
+  const draft: any = { topic: 't1', headline: 'Acme ships Widget 2', delta: { kind: 'added', segments: [{ t: 'text', s: 'Acme shipped Widget 2.' }] }, whatChanged: 'Widget 2 plans tasks.', why: 'Planning helps.', details: [], quote: { text: '', label: '' }, claims: [] }
+  const s = assembleStory(draft, c, texts, ctx)
+  const bob = s.alsoIn.find((a) => a.url === 'https://x.com/bob/status/2128932614069440002')
+  assert.ok(bob, JSON.stringify(s.alsoIn))
+  assert.equal(bob!.kind, 'post')
 })

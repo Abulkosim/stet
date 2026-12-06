@@ -78,14 +78,19 @@ test('finding 12: with the editor down, rank order wins, not alphabetical order'
   assert.equal(r.cuts['a-minor'], 'below-cut')
 })
 
-test('row 12: an answer that cannot fill the edition is not used; the whole ranked list is', () => {
-  // the review's case: two eligible, depth two, both marked off-topic
-  const r = applyEditorAnswer(['a', 'b'], 2, { picks: [], cuts: [{ id: 'a', reason: 'off-topic' }, { id: 'b', reason: 'off-topic' }] })
-  assert.deepEqual(r.picks, [{ id: 'a', by: 'rank' }, { id: 'b', by: 'rank' }])
-  assert.equal(r.fallback, 'underfilled')
+test('row 12 / round two finding 14: an editor that picks fewer than the depth makes a shorter edition; only "below the cut" fills a slot', () => {
+  // the review's case: one relevant security story at depth three, the others off-topic
+  const r = applyEditorAnswer(['sec', 'cook', 'golf'], 3, { picks: [{ id: 'sec' }], cuts: [{ id: 'cook', reason: 'off-topic' }, { id: 'golf', reason: 'off-topic' }] })
+  assert.deepEqual(r.picks, [{ id: 'sec', by: 'editor' }])
+  assert.equal(r.cuts.cook, 'off-topic')
+  // two eligible, depth two, both off-topic: nothing is forced in
+  const none = applyEditorAnswer(['a', 'b'], 2, { picks: [], cuts: [{ id: 'a', reason: 'off-topic' }, { id: 'b', reason: 'off-topic' }] })
+  assert.deepEqual(none.picks, [])
   const ranked = ['r1', 'r2', 'r3', 'r4']
+  // duplicate picks and an unknown id: the slot is filled by a candidate only below the cut
   const dup = applyEditorAnswer(ranked, 3, { picks: [{ id: 'r3' }, { id: 'r3' }, { id: 'nope' }], cuts: [{ id: 'r1', reason: 'duplicate' }] })
-  assert.deepEqual(dup.picks.map((p) => p.id), ['r1', 'r2', 'r3'])
+  assert.deepEqual(dup.picks.map((p) => p.id), ['r3', 'r2', 'r4'])
+  assert.equal(dup.cuts.r1, 'duplicate')
   assert.equal(dup.fallback, 'underfilled')
   const full = applyEditorAnswer(ranked, 2, { picks: [{ id: 'r4' }, { id: 'r2' }], cuts: [{ id: 'r1', reason: 'roundup' }, { id: 'r3', reason: 'withdrawn by its author' }] })
   assert.deepEqual(full.picks.map((p) => p.id), ['r4', 'r2'])
@@ -246,7 +251,8 @@ test('defect 7: a factual cut reason is kept only when code can check it; otherw
   const A = cand('a', 'a:1', 'Acme ships Widget 2'), B = cand('b', 'b:1', 'Acme Widget 2 is out, with a faster planner'), C = cand('c', 'c:1', 'Notes on database indexes'), D = cand('d', 'd:1', 'This week in AI: twelve launches')
   const sources = new Map<string, any>([['blog-a', { role: 'primary', kind: 'blog' }], ['blog-b', { role: 'primary', kind: 'blog' }], ['blog-c', { role: 'primary', kind: 'blog' }], ['news-d', { role: 'primary', kind: 'news' }]])
   assert.equal(checkCut('duplicate', B, '', sources, A), 'duplicate', 'B links to the pick A')
-  assert.equal(checkCut('duplicate', C, '', sources, A), 'below-cut', 'nothing shared with the pick it names')
+  // round two (E1): one subject need not share a link; what code cannot see, the cut check decides
+  assert.equal(checkCut('duplicate', C, '', sources, A), 'duplicate', 'left to the cut check')
   assert.equal(checkCut('duplicate', C, '', sources, undefined), 'below-cut', 'no pick named')
   assert.equal(checkCut('roundup', D, '', sources, undefined), 'roundup')
   assert.equal(checkCut('roundup', C, '', sources, undefined), 'below-cut')

@@ -23,7 +23,7 @@ export class FakeWriter implements Writer {
       return { checks: msg.items.map((x: any) => ({ id: x.id, reason: 'dry run', established: 'yes' })) }
     }
     if (schema.properties.verdicts) {
-      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' }, why_adds_to_headline: { reason: 'dry run', verdict: 'yes' }, headline_reads_cleanly: { reason: 'dry run', verdict: 'yes' }, headline_consistent_with_body: { reason: 'dry run', verdict: 'yes' } }
+      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' }, why_adds_to_headline: { reason: 'dry run', verdict: 'yes' }, headline_reads_cleanly: { reason: 'dry run', verdict: 'yes' }, headline_consistent_with_body: { reason: 'dry run', verdict: 'yes' }, why_is_consequence: { reason: 'dry run', verdict: 'yes' } }
     }
     if (!schema.properties.topic && msg.untrusted_story) {
       // the headline-and-why rewrite: the same two fields again, with their claims
@@ -44,9 +44,11 @@ export class FakeWriter implements Writer {
     const body = t1.split('\n\n').slice(1).join('\n\n')
     const pool = sentences(body.replace(/\n+/g, ' ')).filter((s) => s.length > 30 && s.length < 200 && /^[A-Z]/.test(s) && /[.]$/.test(s) && !/—|\s–\s|!/.test(s) && !/^(This|These|That|Those|It|Its|They|Their|Here)\b/.test(s))
     const take = (n: number) => pool.splice(0, n)
-    const what = take(2)
-    const why = take(2)
-    const details = take(2)
+    // a brief (src/stages/verify.ts tryBrief): one sentence of what changed, one of why, no details
+    const brief = msg.form === 'brief'
+    const what = take(brief ? 1 : 2)
+    const why = take(brief ? 1 : 2)
+    const details = brief ? [] : take(2)
     const delta = { kind: 'added', segments: [{ t: 'text', s: `${subject} ` }, { t: 'ins', s: 'published an update' }, { t: 'text', s: '.' }] }
     const claim = (field: string, sentence: string, snippet = sentence) => ({ field, sentence, snippet, text: 'T1' })
     const headline = title.slice(0, 70)

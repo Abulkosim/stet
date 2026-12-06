@@ -13,7 +13,7 @@ process.env.STET_DATA_DIR = DATA
 const { makeCtx, saveStage, loadStage, beginStage, acquireLock } = await import('../src/run.ts')
 const { openDb } = await import('../src/db.ts')
 const { noiseStage } = await import('../src/stages/noise.ts')
-const { publishStage, reserveNumber, readManifest, loadManifest, recoverPublication, committedNumbers, shortTitle, RecoveryError } = await import('../src/stages/publish.ts')
+const { publishStage, reserveNumber, readManifest, loadManifest, recoverPublication, committedNumbers, shortTitle, postTrimTitle, RecoveryError } = await import('../src/stages/publish.ts')
 const { validateEdition } = await import('../../shared/edition.ts')
 const { validateManifest } = await import('../../shared/manifest.ts')
 const { FakeWriter } = await import('../src/writer/fake.ts')
@@ -378,21 +378,31 @@ test('refill: a cut pick keeps its own true reason; the refill takes its place a
   assert.equal(p.stories.find((s: any) => s.id === 's-one').verdict, 'failed the writing check')
 })
 
-test('trim titles: at most 60 characters, a clean shorter form when there is one, no tag, no site name, no ellipsis', () => {
+test('E9 trim titles: the original up to 110 characters; shortened only at a clause boundary or before a closing phrase; never on a function word or inside a name', () => {
   assert.equal(shortTitle('Short title'), 'Short title')
   assert.equal(shortTitle('[AINews] Anthropic joins OpenAI and MAI to show its pretraining curve'), 'Anthropic joins OpenAI and MAI to show its pretraining curve')
-  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography: recent advances in quantum computing and what they mean'), 'Joint statement from Anthropic and OpenAI on cryptography')
   assert.equal(shortTitle('Notes on prompt caching | Simon Willison’s Weblog'), 'Notes on prompt caching')
   assert.equal(shortTitle('Claude Code 2.1 - faster hooks'), 'Claude Code 2.1 - faster hooks', 'a dash before real words is kept')
-  // titles from the 2026-12-06 run
-  assert.equal(shortTitle('Commitment tuning: Training reasoning models without annotated rationales'), 'Commitment tuning')
-  assert.equal(shortTitle('Anthropic joins OpenAI and MAI to shows its Pretraining Curve.'), 'Anthropic joins OpenAI and MAI')
-  assert.equal(shortTitle('File checks for Inference hooks are in beta for Claude Enterprise organizations.'), 'File checks for Inference hooks are in beta')
-  assert.equal(shortTitle('Datasette in WebAssembly using Datasette Lite (Datasette Advent Day 4)'), 'Datasette in WebAssembly using Datasette Lite')
-  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on cryptography and recent advances in quantum computing'), 'Joint statement from Anthropic and OpenAI on cryptography')
-  const t = shortTitle('Story two, with a title that goes on for a long while about many things that do not fit')
-  assert.ok(t.length <= 60 && !t.endsWith('…') && !/\s(a|of|for|about|the)$/.test(t), t)
-  assert.ok('Story two, with a title that goes on for a long while about many things that do not fit'.startsWith(t))
+  // titles that fit stay whole: the distinguishing noun is never cut away
+  assert.equal(shortTitle('Joint statement from Anthropic and OpenAI on recent advances in cryptography'), 'Joint statement from Anthropic and OpenAI on recent advances in cryptography')
+  assert.equal(shortTitle('Commitment tuning: Training reasoning models without annotated rationales'), 'Commitment tuning: Training reasoning models without annotated rationales')
+  assert.equal(shortTitle('Use an Admin API key to read usage and cost reports for your organization'), 'Use an Admin API key to read usage and cost reports for your organization')
+  // the review's broken endings, from long titles: impossible now
+  const long = [
+    'Use an Admin API key to read usage and cost reports for every workspace, project and member of your organization in one call',
+    'Qwen4 leads the Artificial Analysis Intelligence Index among open-weight models of its size class and beats several larger dense models',
+    'We are excited to announce that our newest model is now available to everyone who builds with our platform across every region today',
+  ]
+  for (const t of long) {
+    const s = shortTitle(t)
+    assert.ok(s.length <= 110, s)
+    assert.ok(t.startsWith(s), s)
+    assert.doesNotMatch(s, /(to read|leads the Artificial|^We are)$/, s)
+    assert.doesNotMatch(s, /\s(a|an|the|to|of|for|and|or|in|on|we|are|is)$/i, s)
+  }
+  assert.equal(shortTitle(long[0]), 'Use an Admin API key to read usage and cost reports for every workspace')
+  // a post's trim title is its first full sentence
+  assert.equal(postTrimTitle('GLM-5.4 scores 42 on the index. More soon https://t.co/x', 'GLM-5.4 scores'), 'GLM-5.4 scores 42 on the index.'.replace(/\.$/, ''))
 })
 
 // ---------- review 3, defect 1: durable writes ----------

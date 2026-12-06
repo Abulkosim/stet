@@ -1,4 +1,5 @@
-// Links the reader sent. The app appends them to data/inbox/links.jsonl (one InboxLink per line).
+// Links the reader sent. The app appends them to data/reader/links.jsonl (one InboxLink per line);
+// the pipeline only reads that file.
 //
 // Reading the file: from a durable byte offset, at most SCAN_BYTES a scan, whole lines only (a
 // partial last line waits for the next scan). Each valid line is recorded once by its URL; a
@@ -13,21 +14,25 @@
 // - anything else as an article, through the normal fetcher; one that redirects to a post or a
 //   video is read by that reader instead.
 //
-// Outcomes: an item and its "pending" row are committed together with the source's items (the
-// fetch stage's transaction). A pending item stays in the run window until a published edition
-// records where it ended: in a story, in the cuts, or (a video) in the deeper layer. Those
-// outcomes are written into the edition's provenance before the manifest switches, applied after
-// it, and replayed from the live manifest's provenance at the start of every run and tick, so a
-// crash between the switch and the database write loses nothing.
-import { existsSync, openSync, readSync, closeSync, fstatSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+// Receipts: an item and its "pending" row are committed together with the source's items (the
+// fetch stage's transaction); its text is kept until a published edition places it. A pending
+// item stays in the run window until then. Where a link ended is computed from the edition as
+// rendered (src/stages/publish.ts placeSentLinks): a story only when its URL is among that story's
+// sources, a cut only with the trim that carries it, the deeper layer only with the row that
+// carries it, otherwise a trim of its own. The receipts go into the edition's provenance before
+// the manifest switches, are applied after it with the edition's digest, and are replayed under
+// the run lock from the live manifest at every run and every tick (even one that finds the date
+// published), so a crash between the switch and the database write loses nothing. A same-day
+// replacement moves a link to where the new edition put it.
+import { existsSync, openSync, readSync, closeSync, fstatSync, readFileSync, writeSync, fsyncSync, renameSync, rmSync, mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { DATA_DIR, INBOX_SOURCE } from './config.ts'
 import { openDb, tx } from './db.ts'
 import { fetchFullText } from './fullText.ts'
 import { getPosts, parseStatusUrl, postToItem, type Getter, type XSession } from './x.ts'
 import { youtubeVideoId, readVideoListing, listedVideoItem } from './youtube.ts'
-import { mediaOf } from './media.ts'
-import { canonicalUrl, permalink, sha1, writeDurable } from './util.ts'
+import { mediaOf, videoListing } from './media.ts'
+import { canonicalUrl, permalink, sha1 } from './util.ts'
 import { errorCode } from './codes.ts'
 import { validateInboxLink, isPublicHttpUrl, type InboxLink, type InboxState } from '../../shared/settings.ts'
 import type { Item, Source, SourceResult } from './types.ts'
@@ -36,7 +41,7 @@ export { INBOX_SOURCE, youtubeVideoId }
 export const MAX_INBOX_PER_RUN = 30
 export const SCAN_BYTES = 256 * 1024
 export const MAX_LINE = 8192
-export const inboxFile = () => join(DATA_DIR, 'inbox', 'links.jsonl')
+export const inboxFile = () => join(DATA_DIR, 'reader', 'links.jsonl')
 export const stateFile = () => join(DATA_DIR, 'inbox', 'state.json')
 
 export type LinkKind = 'x' | 'youtube' | 'article'
@@ -51,8 +56,9 @@ export function linkKey(url: string): string | null {
   const m = mediaOf(url)
   if (m?.kind === 'x') return `x:${m.id}`
   if (m?.kind === 'video') return `yt:${m.videoId}`
+  // an entry anchor (#dec-3) names one entry of a page: two entries are two links
   const p = permalink(url)
-  return p ? `url:${canonicalUrl(p)}` : null
+  return p ? `url:${canonicalUrl(p, undefined, true)}` : null
 }
 export const itemIdForKey = (key: string) => `inbox:${sha1(key).slice(0, 12)}`
 
@@ -68,33 +74,12 @@ function kvSet(k: string, v: string) {
   openDb().prepare('INSERT OR REPLACE INTO kv (key, value, at) VALUES (?, ?, ?)').run(k, v, new Date().toISOString())
 }
 
-/** One old row of the first inbox table becomes the new tables' rows, once. */
-function migrateOld() {
-  const db = openDb()
-  if ((db.prepare('SELECT COUNT(*) AS n FROM inbox_keys').get() as any).n) return
-  const old = db.prepare('SELECT url, added_at, status, item_id, error, edition, processed_at FROM inbox').all() as any[]
-  if (!old.length) return
-  tx(() => {
-    for (const r of old) {
-      const key = linkKey(r.url)
-      if (!key) continue
-      db.prepare('INSERT OR IGNORE INTO inbox_links (url, key, added_at, note, line_offset) VALUES (?, ?, ?, NULL, NULL)').run(r.url, key, r.added_at)
-      // the first table never recorded where a link ended: one whose item is still stored waits
-      // for the next published edition to record it; one without an item stays as it was
-      const stored = r.item_id && db.prepare('SELECT 1 FROM items WHERE id = ?').get(r.item_id)
-      const status = r.status === 'failed' ? 'failed' : stored ? 'pending' : 'done'
-      db.prepare('INSERT OR IGNORE INTO inbox_keys (key, status, item_id, error, edition, read_at, done_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(key, status, r.item_id, r.error, status === 'done' ? r.edition : null, r.processed_at, status === 'done' ? r.processed_at : null)
-    }
-  })
-}
-
 /**
  * Read what was appended to the file since the last scan: about `maxBytes` a call (never more than
  * one line past it), whole lines only. A line still being written waits; a line longer than
  * MAX_LINE is one bad record and the rest of it is skipped. Never throws on the file's content.
  */
 export function scanInbox(file = inboxFile(), maxBytes = SCAN_BYTES): { valid: number; bad: number; bytes: number } {
-  migrateOld()
   const out = { valid: 0, bad: 0, bytes: 0 }
   if (!existsSync(file)) return out
   const db = openDb()
@@ -208,10 +193,14 @@ export interface InboxDeps {
   session?: XSession
   get?: (url: string) => Promise<{ status: number; body: string; error?: string }>
   article?: typeof fetchFullText
+  /** The item already read for a key (another submission resolved to it): not read twice. */
+  known?: (key: string) => string | null
 }
 
+export type ReadResult = { item: Item; resolved?: string } | { shared: string; resolved: string } | { error: string } | { deferred: true }
+
 /** One link to an item, a fixed failure code, or "deferred" (over the run's X budget). Never throws. */
-export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, hops = 0): Promise<{ item: Item } | { error: string } | { deferred: true }> {
+export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, hops = 0): Promise<ReadResult> {
   if (!isPublicHttpUrl(l.url)) return { error: 'bad-url' }
   const url = permalink(l.url)
   const key = linkKey(l.url)
@@ -226,23 +215,28 @@ export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, ho
       return { item: { ...postToItem(r.posts[0], INBOX_SOURCE, sentMeta), id } }
     }
     if (m?.kind === 'video') {
-      const v = await readVideoListing(l.url, deps.get)
+      const v = await videoListing(m.videoId, now, deps.get)
+      if (!v) return { deferred: true }
       if ('error' in v) return { error: v.error }
       return { item: listedVideoItem(v, id, INBOX_SOURCE.id, { ...sentMeta, note: 'Not transcribed; sent by you' }) }
     }
     // an article, read like any feed entry's page
     const ft = await (deps.article ?? fetchFullText)({ id, sourceId: INBOX_SOURCE.id, title: '', url, canonicalUrl: canonicalUrl(url), published: null, links: [] }, INBOX_SOURCE)
-    // it redirected to a post or a video: that reader reads it, once
+    // it redirected to a post or a video: that reader reads it, once, under the post's or video's
+    // own key; a submission already read under that key shares its item
     if (!ft.ok && ft.mediaUrl && hops === 0) {
+      const resolved = linkKey(ft.mediaUrl)
+      const have = resolved ? deps.known?.(resolved) : null
+      if (resolved && have) return { shared: have, resolved }
       const r = await readLink({ ...l, url: ft.mediaUrl }, now, deps, 1)
-      return 'item' in r ? { item: { ...r.item, id } } : r
+      return 'item' in r ? { item: { ...r.item, id }, ...(resolved ? { resolved } : {}) } : r
     }
     if (!ft.ok || !ft.text) return { error: errorCode(ft.reason ?? 'no-text') }
     let host = ''
     try {
       host = new URL(url).hostname.replace(/^www\./, '')
     } catch {}
-    const title = (ft.pageTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || host
+    const title = (ft.pageTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || ft.pageSite || host
     return {
       item: {
         id,
@@ -257,7 +251,8 @@ export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, ho
         inlineIsPrimary: true,
         links: (ft.links ?? []).slice(0, 60),
         contentHash: sha1(ft.text).slice(0, 12),
-        meta: { kind: 'blog', name: host, evidence: ft.evidence ?? 'partial', ...sentMeta },
+        // the site's own name and the byline (display data); the host when the page gives none
+        meta: { kind: 'blog', name: ft.pageSite || host, host, ...(ft.pageByline ? { byline: ft.pageByline } : {}), evidence: ft.evidence ?? 'partial', ...sentMeta },
       },
     }
   } catch (e: any) {
@@ -267,11 +262,12 @@ export async function readLink(l: InboxLink, now: Date, deps: InboxDeps = {}, ho
 
 // ---------- the source ----------
 
-type KeyRow = { key: string; status: 'pending' | 'failed'; item_id: string | null; error: string | null }
+type KeyRow = { key: string; status: 'pending' | 'failed'; item_id: string | null; error: string | null; resolved?: string | null }
 
 /**
  * The inbox as a source: new keys read once, at most 30 a run. The items and their rows are
  * committed together by the fetch stage (SourceResult.commit, inside its transaction).
+ * Submissions that resolve to one post or video (a short link and the post itself) share one read.
  */
 export async function fetchInbox(source: Source, ctx: { window: { from: Date; to: Date }; now: Date }, deps: InboxDeps & { file?: string } = {}): Promise<SourceResult> {
   const t0 = performance.now()
@@ -280,18 +276,28 @@ export async function fetchInbox(source: Source, ctx: { window: { from: Date; to
   const todo = db
     .prepare('SELECT l.key AS key, l.url AS url, l.added_at AS added_at, l.note AS note FROM inbox_links l WHERE l.key NOT IN (SELECT key FROM inbox_keys) AND l.line_offset = (SELECT MIN(x.line_offset) FROM inbox_links x WHERE x.key = l.key) ORDER BY l.line_offset LIMIT ?')
     .all(MAX_INBOX_PER_RUN) as any[]
-  // keys migrated without an offset are already in inbox_keys; a link whose offset is null and key
-  // unknown cannot occur
   const items: Item[] = []
   const rows: KeyRow[] = []
   const failed: Record<string, number> = {}
   let deferred = 0
+  // an item already read under a key, in the database or in this batch
+  const batch = new Map<string, string>()
+  const knownOf = db.prepare("SELECT item_id FROM inbox_keys WHERE (key = ? OR resolved = ?) AND item_id IS NOT NULL AND status != 'failed' LIMIT 1")
+  const known = (k: string) => batch.get(k) ?? ((knownOf.get(k, k) as any)?.item_id as string | undefined) ?? null
   for (const l of todo) {
-    const r = await readLink({ url: l.url, addedAt: l.added_at, ...(l.note ? { note: l.note } : {}) }, ctx.now, deps)
+    const already = known(l.key)
+    if (already) {
+      rows.push({ key: l.key, status: 'pending', item_id: already, error: null })
+      continue
+    }
+    const r = await readLink({ url: l.url, addedAt: l.added_at, ...(l.note ? { note: l.note } : {}) }, ctx.now, { ...deps, known })
     if ('deferred' in r) deferred++
+    else if ('shared' in r) rows.push({ key: l.key, status: 'pending', item_id: r.shared, error: null, resolved: r.resolved })
     else if ('item' in r) {
       items.push(r.item)
-      rows.push({ key: l.key, status: 'pending', item_id: r.item.id, error: null })
+      batch.set(l.key, r.item.id)
+      if (r.resolved) batch.set(r.resolved, r.item.id)
+      rows.push({ key: l.key, status: 'pending', item_id: r.item.id, error: null, resolved: r.resolved ?? null })
     } else {
       failed[r.error] = (failed[r.error] ?? 0) + 1
       rows.push({ key: l.key, status: 'failed', item_id: null, error: r.error })
@@ -311,10 +317,11 @@ export async function fetchInbox(source: Source, ctx: { window: { from: Date; to
     items,
     // inside the fetch stage's transaction, after the items: a pending row only for an item stored
     commit: (stored: Set<string>) => {
-      const put = db.prepare('INSERT OR IGNORE INTO inbox_keys (key, status, item_id, error, read_at) VALUES (?, ?, ?, ?, ?)')
+      const put = db.prepare('INSERT OR IGNORE INTO inbox_keys (key, status, item_id, error, resolved, read_at) VALUES (?, ?, ?, ?, ?, ?)')
+      const exists = db.prepare('SELECT 1 FROM items WHERE id = ?')
       for (const r of rows) {
-        if (r.status === 'pending' && !stored.has(r.item_id!)) put.run(r.key, 'failed', null, 'invalid-item', at)
-        else put.run(r.key, r.status, r.item_id, r.error, at)
+        if (r.status === 'pending' && !stored.has(r.item_id!) && !exists.get(r.item_id!)) put.run(r.key, 'failed', null, 'invalid-item', null, at)
+        else put.run(r.key, r.status, r.item_id, r.error, r.resolved ?? null, at)
       }
     },
   }
@@ -325,94 +332,117 @@ export function pendingItemIds(): Set<string> {
   return new Set((openDb().prepare("SELECT item_id FROM inbox_keys WHERE status = 'pending' AND item_id IS NOT NULL").all() as any[]).map((r) => r.item_id as string))
 }
 
-// ---------- outcomes ----------
+// ---------- receipts ----------
 
-export interface InboxOutcome {
+/** Where a sent link can be found in a published edition: a story, a trim, or a row of the deeper layer. */
+export interface Receipt {
   key: string
   itemId: string
   where: 'story' | 'cut' | 'rest'
   storyId?: string
   trimId?: string
+  restId?: string
+}
+
+/** What the publisher needs to place one sent link: the keys and every URL it is known by. */
+export interface SentLink {
+  key: string
+  itemId: string
+  urls: string[] // the URLs the reader submitted, and the item's own URL
 }
 
 /**
- * Where each pending sent item ended in an edition, from the run's candidates. A sent item of the
- * window that reached no candidate (counted as routine) ended in the cuts, with no trim of its own.
+ * The links whose receipts this edition decides: those waiting, and those an earlier edition of
+ * the same date placed (a replaced edition is reconciled, never left pointing at its old version).
  */
-export function inboxOutcomes(candidates: { storyId: string; members: string[]; attached: string[] }[], published: Set<string>, isListing: (itemId: string) => boolean, windowIds: string[] = []): InboxOutcome[] {
-  const byItem = new Map((openDb().prepare("SELECT key, item_id FROM inbox_keys WHERE status = 'pending' AND item_id IS NOT NULL").all() as any[]).map((r) => [r.item_id as string, r.key as string]))
-  const out: InboxOutcome[] = []
-  const done = new Set<string>()
-  // a story first: an item in a published story ended there, even if a cut cluster also holds it
-  for (const pass of ['story', 'other'] as const) {
-    for (const c of candidates) {
-      const inStory = published.has(c.storyId)
-      if ((pass === 'story') !== inStory) continue
-      for (const id of [...c.members, ...c.attached]) {
-        const key = byItem.get(id)
-        if (!key || done.has(key)) continue
-        done.add(key)
-        if (inStory) out.push({ key, itemId: id, where: 'story', storyId: c.storyId })
-        else out.push({ key, itemId: id, where: isListing(id) ? 'rest' : 'cut', trimId: `trim-${c.storyId}` })
-      }
-    }
-  }
-  for (const id of windowIds) {
-    const key = byItem.get(id)
-    if (!key || done.has(key)) continue
-    done.add(key)
-    out.push({ key, itemId: id, where: isListing(id) ? 'rest' : 'cut' })
-  }
-  return out.sort((a, b) => a.key.localeCompare(b.key))
+export function linksToPlace(date: string): SentLink[] {
+  const db = openDb()
+  const rows = db.prepare("SELECT k.key AS key, k.item_id AS item_id, i.url AS url FROM inbox_keys k JOIN items i ON i.id = k.item_id WHERE k.item_id IS NOT NULL AND (k.status = 'pending' OR (k.status = 'done' AND k.edition = ?)) ORDER BY k.key").all(date) as any[]
+  const subs = db.prepare('SELECT url FROM inbox_links WHERE key = ?')
+  return rows.map((r) => ({ key: r.key, itemId: r.item_id, urls: [...new Set([r.url, ...(subs.all(r.key) as any[]).map((x) => x.url as string)])] }))
 }
 
-/** Record outcomes for an edition. Idempotent: a key already done keeps its first edition. */
-export function applyInboxOutcomes(date: string, outcomes: InboxOutcome[], at = new Date()) {
+/** One link's identity for matching against a rendered URL: its canonical form, anchor kept. */
+export const urlIdentity = (u: string) => {
+  const k = linkKey(u)
+  return k ?? canonicalUrl(u, undefined, true)
+}
+
+/** Record an edition's receipts. A key already done for an earlier date keeps its first edition. */
+export function applyReceipts(date: string, sha: string | null, receipts: Receipt[], at = new Date()) {
   const db = openDb()
-  const upd = db.prepare("UPDATE inbox_keys SET status = 'done', edition = ?, where_ = ?, story_id = ?, trim_id = ?, done_at = ? WHERE key = ? AND status = 'pending'")
+  const upd = db.prepare("UPDATE inbox_keys SET status = 'done', edition = ?, edition_sha = ?, where_ = ?, story_id = ?, trim_id = ?, rest_id = ?, done_at = ? WHERE key = ? AND (status = 'pending' OR (status = 'done' AND edition = ?))")
   tx(() => {
-    for (const o of outcomes) upd.run(date, o.where, o.storyId ?? null, o.trimId ?? null, at.toISOString(), o.key)
+    for (const o of receipts) upd.run(date, sha, o.where, o.storyId ?? null, o.trimId ?? null, o.restId ?? null, at.toISOString(), o.key, date)
   })
 }
 
-/** Replay the outcomes the live edition's provenance carries (after a crash past the switch). */
-export function replayInboxOutcomes(editionsDir: string, manifest: { date: string; provenance: { file: string } } | null): number {
-  if (!manifest) return 0
+/**
+ * Replay the receipts the live edition's provenance carries (after a crash past the switch).
+ * Idempotent. Returns how many it applied, or the fixed reason it could not read them.
+ */
+export function replayReceipts(editionsDir: string, manifest: { date: string; edition?: { sha256: string }; provenance: { file: string } } | null): { applied: number; error?: string } {
+  if (!manifest) return { applied: 0 }
+  let pv: any
   try {
-    const pv = JSON.parse(readFileSync(join(editionsDir, manifest.provenance.file), 'utf8'))
-    const outs: InboxOutcome[] = Array.isArray(pv?.inbox) ? pv.inbox : []
-    applyInboxOutcomes(manifest.date, outs)
-    return outs.length
+    pv = JSON.parse(readFileSync(join(editionsDir, manifest.provenance.file), 'utf8'))
   } catch {
-    return 0
+    return { applied: 0, error: 'receipts-unreadable' }
   }
+  const outs: Receipt[] = (Array.isArray(pv?.inbox) ? pv.inbox : []).filter((o: any) => typeof o?.key === 'string' && ['story', 'cut', 'rest'].includes(o.where))
+  applyReceipts(manifest.date, manifest.edition?.sha256 ?? null, outs)
+  return { applied: outs.length }
 }
 
 // ---------- the state the app reads ----------
 
-/** data/inbox/state.json from the database alone: every link the reader sent, keyed as sent. */
-export function inboxState(): InboxState {
-  migrateOld()
-  const db = openDb()
-  const keys = new Map((db.prepare('SELECT * FROM inbox_keys').all() as any[]).map((r) => [r.key as string, r]))
-  const state: InboxState = { links: {} }
-  for (const l of db.prepare('SELECT url, key FROM inbox_links ORDER BY line_offset').all() as any[]) {
-    const k = keys.get(l.key)
-    if (!k || k.status === 'pending') state.links[l.url] = { status: 'waiting' }
-    else if (k.status === 'done')
-      state.links[l.url] = { status: 'read', ...(k.edition ? { edition: k.edition } : {}), ...(k.where_ ? { where: k.where_ } : {}), ...(k.story_id ? { storyId: k.story_id } : {}), ...(k.trim_id ? { trimId: k.trim_id } : {}) } as any
-    else state.links[l.url] = { status: 'failed', error: k.error ?? 'failed' }
-  }
-  for (const b of db.prepare('SELECT url, code FROM inbox_bad WHERE url IS NOT NULL ORDER BY line_offset').all() as any[]) if (!state.links[b.url]) state.links[b.url] = { status: 'failed', error: b.code }
-  return state
-}
-
-/** Write data/inbox/state.json. Returns a fixed code when it could not, so the run can say so. */
+/**
+ * data/inbox/state.json from the database: every link the reader sent, keyed as sent. Written as
+ * it is read (one row at a time), so a long history never sits in memory at once.
+ */
 export function writeInboxState(): string | null {
+  const file = stateFile()
+  const tmp = `${file}.${process.pid}.tmp`
+  let fd: number | null = null
   try {
-    writeDurable(stateFile(), JSON.stringify(inboxState(), null, 1) + '\n')
+    mkdirSync(dirname(file), { recursive: true })
+    fd = openSync(tmp, 'w')
+    const db = openDb()
+    writeSync(fd, '{\n "links": {')
+    let first = true
+    const seen = db.prepare('SELECT 1 FROM inbox_links WHERE url = ?')
+    const put = (url: string, v: object) => {
+      writeSync(fd!, `${first ? '' : ','}\n  ${JSON.stringify(url)}: ${JSON.stringify(v)}`)
+      first = false
+    }
+    for (const r of db.prepare('SELECT l.url AS url, k.status AS status, k.error AS error, k.edition AS edition, k.where_ AS where_, k.story_id AS story_id, k.trim_id AS trim_id, k.rest_id AS rest_id FROM inbox_links l LEFT JOIN inbox_keys k ON k.key = l.key ORDER BY l.line_offset').iterate() as Iterable<any>) {
+      put(r.url, stateOf(r))
+    }
+    for (const b of db.prepare('SELECT url, code FROM inbox_bad WHERE url IS NOT NULL ORDER BY line_offset').iterate() as Iterable<any>) {
+      if (!seen.get(b.url)) put(b.url, { status: 'failed', error: b.code })
+    }
+    writeSync(fd, '\n }\n}\n')
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = null
+    renameSync(tmp, file)
     return null
   } catch {
+    if (fd !== null) try { closeSync(fd) } catch {}
+    try { rmSync(tmp, { force: true }) } catch {}
     return 'inbox-state-write-failed'
   }
+}
+
+function stateOf(k: any): object {
+  if (!k?.status || k.status === 'pending') return { status: 'waiting' }
+  if (k.status === 'done') return { status: 'read', ...(k.edition ? { edition: k.edition } : {}), ...(k.where_ ? { where: k.where_ } : {}), ...(k.story_id ? { storyId: k.story_id } : {}), ...(k.trim_id ? { trimId: k.trim_id } : {}), ...(k.rest_id ? { restId: k.rest_id } : {}) }
+  return { status: 'failed', error: k.error ?? 'failed' }
+}
+
+/** The state as an object (tests, small inboxes): read back from the file just written. */
+export function inboxState(): InboxState {
+  const err = writeInboxState()
+  if (err) throw new Error(err)
+  return JSON.parse(readFileSync(stateFile(), 'utf8'))
 }

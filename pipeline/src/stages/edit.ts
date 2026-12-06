@@ -28,6 +28,7 @@ export interface EditOut {
   model: string | null
   cached: boolean
   fallback?: string // why the editor's answer was not used: an error code or "underfilled"
+  mergeInto?: Record<string, string[]> // pick id -> the duplicates merged into it as secondary sources
   filled: number // slots filled from the ranked list
   closestCut?: { id: string; untrusted_why_it_lost: string } | null // provenance only
   unchecked?: Record<string, string> // codes the editor gave that code could not check
@@ -49,22 +50,34 @@ export function applyEditorAnswer(ranked: string[], depth: number, answer: Answe
     seen.add(p.id)
     picks.push({ id: p.id, by: 'editor' })
   }
-  // an answer that cannot fill the edition is not used: the ranked list is, whole
-  if (!answer || picks.length < depth) {
+  // no answer (the editor is down): the ranked list, whole
+  if (!answer) {
     const top = ranked.slice(0, depth)
     const cuts: Record<string, CutReason> = {}
     for (const id of [...ranked.slice(depth), ...others]) cuts[id] = NEUTRAL_CUT
-    return { picks: top.map((id) => ({ id, by: 'rank' as const })), cuts, filled: top.length, duplicateOf: {}, ...(answer ? { fallback: 'underfilled' } : {}) }
+    return { picks: top.map((id) => ({ id, by: 'rank' as const })), cuts, filled: top.length, duplicateOf: {} }
   }
   const cuts: Record<string, CutReason> = {}
   const duplicateOf: Record<string, string> = {}
   for (const c of answer.cuts ?? []) {
     if (!c || !cuttable.has(c.id) || seen.has(c.id)) continue
     cuts[c.id] = (EDITOR_REASONS as string[]).includes(c.reason) ? (c.reason as CutReason) : NEUTRAL_CUT
-    if (cuts[c.id] === 'duplicate') duplicateOf[c.id] = String(c.duplicate_of ?? '')
+    if (cuts[c.id] === 'duplicate' || cuts[c.id] === 'reaction') duplicateOf[c.id] = String(c.duplicate_of ?? '')
   }
   for (const id of [...ranked, ...others]) if (!seen.has(id) && !cuts[id]) cuts[id] = NEUTRAL_CUT
-  return { picks, cuts, filled: 0, duplicateOf }
+  // An answer with fewer picks than the depth is a shorter edition, not a reason to overrule the
+  // editor: an empty slot is filled in rank order only by a candidate the editor gave no factual
+  // reason against (one merely below the cut); never by one it called off-topic, a duplicate, etc.
+  let filled = 0
+  for (const id of ranked) {
+    if (picks.length >= depth) break
+    if (seen.has(id) || cuts[id] !== NEUTRAL_CUT) continue
+    picks.push({ id, by: 'rank' })
+    seen.add(id)
+    delete cuts[id]
+    filled++
+  }
+  return { picks, cuts, filled, duplicateOf, ...(filled ? { fallback: 'underfilled' } : {}) }
 }
 
 /**
@@ -98,8 +111,10 @@ export function ineligibleReason(c: { reason?: string; shortText?: boolean; cut?
  * alone (never a story), a post read cut short, a post too short to be a story's text.
  */
 export function factCut(c: Candidate): CutReason | null {
-  if (c.listing) return 'not-transcribed'
   const p = getItem(c.primary)
+  // a post nobody could read is not a video: it has its own reason
+  if (p && isPost(p) && metaOf(p).unread) return 'post-unread'
+  if (c.listing) return 'not-transcribed'
   if (!p || !isPost(p)) return null
   if (metaOf(p).evidence !== 'full') return 'post-cut-short'
   if ((p.content_text ?? '').length < MIN_PRIMARY_CHARS) return 'too-short'
@@ -140,7 +155,19 @@ export function checkCut(code: CutReason, c: Candidate, opening: string, sourceB
   const text = `${c.title} ${opening.slice(0, 400)}`
   switch (code) {
     case 'duplicate':
-      return dupOf && sameStory(c, dupOf) ? code : NEUTRAL_CUT
+      // the story it names must be a pick. Two releases of one product with different versions
+      // are two events, by a fact code sees; otherwise one subject (the same experiment reported
+      // by its author and by a tool's release) is the cut check's question (E1)
+      if (!dupOf) return NEUTRAL_CUT
+      if (sameStory(c, dupOf)) return code
+      {
+        const va = c.versions?.[0] ?? primary?.version, vb = dupOf.versions?.[0] ?? getItem(dupOf.primary)?.version
+        const pa = primary?.product, pb = getItem(dupOf.primary)?.product
+        if (va && vb && va !== vb && pa && pa === pb) return NEUTRAL_CUT
+      }
+      return code
+    case 'reaction':
+      return dupOf ? code : NEUTRAL_CUT
     case 'roundup':
       return ROUNDUP.test(c.title) || src?.role === 'aggregator' || /\b(newsletter|digest|this week in|releases|recap|highlights)\b/i.test(c.title) ? code : NEUTRAL_CUT
     case 'patch-release':
@@ -246,7 +273,7 @@ export async function editStage(ctx: RunCtx) {
       delete out.duplicateOf[id]
     }
   }
-  for (const id of Object.keys(out.duplicateOf)) if (out.cuts[id] !== 'duplicate') delete out.duplicateOf[id]
+  for (const id of Object.keys(out.duplicateOf)) if (out.cuts[id] !== 'duplicate' && out.cuts[id] !== 'reaction') delete out.duplicateOf[id]
   const call = ctx.writer.calls.at(-1)
   for (const c of ft.candidates.filter((c) => !c.eligible)) out.cuts[c.storyId] = ineligibleReason(c)
   for (const [id, code] of known) out.cuts[id] = code
@@ -257,7 +284,7 @@ export async function editStage(ctx: RunCtx) {
     .filter(([, code]) => !facts.has(code))
     .map(([id, code]) => {
       const dup = out.duplicateOf[id]
-      return cutCheckItemFor(byId.get(id)!, code, ctx, openings.get(id) ?? '', code === 'duplicate' && dup ? titles.get(dup) ?? '' : undefined)
+      return cutCheckItemFor(byId.get(id)!, code, ctx, openings.get(id) ?? '', (code === 'duplicate' || code === 'reaction') && dup ? titles.get(dup) ?? '' : undefined)
     })
   const checked = await checkCutReasons(ctx.verifier, ctx.cfg.verifierModel, items, ctx.topics)
   out.refused = checked.refused
@@ -266,6 +293,9 @@ export async function editStage(ctx: RunCtx) {
     out.cuts[id] = NEUTRAL_CUT
     delete out.duplicateOf[id]
   }
+  // one subject, one story: a duplicate the cut check confirmed merges into its pick as a secondary source
+  out.mergeInto = {}
+  for (const [id, dup] of Object.entries(out.duplicateOf)) if (out.cuts[id] === 'duplicate' && picked.has(dup)) out.mergeInto[dup] = [...(out.mergeInto[dup] ?? []), id]
   const refusedN = Object.keys(checked.refused).length
   const unchecked = Object.keys(out.unchecked).length
   const neutral = Object.values(out.cuts).filter((c) => c === NEUTRAL_CUT).length
@@ -273,4 +303,18 @@ export async function editStage(ctx: RunCtx) {
     out,
     line: `${out.picks.length} picked from ${ranked.length} eligible candidates, ${others.length} ranked-out items coded${out.filled ? ` (${out.filled} from rank order)` : ''}, ${Object.keys(out.cuts).length} cut (${neutral} neutral)${unchecked ? ` (${unchecked} codes code could not check, made neutral)` : ''}; cut check: ${items.length} reasons asked, ${refusedN} not established, made neutral${checked.error ? ` (${checked.error})` : checked.cached ? ' (cached)' : ''}${out.cached ? ', cached answer' : call && out.model ? `, 1 model call ${(call.ms / 1000).toFixed(0)}s` : ''}${out.fallback ? `; EDITOR ANSWER NOT USED (${out.fallback}), rank order used` : ''}`,
   }
+}
+
+/**
+ * The candidate a pick is written from: its own cluster, with the primaries (and members) of the
+ * duplicates merged into it as secondary sources, ahead of its other attachments.
+ */
+export function withMerged<C extends Candidate>(c: C, edit: Pick<EditOut, 'mergeInto'>, all: Candidate[]): C {
+  const extra = (edit.mergeInto?.[c.storyId] ?? []).flatMap((id) => {
+    const d = all.find((x) => x.storyId === id)
+    return d ? [d.primary, ...d.members.filter((m) => m !== d.primary)] : []
+  })
+  if (!extra.length) return c
+  const have = new Set([...c.members, ...c.attached])
+  return { ...c, attached: [...new Set([...extra.filter((m) => !have.has(m)), ...c.attached])] }
 }

@@ -1,11 +1,13 @@
 // Paths and configuration. STET_DATA_DIR moves the data folder, STET_CONFIG_DIR the config folder
 // (tests use both).
-// The defaults are the hand-edited files in config/; the reader's data/settings.json (written by the
-// app, shared/settings.ts) is read over them: time zone, edition time, depth, topics on or off,
+// The defaults are the hand-edited files in config/; the reader's data/reader/settings.json (written
+// by the app, the only writer of data/reader/; the pipeline only reads there) is read over them: time zone, edition time, depth, topics on or off,
 // sources off, sources added. A settings file that fails validateSettings is ignored whole, never
 // half-applied, and the reason is kept for status.json and the run line.
-import { readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, mkdirSync, existsSync, mkdtempSync, cpSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import type { Source } from './types.ts'
 import { validateSettings, isPublicHttpUrl, type Settings, type AddedSource } from '../../shared/settings.ts'
 
@@ -13,12 +15,36 @@ export const ROOT = resolve(import.meta.dirname, '..', '..')
 export const DATA_DIR = process.env.STET_DATA_DIR ? resolve(process.env.STET_DATA_DIR) : join(ROOT, 'data')
 export const CONFIG_DIR = process.env.STET_CONFIG_DIR ? resolve(process.env.STET_CONFIG_DIR) : join(ROOT, 'config')
 
+/** The folder the published edition lives in: data/, or STET_LIVE_DATA_DIR. */
+export const LIVE_DATA_DIR = process.env.STET_LIVE_DATA_DIR ? resolve(process.env.STET_LIVE_DATA_DIR) : join(ROOT, 'data')
+export const isLiveDataDir = () => DATA_DIR === LIVE_DATA_DIR
+
+/**
+ * A fresh copy of the live data folder for a dry run or an injected clock: the database through
+ * SQLite's own copy (VACUUM INTO, consistent while another process writes), the rest as files.
+ */
+export function scratchCopy(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'stet-scratch-'))
+  cpSync(LIVE_DATA_DIR, dir, { recursive: true, filter: (src) => !/(?:stet\.db(?:-wal|-shm)?|run\.lock(?:\.db)?)$/.test(src) })
+  if (existsSync(join(LIVE_DATA_DIR, 'stet.db'))) {
+    const db = new DatabaseSync(join(LIVE_DATA_DIR, 'stet.db'), { readOnly: true })
+    try {
+      db.exec(`VACUUM INTO '${join(dir, 'stet.db').replace(/'/g, "''")}'`)
+    } finally {
+      db.close()
+    }
+  }
+  return dir
+}
+
 export const paths = {
   db: join(DATA_DIR, 'stet.db'),
   editions: join(DATA_DIR, 'editions'),
   texts: join(DATA_DIR, 'texts'),
   cache: join(DATA_DIR, 'cache'),
   runs: join(DATA_DIR, 'runs'),
+  // the app's folder: the pipeline reads it and never writes there
+  reader: join(DATA_DIR, 'reader'),
 }
 for (const p of [paths.editions, paths.texts, paths.cache, paths.runs]) mkdirSync(p, { recursive: true })
 
@@ -42,7 +68,7 @@ const readJson = (f: string) => JSON.parse(readFileSync(join(CONFIG_DIR, f), 'ut
 
 // ---------- the reader's settings ----------
 
-export const settingsFile = () => join(DATA_DIR, 'settings.json')
+export const settingsFile = () => join(DATA_DIR, 'reader', 'settings.json')
 type SettingsState = { settings: Settings | null; problem: string | null; code: 'settings-invalid' | null }
 let settingsCache: SettingsState | null = null
 
@@ -57,7 +83,7 @@ export function settingsState(): SettingsState {
   if (settingsCache) return settingsCache
   const f = settingsFile()
   if (!existsSync(f)) return (settingsCache = { settings: null, problem: null, code: null })
-  const bad = (why: string): SettingsState => (settingsCache = { settings: null, problem: `data/settings.json ignored: ${why}`, code: 'settings-invalid' })
+  const bad = (why: string): SettingsState => (settingsCache = { settings: null, problem: `data/reader/settings.json ignored: ${why}`, code: 'settings-invalid' })
   let s: any
   try {
     s = JSON.parse(readFileSync(f, 'utf8'))
@@ -99,6 +125,10 @@ export function addedSource(a: AddedSource): { source: Source } | { error: strin
   if (/(^|\.)(x|twitter)\.com$/.test(host)) return { error: 'x-not-followable' }
   if (a.type === 'youtube' || (a.type === 'feed' && yt && !/^\/feeds\//.test(new URL(a.url).pathname))) {
     if (!yt) return { error: 'bad-url' }
+    // a channel page only: /@handle, /channel/UC..., /c/name or /user/name (never a search, a
+    // video or a playlist)
+    const path = new URL(a.url).pathname
+    if (!/^\/(?:@[\w.-]{1,100}|channel\/UC[\w-]{22}|c\/[\w.-]{1,100}|user\/[\w.-]{1,100})\/?(?:videos\/?)?$/.test(path)) return { error: 'bad-url' }
     return { source: { ...common, type: 'youtube', method: 'youtube', kind: 'video', org: 'YouTube', weight: 0.6 } }
   }
   if (a.type === 'feed' && yt) {

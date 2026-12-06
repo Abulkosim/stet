@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { openDb } from './db.ts'
 import { paths } from './config.ts'
 import { fetchFullText } from './fullText.ts'
+import { readMediaAsText } from './media.ts'
 import { sha256, writeAtomic, permalink } from './util.ts'
 import { metaOf, type ItemRow } from './items.ts'
 import { sourceLine } from './kinds.ts'
@@ -26,6 +27,8 @@ export interface TextRec {
   evidence: Evidence | null
   content_hash: string | null
   page_title: string | null
+  page_site?: string | null // og:site_name (display data)
+  page_byline?: string | null // the page's author line (display data)
   page_date: string | null
   links: string | null
   fetched_at: string
@@ -118,6 +121,8 @@ export async function ensureText(r: ItemRow, source: Source, now: Date): Promise
   let ft
   try {
     ft = await fetchFullText(rowToItem(r), source)
+    // a feed entry that redirected to a post or a video: the same reader as for a sent link
+    if (!ft.ok && ft.mediaUrl) ft = await readMediaAsText(r, ft.mediaUrl, now)
   } catch (e: any) {
     ft = { ok: false, method: 'error', reason: String(e?.code ?? e?.name ?? 'error').slice(0, 60), textLen: 0, text: '' } as any
   }
@@ -137,12 +142,14 @@ export async function ensureText(r: ItemRow, source: Source, now: Date): Promise
     content_hash: r.content_hash,
     page_title: ft.pageTitle ?? null,
     page_date: ft.pageDate ?? null,
+    page_site: ft.pageSite ?? null,
+    page_byline: ft.pageByline ?? null,
     links: JSON.stringify(ft.links ?? []),
     fetched_at: now.toISOString(),
   }
   db.prepare(
-    `INSERT OR REPLACE INTO texts (item_id, url, ok, method, reason, status, chars, file, digest, evidence, content_hash, page_title, page_date, links, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(rec.item_id, rec.url, rec.ok, rec.method, rec.reason, ft.status ?? null, rec.chars, rec.file, rec.digest, rec.evidence, rec.content_hash, rec.page_title, rec.page_date, rec.links, rec.fetched_at)
+    `INSERT OR REPLACE INTO texts (item_id, url, ok, method, reason, status, chars, file, digest, evidence, content_hash, page_title, page_date, page_site, page_byline, links, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(rec.item_id, rec.url, rec.ok, rec.method, rec.reason, ft.status ?? null, rec.chars, rec.file, rec.digest, rec.evidence, rec.content_hash, rec.page_title, rec.page_date, rec.page_site ?? null, rec.page_byline ?? null, rec.links, rec.fetched_at)
   return rec
 }
 
