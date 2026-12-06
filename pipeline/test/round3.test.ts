@@ -486,8 +486,12 @@ test('F7: a lead-in that points back is dropped; a sentence opening mid-thought 
 
 test('F5/F7 (after live run 4): a bare comparison and "the feature" fail in code; a sentence ends before a handle', () => {
   const r: any = { failures: [], codes: [], flags: [] }
-  checkReferents({ whatChanged: 'Google calls the feature durable caching. Critical systems will finish the migration earlier.', why: 'The reconnect in opencode 2.4.5 skips a server that is gone.', details: [] } as any, r)
+  checkReferents({ whatChanged: 'Google calls the feature durable caching. Critical systems will finish the migration earlier.', why: 'The reconnect skips a server that is gone.', details: [] } as any, r)
   assert.equal(r.codes.filter((c: any) => c.code === 'dangling-referent').length, 3)
+  // T1: a definite phrase that names its own subject ("the reconnect in opencode 2.4.5") does not lean
+  const own: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'x y z.', why: 'The reconnect in opencode 2.4.5 skips a server that is gone.', details: [] } as any, own)
+  assert.equal(own.codes.length, 0)
   assert.equal(postTitle('GLM-5.4 scores 42 on the Index, up 10 points at the same cost per task. @Zai_org has just released GLM-5.4', { max: 300 }), 'GLM-5.4 scores 42 on the Index, up 10 points at the same cost per task')
 })
 
@@ -730,4 +734,41 @@ test('S2: fact first, then reading: a source-terms rewrite that reads badly gets
   assert.equal(v.sourceTerms, 'writing', 'the fact was fixed, the reading was not yet')
   assert.equal(v.pass, true, JSON.stringify({ f: v.failures, e: v.editorial?.map((x) => x.result) }))
   assert.equal(v.editorial!.at(-1)!.result, 'pass')
+})
+
+// ======================= T1 to T3 =======================
+test('T1: the joint statement\'s real sentences: "The post-quantum ..." is not about a post, and "the cryptographic weaknesses found by Anthropic and OpenAI" names its own subject', () => {
+  const ok: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'Researchers at Anthropic and OpenAI separately found weaknesses in some of the cryptography that protects the internet. The migration of their own systems moves to the first half of 2027.', why: 'Everyone else can address the cryptographic weaknesses found by Anthropic and OpenAI by taking the steps the NSA has laid out. The post-quantum cryptography standards rely on different math principles that do not share the same weaknesses.', details: [] } as any, ok)
+  assert.deepEqual(ok.codes, [])
+  const bad: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'Researchers found weaknesses in some cryptography. The post covers two labs.', why: 'The weaknesses were reported to the US government.', details: [] } as any, bad)
+  assert.deepEqual(bad.codes.map((c: any) => [c.code, c.field, c.n]), [['story-meta', 'whatChanged', 2], ['dangling-referent', 'why', 1]])
+})
+
+test('T2: a why sentence that leans on the marked line is cut and the story kept', async () => {
+  const lean = 'The weaknesses were reported to the Acme security team on December 2.'
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: `${body('Acme Widget')} ${lean}` })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const { out } = await run([c, other], [c.storyId, other.storyId], {}, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode')) return { ...r, why: `${lean} ${r.why}`, claims: [...r.claims, { field: 'why', sentence: lean, text: 'T1', snippet: lean }] }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === c.storyId)!
+  assert.equal(v.pass, true, JSON.stringify(v.failures))
+  assert.ok(v.pruned?.removed.some((x) => x.field === 'why' && x.verdict === 'dangling-referent'), JSON.stringify(v.pruned))
+  assert.ok(!v.story!.why.includes('The weaknesses'))
+})
+
+test('T3: a release or changelog entry is read whole for its tier: Claude Code 2.1.337 (a new exit code) is tier 0, Copilot Browser Use ("in preview") tier 3; one preview line of opencode 2.4.5 does not make the release tier 3', async () => {
+  const { tierText, consequenceTier } = await import('../src/tiers.ts')
+  const fx = JSON.parse(readFileSync(new URL('./fixtures/tier-texts.json', import.meta.url), 'utf8')).texts
+  const tier = (t: any, whole: boolean) => consequenceTier(tierText(t.title, t.body, whole), { firstParty: true, whole, entry: whole && t.kind === 'changelog' })
+  const [cc, copilot, oc] = fx
+  assert.deepEqual([tier(cc, false), tier(copilot, false)], [2, 2], 'the opening alone missed both')
+  assert.deepEqual([tier(cc, true), tier(copilot, true), tier(oc, true)], [0, 3, 2])
 })

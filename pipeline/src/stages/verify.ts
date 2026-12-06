@@ -235,23 +235,25 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
     const next = await pruneUnsupported(ctx, c, inp, s, out, v)
     if (next) s = next
   }
-  // F5: a sentence of what changed or the details that leans on the marked line is cut, not the
-  // story (the marked line already says it); a first sentence of why goes to the loop below
-  if (s.kind === 'writing') {
-    // C3: a sentence about the story itself ("The story covers ...") goes the same way, in why too
-    const lean = s.codes.filter((x) => !!x.n && ((x.code === 'dangling-referent' && (x.field === 'whatChanged' || x.field === 'details')) || (x.code === 'story-meta' && (x.field === 'whatChanged' || x.field === 'details' || x.field === 'why'))))
+  // F5, C3, T2: a sentence that leans on the marked line or talks about the story itself is cut,
+  // not the story, in what changed, why or the details; the story fails on it only when a field
+  // would be left empty (then the rewrite below runs). Tried before, during and after the rewrites.
+  const LEAN = new Set(['dangling-referent', 'story-meta'])
+  const pruneLeaning = async () => {
+    if (s.kind !== 'writing') return false
+    const lean = s.codes.filter((x) => !!x.n && LEAN.has(x.code) && (x.field === 'whatChanged' || x.field === 'details' || x.field === 'why'))
     const rest = s.codes.filter((x) => !lean.includes(x))
-    if (lean.length && rest.every((x) => !!x.field && LOOP_FIELDS.has(x.field))) {
-      const d = dropSentences(s.draft, lean.map((x) => ({ field: x.field!, n: x.n! })))
-      if (splitSentences(d.whatChanged).length && splitSentences(d.why).length) {
-        const brief = !fitsFull(d)
-        const next = await check(ctx, c, brief ? { ...inp, jctx: { ...inp.jctx, brief: true } } : inp, brief ? briefForm(d) : d, `verify ${c.storyId} (sentences that lean on the marked line cut)`, out, v)
-        v.pruned = { removed: lean.map((x) => ({ field: x.field!, n: x.n!, verdict: x.code })), form: brief ? 'brief' : 'full', result: next.kind }
-        if (brief && next.kind === 'pass') v.form = 'brief'
-        s = next
-      }
-    }
+    if (!lean.length || !rest.every((x) => !!x.field && LOOP_FIELDS.has(x.field))) return false
+    const d = dropSentences(s.draft, lean.map((x) => ({ field: x.field!, n: x.n! })))
+    if (!splitSentences(d.whatChanged).length || !splitSentences(d.why).length) return false
+    const brief = !fitsFull(d)
+    const next = await check(ctx, c, brief ? { ...inp, jctx: { ...inp.jctx, brief: true } } : inp, brief ? briefForm(d) : d, `verify ${c.storyId} (sentences that lean on the marked line cut)`, out, v)
+    v.pruned = { removed: [...(v.pruned?.removed ?? []), ...lean.map((x) => ({ field: x.field!, n: x.n!, verdict: x.code }))], form: brief ? 'brief' : 'full', result: next.kind }
+    if (brief && next.kind === 'pass') v.form = 'brief'
+    s = next
+    return true
   }
+  await pruneLeaning()
   // writing failures in the headline or why: up to three rewrites of those two fields
   const readingRewrite = async (k: number, labelNote = '') => {
     const asked = s.codes
@@ -272,7 +274,11 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
   }
   if (s.kind === 'writing' && inHeadlineOrWhy(s.codes)) {
     v.editorial = []
-    for (let k = 0; k < 3 && s.kind !== 'pass' && inHeadlineOrWhy(s.codes); k++) if (!(await readingRewrite(k))) break
+    for (let k = 0; k < 3 && s.kind !== 'pass' && inHeadlineOrWhy(s.codes); k++) {
+      if (await pruneLeaning()) continue
+      if (!(await readingRewrite(k))) break
+    }
+    await pruneLeaning()
   }
   // R2: a marked line, its struck words or a why sentence the verifier found not stated gets one
   // targeted rewrite in the source's own terms (no added qualifier, no wider subject), with the
@@ -293,7 +299,9 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
         v.sourceTerms = next.kind
         s = next
         // S2: fact first, then reading: a rewrite that fixed the fact but reads badly gets one reading rewrite
+        await pruneLeaning()
         if (s.kind === 'writing' && inHeadlineOrWhy(s.codes)) await readingRewrite(v.editorial.length, ', after the source-terms rewrite')
+        await pruneLeaning()
       } catch (e: any) {
         v.editorial.push({ failures: asked, model: null, cached: false, headline: s.draft.headline, why: s.draft.why, result: 'error', error: `writer-${e?.code ?? 'error'}` })
         v.sourceTerms = 'error'

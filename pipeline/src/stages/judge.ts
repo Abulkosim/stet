@@ -807,11 +807,12 @@ export function checkAttributionRepeats(d: StoryDraft, r: JudgeResult) {
 }
 
 /** F5: a field's first sentence leans on a thing named only elsewhere ("earlier than that"). */
-const DANGLING = /\bthan (?:that|this|those|these)\b|\b(?:this|that) (?:same )?(?:change|update|move|deadline|plan)\b|^(?:it|this|that|these|those|they|such)\b|^the (?:\w+ )?(?:feature|change|update|release|fix|reconnect|move|migration|weakness(?:es)?|findings?|issue|problem|flag|setting)\b|\b(?:the|these) (?:\w+ )?(?:weaknesses|findings)\b|\bcalls? (?:the|this) (?:feature|change|update)\b/i
+const DANGLING = /\bthan (?:that|this|those|these)\b|\b(?:this|that) (?:same )?(?:change|update|move|deadline|plan)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|^(?:it|this|that|these|those|they|such)\b|^the (?:\w+ )?(?:feature|change|update|release|fix|reconnect|move|migration|weakness(?:es)?|findings?|issue|problem|flag|setting)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\b(?:the|these) (?:\w+ )?(?:weaknesses|findings)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\bcalls? (?:the|this) (?:feature|change|update)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)/i
+/** a noun phrase that names its own subject ("the weaknesses found by ...", "the migration of ...") does not lean */
 /** C2: a noun phrase that points back at the marked line, in any sentence of what changed or the details. */
-const POINTS_BACK = /^the (?:\w+ )?(?:feature|change|update|move|migration|weakness(?:es)?|findings?)\b|\bcalls? (?:the|this) (?:feature|change|update)\b/i
+const POINTS_BACK = /^the (?:\w+ )?(?:feature|change|update|move|migration|weakness(?:es)?|findings?)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)|\bcalls? (?:the|this) (?:feature|change|update)(?![-\w])(?!\s+(?:found|in|of|that|which|from|by|at|on|for)\b)/i
 /** C3: a sentence about the story or the page rather than the change. */
-const STORY_META = /^(?:the|this) (?:story|entry|article|piece|summary|changelog entry|post)\b|\b(?:this|the) story (?:covers|is about|describes)\b|\bposted the (?:entry|changelog entry)\b/i
+const STORY_META = /^(?:the|this) (?:story|entry|article|piece|summary|changelog entry|post)(?![-\w])|\b(?:this|the) story (?:covers|is about|describes)\b|\bposted the (?:entry|changelog entry)\b/i
 /** A comparison whose other side only the marked line gives: "will finish the migration earlier." */
 const BARE_COMPARISON = /\b(?:earlier|later|sooner|faster|slower|cheaper|longer|shorter)\s*[.;]$/i
 export function checkReferents(d: StoryDraft, r: JudgeResult) {

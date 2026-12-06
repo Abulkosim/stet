@@ -8,11 +8,11 @@
 import type { Source } from './types.ts'
 import { getItem, metaOf, type ItemRow } from './items.ts'
 import { readByDigest } from './texts.ts'
-import { isPost } from './kinds.ts'
+import { isPost, itemKind } from './kinds.ts'
 
 export type Tier = 0 | 1 | 2 | 3
 
-const MUST = /\b(deprecat\w*|breaking change\w*|no longer (?:supported|available|works?|accepts?|allowed|runs?)|will (?:stop|be removed|be retired|be deprecated|require)|stops? working|(?:removes?|removed|drops?|dropped|ends?) support|end of life|sunset\w*|shut(?:s|ting)? down|retire[sd]?|retiring|expir(?:e|es|ed|ing|y|ation)|deadline|now requires?|requires? (?:all|every|new|expiring|that)|must (?:now|be (?:updated|rotated|migrated)|migrate|update|rotate|re-?authenticate|upgrade)|opt[- ]out|now defaults? to|default (?:is now|changes?|changed)|changes? the default|exits? (?:with )?(?:code )?[1-9]\b|migrate (?:by|before)|cve-\d+|security (?:fix|update|advisory|patch))\b/i
+const MUST = /\b(deprecat\w*|breaking change\w*|no longer (?:supported|available|works?|accepts?|allowed|runs?)|will (?:stop|be removed|be retired|be deprecated|require)|stops? working|(?:removes?|removed|drops?|dropped|ends?) support|end of life|sunset\w*|shut(?:s|ting)? down|retire[sd]?|retiring|expir(?:e|es|ed|ing|y|ation)|deadline (?:is|of|for)\b|now requires?|requires? (?:all|every|new|expiring|that)|must (?:now|be (?:updated|rotated|migrated)|migrate|update|rotate|re-?authenticate|upgrade)|opt[- ]out|now defaults? to|default (?:is now|changes?|changed)|changes? the default|exits? (?:with )?(?:code )?[1-9]\b|migrate (?:by|before)|cve-\d+|security (?:fix|update|advisory|patch))\b/i
 const DATED = /\b(from|on|by|until|before|starting|after) (january|february|march|april|may|june|july|august|september|october|november|december) \d|\b(tomorrow|20\d\d-\d\d-\d\d)\b|\bfirst half of 20\d\d\b/i
 const COST = /\b(price[sd]?|pricing|costs?|billing|billed|discount\w*|cheaper|free tier|per 1M|credits?|fees?|free of charge|rate limits?|quotas?|usage limits?|limits? (?:raised|increased|lowered|doubled)|(?:now )?available to (?:all|free|pro|team|enterprise|every)\b|generally available|waitlist)\b|\$\d/i
 export const LISTING = /\b(now available (in|on|through) (the )?[A-Z]\S*|is live on|featured model|model picker|adds? (the )?\S+ (model|models)( to)?|joins? (the )?catalog|you can call it on|model string|(pricing|price), context window)\b/i
@@ -23,21 +23,30 @@ const RELAY = /\b(the (team|authors|researchers) (found|show|showed|ran|report|r
 const OWN = /\b(our (paper|study|work|team|model|research)|we (found|ran|show|showed|measured|tested|release|released|propose))\b/i
 
 /** The words a tier is read from: the title and the opening of the fetched text. */
-export function tierText(title: string, body: string): string {
-  return `${title}. ${body.replace(/^(Title|Source|Published|URL|Version|Sitemap[^:]*):.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 700)}`
+export function tierText(title: string, body: string, whole = false): string {
+  const t = body.replace(/^(Title|Source|Published|URL|Version|Sitemap[^:]*):.*$/gm, '').replace(/\s+/g, ' ').trim()
+  return `${title}. ${whole ? t : t.slice(0, 700)}`
 }
 
-export function consequenceTier(text: string, o: { firstParty: boolean; relay?: boolean } = { firstParty: true }): Tier {
+export function consequenceTier(text: string, o: { firstParty: boolean; relay?: boolean; whole?: boolean; entry?: boolean } = { firstParty: true }): Tier {
   if (o.relay) return 3
   if (MUST.test(text)) return 0
-  const listing = LISTING.test(text)
+  // a listing is what the entry is about: from a release's opening, never one line of its many
+  const listing = LISTING.test(o.whole && !o.entry ? text.slice(0, 800) : text)
+  // T3: a changelog entry or a release is read whole for a requirement, a default or a cost; "in
+  // preview" counts wherever a single changelog entry says it, never from one line of a release's many
+  const lead = o.entry ? text : text.slice(0, 240)
   // someone else's measurement of a price or a limit is a benchmark, not a change in what the reader pays
   const research = RESEARCH.test(text.slice(0, 240))
   if (!o.firstParty && (research || listing)) return 3
-  if (COST.test(text) && !listing && !PREVIEW.test(text.slice(0, 200))) return 1
-  if (listing || research || PREVIEW.test(text.slice(0, 240))) return 3
+  const preview = PREVIEW.test(o.entry ? text : text.slice(0, 200))
+  if (COST.test(text) && !listing && !preview) return 1
+  if (listing || research || PREVIEW.test(lead)) return 3
   return o.firstParty ? 2 : 3
 }
+
+/** T3: a changelog entry or a release, whose every line is a change: read whole for its tier. */
+export const WHOLE_KINDS = new Set(['changelog', 'release'])
 /** Inside a tier, a dated must-act change first. */
 export const datedFirst = (text: string) => (MUST.test(text) && DATED.test(text) ? 0 : 1)
 export const isMustAct = (text: string) => MUST.test(text)
@@ -92,8 +101,10 @@ export function candidateFacts(c: { primary: string; title: string; binding?: { 
   const r = getItem(c.primary)
   const src = r ? sourceById.get(r.source_id) : undefined
   const body = readByDigest(c.binding?.digest) || r?.content_text || r?.summary_text || ''
-  const text = tierText(c.title, body)
+  const whole = !!r && !!src && WHOLE_KINDS.has(itemKind(r, src))
+  const text = tierText(c.title, body, whole)
   const firstParty = !!r && isFirstParty(r, src, firstPartyIndex(sourceById))
   const relay = !!r && isRelay(r, src, body.slice(0, 3000))
-  return { tier: consequenceTier(text, { firstParty, relay }), firstParty, relay, dated: datedFirst(text) as 0 | 1 }
+  const entry = whole && itemKind(r!, src!) === 'changelog'
+  return { tier: consequenceTier(text, { firstParty, relay, whole, entry }), firstParty, relay, dated: datedFirst(text) as 0 | 1 }
 }
