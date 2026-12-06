@@ -1,6 +1,6 @@
 # X access: feasibility
 
-Date: 2026-12-05. Two independent investigations: live tests by an Opus agent from this server (Hetzner IP, no account, no cookies, no keys), and web research by Codex. They agree on every main point. This file is the harness's merge of both; raw outcomes are in `results.json`, `crosspost.json` and `raw/`.
+Date: 2026-12-05. Two independent investigations: live tests by an Opus agent from this server (datacenter IP, no account, no cookies, no keys), and web research by Codex. They agree on every main point. This file is the harness's merge of both; raw outcomes are in `results.json`, `crosspost.json` and `raw/`.
 
 Reproduce (Node 24, no dependencies, about 200 unauthenticated requests, about 6 minutes):
 

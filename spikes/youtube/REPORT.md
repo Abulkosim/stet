@@ -1,6 +1,6 @@
 # YouTube: ingestion spike
 
-Date: 2026-12-05, 21:26 to 22:39 UTC, from this server (Hetzner, IPv4 and IPv6). Tools in default configuration: yt-dlp 2026.11.23, youtube-transcript-api 1.2.6. No cookies, no login, no proxy, no API key. Written by the harness from the agent's findings; every number is in `results.json` under `summary`.
+Date: 2026-12-05, 21:26 to 22:39 UTC, from this server (a datacenter VPS, IPv4 and IPv6). Tools in default configuration: yt-dlp 2026.11.23, youtube-transcript-api 1.2.6. No cookies, no login, no proxy, no API key. Written by the harness from the agent's findings; every number is in `results.json` under `summary`.
 
 Reproduce (Node 24 and `uv`; about 60 minutes):
 

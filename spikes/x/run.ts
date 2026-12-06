@@ -58,7 +58,7 @@ const stripTags = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+
 // react-tweet token formula (vercel/react-tweet, packages/react-tweet/src/api/fetch-tweet.ts)
 const synToken = (id: string) => ((Number(id) / 1e15) * Math.PI).toString(6 ** 2).replace(/(0+|\.)/g, '');
 
-const results: any = { startedAt: new Date().toISOString(), host: 'Hetzner datacenter IP (not residential)', sections: {} };
+const results: any = { startedAt: new Date().toISOString(), host: 'datacenter IP (not residential)', sections: {} };
 
 // ---------- 1. syndication tweet-result (single post) ----------
 async function syndicationPosts() {
