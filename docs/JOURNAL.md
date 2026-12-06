@@ -29,3 +29,4 @@
 - Lesson: the builders' own walk passed every time and the reviewers still found serious defects by taking paths the walk did not (offline in-app navigation, re-saving on Saved, the opened sources list). Every later fix had to add a check that failed first.
 - Lesson: a `codex exec` started from a background shell can hang on "Reading additional input from stdin". Always close stdin with `< /dev/null`.
 - Cost of the model for one edition: about $1 to $2 at list price on a normal day, free on a rerun, about $3 after a prompt change.
+- Thin slice merged (PR 3). Next: put it on the owner's phone (hosting is the owner's call), then widen: X links and YouTube feeds, The rest, Settings, a schedule at the edition time.
