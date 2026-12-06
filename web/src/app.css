@@ -214,6 +214,8 @@ code.nb .unit { display: inline; }
 .trim-title code .unit, .trim-title code.nb .unit.unit { display: inline; }
 .glue { white-space: nowrap; }
 .glue > code:not(.nb), .glue .unit { white-space: normal; }
+/* but short code glued to its full stop still never breaks at the normal size */
+.glue code.nb .unit { white-space: nowrap; }
 /* short code keeps its break points for large text only (see the container query below) */
 code.nb wbr { display: none; }
 .nb { white-space: nowrap; }
@@ -232,6 +234,7 @@ main { container: col / inline-size; }
 @container col (max-width: 15em) {
   code.nb { white-space: normal; }
   code.nb .unit.unit { display: inline-block; }
+  .glue code.nb .unit { white-space: normal; }
   code.nb wbr { display: inline; }
 }
 
@@ -617,7 +620,7 @@ html:not([data-offline]) .notice--offline { display: none; }
 .more-body blockquote footer { margin-top: 8px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); }
 .sources { font: 400 0.875rem/1.4 var(--sans); }
 .sources li + li { margin-top: 4px; }
-.sources a { text-wrap: wrap; display: inline-block; min-width: 44px; min-height: 44px; padding-block: calc((44px - 1.4em) / 2); }
+.sources a { text-wrap: wrap; overflow-wrap: break-word; display: inline-block; max-width: 100%; min-width: 44px; min-height: 44px; padding-block: calc((44px - 1.4em) / 2); }
 .sources li > span { display: block; margin-top: -8px; font-size: 0.8125rem; color: var(--ink-3); }
 
 @media (min-width: 720px) {
