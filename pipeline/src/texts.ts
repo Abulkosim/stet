@@ -1,13 +1,17 @@
-// Fetched texts: one file per item under data/texts/, a row per item in the texts table.
-// A text is fetched once per item and again only when the item's content hash changes.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+// Fetched texts. A body is stored once under its content digest (data/texts/<sha256>.txt) and
+// never overwritten, so the text a past verdict cites stays on disk. The texts table holds, per
+// item, the latest fetch: which URL was read, how (method), what the text is (evidence) and the
+// digest of the body. A text is fetched again when the item's content hash or URL changes.
+import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDb } from './db.ts'
 import { paths } from './config.ts'
 import { fetchFullText } from './fullText.ts'
-import { sha1 } from './util.ts'
+import { sha256, writeAtomic } from './util.ts'
 import type { ItemRow } from './items.ts'
 import type { Item, Source } from './types.ts'
+
+export type Evidence = 'full' | 'partial' | 'listing'
 
 export interface TextRec {
   item_id: string
@@ -16,7 +20,9 @@ export interface TextRec {
   method: string | null
   reason: string | null
   chars: number
-  file: string | null
+  file: string | null // relative to data/texts/
+  digest: string | null // sha256 of the body
+  evidence: Evidence | null
   content_hash: string | null
   page_title: string | null
   page_date: string | null
@@ -24,7 +30,18 @@ export interface TextRec {
   fetched_at: string
 }
 
-const fileFor = (itemId: string) => `${itemId.replace(/[^a-zA-Z0-9.-]+/g, '-').slice(0, 80)}-${sha1(itemId).slice(0, 8)}.txt`
+/** What a story's primary text is bound to: written in fulltext, required at write, judge and publish. */
+export interface TextBinding {
+  itemId: string
+  url: string
+  method: string
+  digest: string
+  file: string
+  evidence: Evidence
+  chars: number
+}
+
+export const fileForDigest = (digest: string) => `${digest}.txt`
 
 export function rowToItem(r: ItemRow): Item {
   return {
@@ -50,27 +67,50 @@ export function getText(itemId: string): TextRec | undefined {
   return openDb().prepare('SELECT * FROM texts WHERE item_id = ?').get(itemId) as unknown as TextRec | undefined
 }
 
+/** A stored body by digest; empty when it is missing or its bytes do not match the digest. */
+export function readByDigest(digest: string | null | undefined): string {
+  if (!digest || !/^[0-9a-f]{64}$/.test(digest)) return ''
+  const f = join(paths.texts, fileForDigest(digest))
+  if (!existsSync(f)) return ''
+  const body = readFileSync(f, 'utf8')
+  return sha256(body) === digest ? body : ''
+}
+
 export function readText(rec: TextRec | undefined): string {
-  if (!rec?.ok || !rec.file) return ''
-  const f = join(paths.texts, rec.file)
-  return existsSync(f) ? readFileSync(f, 'utf8') : ''
+  if (!rec?.ok) return ''
+  return readByDigest(rec.digest)
+}
+
+export function bindingOf(rec: TextRec | undefined): TextBinding | null {
+  if (!rec?.ok || !rec.digest || !rec.file || !rec.method || !rec.evidence) return null
+  return { itemId: rec.item_id, url: rec.url, method: rec.method, digest: rec.digest, file: rec.file, evidence: rec.evidence, chars: rec.chars }
+}
+
+/** Store a body under its digest. Never overwrites: the same digest is the same bytes. */
+export function storeBody(text: string): { digest: string; file: string } {
+  const digest = sha256(text)
+  const file = fileForDigest(digest)
+  const f = join(paths.texts, file)
+  if (!existsSync(f) || readByDigest(digest) === '') writeAtomic(f, text)
+  return { digest, file }
 }
 
 /** Fetch (or reuse) the primary text of an item. Never throws. */
 export async function ensureText(r: ItemRow, source: Source, now: Date): Promise<TextRec> {
   const db = openDb()
   const have = getText(r.id)
-  if (have && have.content_hash === r.content_hash && (have.ok ? existsSync(join(paths.texts, have.file!)) : Date.parse(have.fetched_at) > now.getTime() - 6 * 3600e3)) return have
+  // reuse only a fetch of the same URL for the same content, whose body is still intact
+  const sameInput = have && have.content_hash === r.content_hash && have.url === r.url
+  if (sameInput && (have.ok ? readText(have) !== '' : Date.parse(have.fetched_at) > now.getTime() - 6 * 3600e3)) return have
   let ft
   try {
     ft = await fetchFullText(rowToItem(r), source)
   } catch (e: any) {
-    ft = { ok: false, method: 'error', reason: String(e?.message ?? e).slice(0, 200), textLen: 0, text: '' } as any
+    ft = { ok: false, method: 'error', reason: String(e?.code ?? e?.name ?? 'error').slice(0, 60), textLen: 0, text: '' } as any
   }
   const text: string = ft.text ?? ''
   const ok = ft.ok && text.length > 0
-  const file = ok ? fileFor(r.id) : null
-  if (ok) writeFileSync(join(paths.texts, file!), text)
+  const stored = ok ? storeBody(text) : null
   const rec: TextRec = {
     item_id: r.id,
     url: r.url,
@@ -78,7 +118,9 @@ export async function ensureText(r: ItemRow, source: Source, now: Date): Promise
     method: ft.method ?? null,
     reason: ft.reason ?? null,
     chars: ok ? text.length : 0,
-    file,
+    file: stored?.file ?? null,
+    digest: stored?.digest ?? null,
+    evidence: ok ? (ft.evidence ?? 'partial') : null,
     content_hash: r.content_hash,
     page_title: ft.pageTitle ?? null,
     page_date: ft.pageDate ?? null,
@@ -86,26 +128,41 @@ export async function ensureText(r: ItemRow, source: Source, now: Date): Promise
     fetched_at: now.toISOString(),
   }
   db.prepare(
-    `INSERT OR REPLACE INTO texts (item_id, url, ok, method, reason, status, chars, file, content_hash, page_title, page_date, links, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(rec.item_id, rec.url, rec.ok, rec.method, rec.reason, ft.status ?? null, rec.chars, rec.file, rec.content_hash, rec.page_title, rec.page_date, rec.links, rec.fetched_at)
+    `INSERT OR REPLACE INTO texts (item_id, url, ok, method, reason, status, chars, file, digest, evidence, content_hash, page_title, page_date, links, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(rec.item_id, rec.url, rec.ok, rec.method, rec.reason, ft.status ?? null, rec.chars, rec.file, rec.digest, rec.evidence, rec.content_hash, rec.page_title, rec.page_date, rec.links, rec.fetched_at)
   return rec
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** A date in words at the precision it was given; null when it cannot be stated honestly. */
 export function dateWords(iso: string | null, precision?: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
   if (precision === 'month') return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`
+  if (precision === 'time' || precision === 'day') return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`
+  return null
+}
+
+/** A publication date the edition may carry: only a real time or day, never a month or a sitemap lastmod. */
+export function publishedForEdition(iso: string | null, precision: string | null): string | undefined {
+  if (!iso || Number.isNaN(Date.parse(iso))) return undefined
+  return precision === 'time' || precision === 'day' ? iso : undefined
 }
 
 /** The text a writer sees and the judge checks: a metadata header from the fetch, then the body. */
 export function withHeader(r: ItemRow, source: Source, rec: TextRec | undefined, body: string): string {
   const title = rec?.page_title && source.method === 'html-list' ? rec.page_title : r.title
   const lines = [`Title: ${title}`, `Source: ${source.name}`]
-  const pub = dateWords(r.published ?? rec?.page_date ?? null, r.published ? r.date_precision : 'day')
-  if (pub) lines.push(`Published: ${pub}`)
+  if (r.date_precision === 'lastmod') {
+    const lm = r.published ? new Date(r.published) : null
+    if (lm && !Number.isNaN(lm.getTime())) lines.push(`Sitemap last modified (not a publication date): ${MONTHS[lm.getUTCMonth()]} ${lm.getUTCDate()}, ${lm.getUTCFullYear()}`)
+    const pd = dateWords(rec?.page_date ?? null, 'time')
+    if (pd) lines.push(`Published: ${pd}`)
+  } else {
+    const pub = r.published ? dateWords(r.published, r.date_precision) : dateWords(rec?.page_date ?? null, 'time')
+    if (pub) lines.push(`Published: ${pub}`)
+  }
   if (r.version) lines.push(`Version: ${r.version}`)
   lines.push(`URL: ${r.url}`)
   return `${lines.join('\n')}\n\n${body}`

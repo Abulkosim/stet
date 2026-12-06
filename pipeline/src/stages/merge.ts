@@ -16,6 +16,7 @@ export interface MergeItem {
   version?: string
   t: number | null // published, ms
   aggregator: boolean // aggregator source or a roundup post
+  attachOnly?: boolean // an undated entry: may join a cluster by product and version, never bridges or seeds one
 }
 
 export interface Edge {
@@ -47,24 +48,40 @@ export const ROUNDUP = /\b(roundup|recap|weekly|the latest .* news|what we annou
 
 const DAY = 86400e3
 
+/** A title that is only a version ("v1.2.3", "ai@7.1.1"): it names no product. */
+export const bareVersionTitle = (t: string) => /^[\w@./-]*?v?\d+(\.\d+)+[\w.+-]*$/i.test(t.trim())
+
+/**
+ * Link keys. An entry of a multi-entry page (a changelog entry, whose canonical URL keeps its
+ * #fragment) is reached only by a link to that exact entry; a link to the whole page reaches no
+ * entry. Shared links keep their fragment: /changes#one and /changes#two are different links.
+ */
+export function linkKeys(corpus: MergeItem[]) {
+  const multiEntry = new Set<string>()
+  for (const it of corpus) if (it.canonicalUrl.includes('#')) multiEntry.add(it.canonicalUrl.split('#')[0])
+  const shared = (l: string) => canonicalUrl(l, undefined, true)
+  const direct = (l: string) => {
+    const c = shared(l)
+    if (!c.includes('#')) return c
+    const page = c.split('#')[0]
+    return multiEntry.has(page) ? c : page
+  }
+  return { shared, direct }
+}
+
 export function buildEdges(corpus: MergeItem[]): Edge[] {
   const edges: Edge[] = []
-  const canonLinks = corpus.map((it) => new Set(it.links.map((x) => canonicalUrl(x))))
+  const keys = linkKeys(corpus)
+  const sharedLinks = corpus.map((it) => new Set(it.links.map(keys.shared)))
+  const directLinks = corpus.map((it) => new Set(it.links.map(keys.direct)))
   const linkFreq = new Map<string, number>()
-  for (const ls of canonLinks) for (const l of ls) linkFreq.set(l, (linkFreq.get(l) ?? 0) + 1)
-  // Links are compared without fragments. An entry of a multi-entry page (a changelog entry,
-  // whose canonical URL keeps its #fragment) is not reached by a link to the whole page: the
-  // spike matched on the page URL, which would join every entry of a changelog that a post
-  // links to. On the spike's data both rules give the same 19 clusters (scripts/slow-twin.ts).
+  for (const ls of sharedLinks) for (const l of ls) linkFreq.set(l, (linkFreq.get(l) ?? 0) + 1)
   const byCanon = new Map<string, number[]>()
-  corpus.forEach((it, i) => {
-    if (it.canonicalUrl.includes('#')) return
-    byCanon.set(it.canonicalUrl, [...(byCanon.get(it.canonicalUrl) ?? []), i])
-  })
+  corpus.forEach((it, i) => byCanon.set(it.canonicalUrl, [...(byCanon.get(it.canonicalUrl) ?? []), i]))
   for (let i = 0; i < corpus.length; i++) {
     const A = corpus[i]
-    const la = canonLinks[i]
-    for (const l of la) for (const j of byCanon.get(l) ?? []) if (j !== i && corpus[j].sourceId !== A.sourceId) edges.push({ a: i, b: j, key: 'links-to', detail: l, strong: true })
+    for (const l of directLinks[i]) for (const j of byCanon.get(l) ?? []) if (j !== i && corpus[j].sourceId !== A.sourceId) edges.push({ a: i, b: j, key: 'links-to', detail: l, strong: true })
+    const la = sharedLinks[i]
     const ta = titleTokens(A.title)
     const ea = entities(A.title)
     for (let j = i + 1; j < corpus.length; j++) {
@@ -72,12 +89,14 @@ export function buildEdges(corpus: MergeItem[]): Edge[] {
       if (B.sourceId === A.sourceId) continue // never merge inside one source
       if (A.canonicalUrl === B.canonicalUrl) edges.push({ a: i, b: j, key: 'same-canonical-url', detail: A.canonicalUrl, strong: true })
       if (A.product && A.version && A.product === B.product && A.version === B.version) edges.push({ a: i, b: j, key: 'product+version', detail: `${A.product}@${A.version}`, strong: true })
-      const shared = [...la].filter((l) => !BORING.test(l) && !ASSET.test(l) && (linkFreq.get(l) ?? 0) <= 3 && canonLinks[j].has(l))
+      const shared = [...la].filter((l) => !BORING.test(l) && !ASSET.test(l) && (linkFreq.get(l) ?? 0) <= 3 && sharedLinks[j].has(l))
       if (shared.length) edges.push({ a: i, b: j, key: 'shared-outbound-link', detail: shared[0], strong: true })
       const close = A.t && B.t ? Math.abs(A.t - B.t) <= 3 * DAY : true
       const veryClose = A.t && B.t ? Math.abs(A.t - B.t) <= 2 * DAY : false
       const js = jaccard(ta, titleTokens(B.title))
-      if (veryClose && js >= 0.8) edges.push({ a: i, b: j, key: 'near-identical-title', detail: js.toFixed(2), strong: true })
+      // a bare version names nothing, and two known different products are two stories
+      const titleCanJoin = !bareVersionTitle(A.title) && !bareVersionTitle(B.title) && !(A.product && B.product && A.product !== B.product)
+      if (veryClose && js >= 0.8 && titleCanJoin) edges.push({ a: i, b: j, key: 'near-identical-title', detail: js.toFixed(2), strong: true })
       else if (close && js >= 0.5) edges.push({ a: i, b: j, key: 'title-similarity', detail: js.toFixed(2), strong: false })
       const ent = [...ea].filter((e) => entities(B.title).has(e))
       if (ent.length && (A.t && B.t ? Math.abs(A.t - B.t) <= 7 * DAY : true)) edges.push({ a: i, b: j, key: 'entity-in-title', detail: ent[0], strong: false })
@@ -91,19 +110,32 @@ export function cluster(corpus: MergeItem[], edges = buildEdges(corpus)): Cluste
   const parent = corpus.map((_, i) => i)
   const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x])))
   const isAgg = (i: number) => corpus[i].aggregator
-  for (const e of edges) if (e.strong && !isAgg(e.a) && !isAgg(e.b)) parent[find(e.a)] = find(e.b)
+  const isLate = (i: number) => !!corpus[i].attachOnly
+  // 1. in-window items only: undated attach-only entries take no part in the union
+  for (const e of edges) if (e.strong && !isAgg(e.a) && !isAgg(e.b) && !isLate(e.a) && !isLate(e.b)) parent[find(e.a)] = find(e.b)
   const groups = new Map<number, number[]>()
   corpus.forEach((it, i) => {
-    if (it.aggregator) return
+    if (it.aggregator || it.attachOnly) return
     const r = find(i)
     groups.set(r, [...(groups.get(r) ?? []), i])
   })
   const clusters: Cluster[] = [...groups.values()].map((members) => ({ members, attached: [], keys: [] }))
   const clusterOf = new Map<number, Cluster>()
   for (const c of clusters) for (const m of c.members) clusterOf.set(m, c)
+  // 2. an undated entry joins the one cluster that has its product and version, and nothing else
+  corpus.forEach((it, i) => {
+    if (!it.attachOnly || it.aggregator || !it.product || !it.version) return
+    const target = clusters.find((c) => c.members.some((m) => !corpus[m].attachOnly && corpus[m].product === it.product && corpus[m].version === it.version && corpus[m].sourceId !== it.sourceId))
+    if (target && !target.members.some((m) => corpus[m].sourceId === it.sourceId)) {
+      target.members.push(i)
+      clusterOf.set(i, target)
+      if (!target.keys.includes('product+version')) target.keys.push('product+version')
+    }
+  })
   const attachedSomewhere = new Set<number>()
   for (const e of edges) {
     if (!e.strong) continue
+    if (isLate(e.a) || isLate(e.b)) continue
     if (isAgg(e.a) === isAgg(e.b)) {
       if (!isAgg(e.a)) {
         const c = clusterOf.get(e.a)!
@@ -178,10 +210,9 @@ export async function mergeStage(ctx: RunCtx) {
     version: r.version ?? undefined,
     t: r.published ? Date.parse(r.published) : null,
     aggregator: ctx.sourceById.get(r.source_id)!.role === 'aggregator' || ROUNDUP.test(r.title),
+    attachOnly: !ids.has(r.id),
   }))
-  const attachIds = new Set(attachOnly.map((r) => r.id))
   const clusters = cluster(corpus)
-    .filter((c) => c.members.some((i) => !attachIds.has(corpus[i].id)))
     .map((c) => ({ members: c.members.map((i) => corpus[i].id), attached: c.attached.map((i) => corpus[i].id), keys: c.keys }))
   const out: MergeOut = {
     corpus: corpus.length,

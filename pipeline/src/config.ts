@@ -28,7 +28,8 @@ export interface EditionConfig {
   depth: number // number of stories
   windowHours: number
   candidates: number // clusters kept after ranking
-  model: string // claude CLI model alias
+  model: string // claude CLI model alias for the editor and the writer
+  verifierModel: string // claude CLI model alias for the entailment verifier; a different model from the writer's
   writerTimeoutSec: number
 }
 
@@ -41,7 +42,7 @@ export function loadTopics(): Topic[] {
   return readJson('topics.json').topics
 }
 export function loadEditionConfig(): EditionConfig {
-  const d: EditionConfig = { timezone: 'Asia/Tashkent', time: '07:00', depth: 6, windowHours: 48, candidates: 25, model: 'opus', writerTimeoutSec: 300 }
+  const d: EditionConfig = { timezone: 'Asia/Tashkent', time: '07:00', depth: 6, windowHours: 48, candidates: 25, model: 'opus', verifierModel: 'sonnet', writerTimeoutSec: 300 }
   return { ...d, ...readJson('edition.json') }
 }
 

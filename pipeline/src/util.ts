@@ -1,6 +1,27 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 export const sha1 = (s: string) => createHash('sha1').update(s).digest('hex')
+export const sha256 = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
+
+/** Write a file so a reader sees the old content or the new, never a part. */
+export function writeAtomic(file: string, content: string) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+  writeFileSync(tmp, content)
+  renameSync(tmp, file)
+}
+
+export function isHttpUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || /\s/.test(v)) return false
+  try {
+    const u = new URL(v)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.includes('.')
+  } catch {
+    return false
+  }
+}
 
 export function stripHtml(html: string): string {
   return decodeEntities(
@@ -34,18 +55,39 @@ export function slugify(s: string): string {
     .slice(0, 80)
 }
 
-// ---------- URL canonicalisation (merge key #1) ----------
-const TRACKING = /^(utm_\w+|ref|ref_src|source|fbclid|gclid|mc_cid|mc_eid|s|si|_hsenc|_hsmi|trk)$/i
-export function canonicalUrl(raw: string, base?: string): string {
+// ---------- public permalinks ----------
+// A feed can hand us a link made for one subscriber (?subscriber=alice, ?email=..., ?token=...).
+// At ingestion every item URL becomes a public permalink: only query parameters that identify
+// the page itself are kept; tracking and account parameters are dropped. This permalink is the
+// item's URL everywhere after: lookups, prompts, the edition.
+const IDENTITY_PARAMS = new Set(['id', 'p', 'v', 'page_id', 'story_id', 'item', 'article', 'post', 'slug', 'list', 'tab'])
+export function permalink(raw: string, base?: string): string | null {
   let u: URL
   try {
-    u = new URL(raw.trim(), base)
+    u = new URL(String(raw ?? '').trim(), base)
   } catch {
-    return raw
+    return null
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+  u.username = ''
+  u.password = ''
+  for (const k of [...u.searchParams.keys()]) if (!IDENTITY_PARAMS.has(k.toLowerCase())) u.searchParams.delete(k)
+  return u.toString().replace(/\?$/, '')
+}
+
+// ---------- URL canonicalisation (merge key #1) ----------
+const TRACKING = /^(utm_\w+|ref|ref_src|source|fbclid|gclid|mc_cid|mc_eid|s|si|_hsenc|_hsmi|trk)$/i
+/** Canonical form for comparing URLs. The #fragment is dropped unless keepFragment is set. */
+export function canonicalUrl(raw: string, base?: string, keepFragment = false): string {
+  let u: URL
+  try {
+    u = new URL(String(raw ?? '').trim(), base)
+  } catch {
+    return String(raw ?? '')
   }
   u.protocol = 'https:'
   u.hostname = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^blog\.github\.com$/, 'github.blog')
-  u.hash = ''
+  if (!keepFragment || u.hash === '#') u.hash = ''
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
   u.searchParams.sort()
   let p = u.pathname.replace(/\/(index\.html?|amp)$/i, '/').replace(/\/+$/, '')

@@ -1,14 +1,24 @@
 // Checks that the headless writer is neutral and measures its latency.
-// Usage: node scripts/probe-writer.ts [calls=2]
+// Usage: node scripts/probe-writer.ts [calls=2] [--negative-control]
+// --negative-control runs the writer without CLAUDE_CODE_SESSION_ORIGIN, to show the probe catches
+// the account email reaching the model. This switch exists only here, not in the writer.
 // The model is asked to repeat every instruction and context it received. The probe fails if
 // that contains an email address, text from the user's CLAUDE.md or memory, or any tool other
 // than the structured-output one; or if the arithmetic answer is wrong.
-import { ClaudeCliWriter } from '../src/writer/claudeCli.ts'
+import { ClaudeCliWriter, cleanEnv } from '../src/writer/claudeCli.ts'
 import { loadEditionConfig } from '../src/config.ts'
 
-const n = Number(process.argv[2] ?? 2)
+const negative = process.argv.includes('--negative-control')
+const n = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) ?? 2)
 const cfg = loadEditionConfig()
-const w = new ClaudeCliWriter({ model: cfg.model, timeoutSec: 120 })
+const env = negative
+  ? () => {
+      const e = cleanEnv()
+      delete e.CLAUDE_CODE_SESSION_ORIGIN
+      return e
+    }
+  : undefined
+const w = new ClaudeCliWriter({ model: cfg.model, timeoutSec: 120, env })
 const schema = {
   type: 'object',
   properties: { context: { type: 'array', items: { type: 'string' } }, tools: { type: 'array', items: { type: 'string' } }, product: { type: 'integer' } },

@@ -113,3 +113,61 @@ test('slow twin: the spike clusters are reproduced on its cached data', () => {
   assert.deepEqual(r.missing, [])
   assert.deepEqual(r.extra, [])
 })
+
+// ---------- finding 13: merge keys ----------
+test('finding 13: two products whose releases are both titled v1.2.3 do not merge', () => {
+  const c = [
+    item({ sourceId: 'gh-a', title: 'v1.2.3', product: 'a', version: '1.2.3' }),
+    item({ sourceId: 'gh-b', title: 'v1.2.3', product: 'b', version: '1.2.3' }),
+  ]
+  assert.deepEqual(groups(c), [])
+})
+
+test('finding 13: near-identical titles of two known different products do not merge', () => {
+  const c = [
+    item({ sourceId: 'gh-a', title: 'Release notes for the new streaming API', product: 'a' }),
+    item({ sourceId: 'gh-b', title: 'Release notes for the new streaming API', product: 'b' }),
+  ]
+  assert.deepEqual(groups(c), [])
+})
+
+test('finding 13: entry fragments are kept; links to #one and #two are different links, #one reaches entry one', () => {
+  const c = [
+    item({ sourceId: 's1', title: 'First post about alpha', canonicalUrl: 'https://p1.example/a', links: ['https://changes.example/changes#one'] }),
+    item({ sourceId: 's2', title: 'Second post on beta', canonicalUrl: 'https://p2.example/b', links: ['https://changes.example/changes#two'] }),
+    item({ sourceId: 'cl', title: 'Entry one', canonicalUrl: 'https://changes.example/changes#one' }),
+    item({ sourceId: 'cl', title: 'Entry two', canonicalUrl: 'https://changes.example/changes#three' }),
+  ]
+  assert.deepEqual(groups(c), [['Entry one', 'First post about alpha']])
+})
+
+test('finding 13: a link to the whole changelog page reaches no single entry', () => {
+  const c = [
+    item({ sourceId: 's1', title: 'Post linking the whole page', canonicalUrl: 'https://p1.example/a', links: ['https://changes.example/changes'] }),
+    item({ sourceId: 'cl', title: 'Entry one', canonicalUrl: 'https://changes.example/changes#one' }),
+  ]
+  assert.deepEqual(groups(c), [])
+})
+
+// ---------- finding 14: attach-only items ----------
+test('finding 14: an undated attach-only entry linking two current stories does not join them', () => {
+  const c = [
+    item({ sourceId: 's1', title: 'Story X about caching', canonicalUrl: 'https://x.example/x' }),
+    item({ sourceId: 's2', title: 'Story Y about pricing', canonicalUrl: 'https://y.example/y' }),
+    item({ sourceId: 'cl', title: 'tool 0.9.0', canonicalUrl: 'https://cl.example/CHANGELOG#090', links: ['https://x.example/x', 'https://y.example/y'], product: 'tool', version: '0.9.0', t: null, attachOnly: true }),
+  ]
+  const cl = cluster(c)
+  assert.ok(!cl.some((k) => k.members.includes(0) && k.members.includes(1)))
+  assert.ok(!cl.some((k) => k.members.includes(2)), 'it seeds nothing and joins nothing it has no product and version with')
+})
+
+test('finding 14: an undated entry joins the cluster with its product and version', () => {
+  const c = [
+    item({ sourceId: 'gh', title: 'v2.1.337', product: 'claude-code', version: '2.1.337' }),
+    item({ sourceId: 'docs', title: 'Claude Code 2.1.337', product: 'claude-code', version: '2.1.337', canonicalUrl: 'https://docs.example/changelog#2-1-337' }),
+    item({ sourceId: 'repo', title: 'claude-code 2.1.337', product: 'claude-code', version: '2.1.337', t: null, attachOnly: true, canonicalUrl: 'https://github.com/x/CHANGELOG.md#21337' }),
+  ]
+  const cl = cluster(c)
+  assert.equal(cl.length, 1)
+  assert.deepEqual(cl[0].members.sort(), [0, 1, 2])
+})

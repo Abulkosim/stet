@@ -1,6 +1,5 @@
 // Who a story is about: the names a delta sentence may lead with (amendment 1).
-// From the cluster's sources: the organisation and the product they cover; from the primary
-// title: product and model names (capitalised or versioned words).
+// titleNames finds product and model names in a title (used for reporting and tests).
 import type { Source } from './types.ts'
 
 const NOT_NAMES = new Set(
@@ -27,15 +26,23 @@ export function titleNames(title: string): string[] {
   return [...out].filter((s) => s.length >= 2 && !/^\d+$/.test(s))
 }
 
-export function subjectsFor(members: { source: Source; title: string }[], primaryTitle: string): string[] {
+/**
+ * The names a delta may open with (amendment 1, and the design review): the organisation and the
+ * product of the cluster's own sources, the names a reader recognises. A product's first word
+ * also counts when it is a name on its own ("Gemini" from "Gemini API", "Claude" from "Claude
+ * Code"), so "Gemini Interactions API" opens with an allowed name and "Interactions API" does not.
+ */
+export function subjectsFor(members: { source: Source }[]): string[] {
   const out = new Set<string>()
   for (const m of members) {
-    if (m.source.role === 'aggregator') continue
+    if (!m.source || m.source.role === 'aggregator') continue
     out.add(m.source.org)
-    if (m.source.productName) out.add(m.source.productName)
-    // "Claude Code" also allows "Claude"; "Codex CLI" also "Codex"
-    if (m.source.productName?.includes(' ')) out.add(m.source.productName.split(' ')[0])
+    const p = m.source.productName
+    if (p) {
+      out.add(p)
+      const first = p.split(' ')[0]
+      if (p.includes(' ') && first.length >= 3 && /^[A-Z]/.test(first) && !NOT_NAMES.has(first.toLowerCase())) out.add(first)
+    }
   }
-  for (const n of titleNames(primaryTitle)) if (!/^(v?\d|[\w-]+@\d)/.test(n)) out.add(n) // a bare version is not a subject
   return [...out]
 }

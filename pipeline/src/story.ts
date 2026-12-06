@@ -1,6 +1,6 @@
 // From a candidate to what the writer reads, and from the writer's draft to the contract's Story.
 import { getItem, type ItemRow } from './items.ts'
-import { getText, readText, withHeader } from './texts.ts'
+import { getText, readText, readByDigest, withHeader, publishedForEdition, type TextBinding, type Evidence } from './texts.ts'
 import { subjectsFor } from './subjects.ts'
 import type { RunCtx } from './run.ts'
 import type { Candidate } from './stages/rank.ts'
@@ -16,13 +16,28 @@ export interface StoryText {
   label: string
   itemId: string
   url: string
-  role: string // shown to the writer: "primary, OpenAI news (blog)"
+  role: string // shown to the writer: "primary source, OpenAI news (blog)"
   body: string // header + (possibly cut) text
   chars: number // full fetched length
   truncated: boolean
+  digest: string // sha256 of the stored body (data/texts/<digest>.txt)
+  file: string
+  evidence: Evidence
 }
 
-export function buildTexts(c: Candidate, ctx: RunCtx): StoryText[] {
+export type BoundCandidate = Candidate & { binding: TextBinding | null }
+
+export class BindingError extends Error {}
+
+/**
+ * The texts of a story, primary first as T1. T1 is always the body the full-text stage bound to
+ * the story (by digest); if that body is gone the story cannot be written or judged.
+ */
+export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
+  const b = c.binding
+  if (!b || b.itemId !== c.primary) throw new BindingError('the primary text is not bound to this story')
+  const primaryBody = readByDigest(b.digest)
+  if (!primaryBody) throw new BindingError(`the bound primary text ${b.file} is missing or damaged`)
   const out: StoryText[] = []
   let total = 0
   const bodies: string[] = []
@@ -30,19 +45,25 @@ export function buildTexts(c: Candidate, ctx: RunCtx): StoryText[] {
   const ids = [c.primary, ...c.members.filter((m) => m !== c.primary), ...c.attached.slice(0, 2)]
   for (const id of ids) {
     const r = getItem(id)
-    if (!r) continue
+    if (!r) {
+      if (id === c.primary) throw new BindingError('the primary item is gone')
+      continue
+    }
+    const isPrimary = id === c.primary
     const rec = getText(id)
-    const full = readText(rec)
-    if (!full) continue
+    const full = isPrimary ? primaryBody : readText(rec)
+    const digest = isPrimary ? b.digest : rec?.digest
+    if (!full || !digest) continue
     // the same notes reach us two or three times (a GitHub release, the docs changelog, the repo
     // CHANGELOG.md): one text per version, and no text that repeats another
     const sig = full.replace(/\s+/g, ' ').slice(0, 400)
     const ver = r.version ? `${r.product}@${r.version}` : null
-    if (ver && versions.has(ver)) continue
-    if (bodies.some((b) => b.includes(sig) || sig.includes(b.slice(0, 200)))) continue
+    if (!isPrimary) {
+      if (ver && versions.has(ver)) continue
+      if (bodies.some((x) => x.includes(sig) || sig.includes(x.slice(0, 200)))) continue
+    }
     if (ver) versions.add(ver)
     bodies.push(sig)
-    const isPrimary = id === c.primary
     const cap = Math.min(isPrimary ? PRIMARY_CAP : OTHER_CAP, TOTAL_CAP - total)
     if (cap < 500) break
     const src = ctx.sourceById.get(r.source_id)!
@@ -50,19 +71,28 @@ export function buildTexts(c: Candidate, ctx: RunCtx): StoryText[] {
     const body = truncated ? full.slice(0, cap).replace(/\s+\S*$/, '') : full
     total += body.length
     const role = `${isPrimary ? 'primary source' : src.role === 'aggregator' ? 'commentary' : 'also covered by'}, ${src.name} (${src.kind})`
-    out.push({ label: `T${out.length + 1}`, itemId: id, url: r.url, role, body: withHeader(r, src, rec, body), chars: full.length, truncated })
+    const url = isPrimary ? b.url : rec!.url
+    const headerRec = isPrimary ? (rec && rec.digest === b.digest ? rec : undefined) : rec
+    out.push({
+      label: `T${out.length + 1}`,
+      itemId: id,
+      url,
+      role,
+      body: withHeader({ ...r, url }, src, headerRec, body),
+      chars: full.length,
+      truncated,
+      digest,
+      file: `${digest}.txt`,
+      evidence: isPrimary ? b.evidence : ((rec?.evidence as Evidence) ?? 'partial'),
+    })
   }
   return out
 }
 
+/** Names the delta may open with: the organisation and product of the cluster's own sources. */
 export function subjectsForCandidate(c: Candidate, ctx: RunCtx): string[] {
-  const rows = c.members.map((m) => getItem(m)!).filter(Boolean)
-  // names in the primary title, and in the first sentence of the primary text ("Qwen4-35B-A3B by
-  // the Alibaba Qwen Team is out on Hugging Face!") so the maker, not the host, can lead
-  const first = readText(getText(c.primary)).replace(/\s+/g, ' ').slice(0, 300).split(/(?<=[.!?])\s/)[0] ?? ''
-  const out = subjectsFor(rows.map((r) => ({ source: ctx.sourceById.get(r.source_id)!, title: r.title })), getItem(c.primary)!.title)
-  for (const n of subjectsFor([], first)) if (!out.includes(n)) out.push(n)
-  return out
+  const rows = [...new Set([c.primary, ...c.members])].map((m) => getItem(m)!).filter(Boolean)
+  return subjectsFor(rows.map((r) => ({ source: ctx.sourceById.get(r.source_id)! })))
 }
 
 function noteFor(r: ItemRow, ctx: RunCtx, c: Candidate): string | undefined {
@@ -74,18 +104,29 @@ function noteFor(r: ItemRow, ctx: RunCtx, c: Candidate): string | undefined {
   return undefined
 }
 
-export function sourceRef(r: ItemRow, ctx: RunCtx, note?: string): SourceRef {
+export function sourceRef(r: ItemRow, ctx: RunCtx, note?: string, url = r.url): SourceRef {
   const src = ctx.sourceById.get(r.source_id)!
-  return { name: src.name, kind: src.kind as SourceKind, url: r.url, ...(r.published ? { published: r.published } : {}), ...(note ? { note } : {}) }
+  const published = publishedForEdition(r.published, r.date_precision)
+  return { name: src.name, kind: src.kind as SourceKind, url, ...(published ? { published } : {}), ...(note ? { note } : {}) }
 }
 
-export function assembleStory(d: StoryDraft, c: Candidate, texts: StoryText[], ctx: RunCtx): Story {
+/** Evidence the edition may claim: the bound primary's, and never "full" for a text cut short. */
+export function evidenceFor(t1: StoryText | undefined): Evidence {
+  if (!t1) return 'listing'
+  if (t1.evidence === 'listing') return 'listing'
+  if (t1.truncated || t1.evidence === 'partial') return 'partial'
+  return 'full'
+}
+
+export function assembleStory(d: StoryDraft, c: BoundCandidate, texts: StoryText[], ctx: RunCtx): Story {
   const primary = getItem(c.primary)!
+  const t1 = texts[0]
+  if (!t1 || t1.itemId !== c.primary || !c.binding || t1.digest !== c.binding.digest) throw new BindingError('T1 is not the bound primary text')
   // one reference per source; a release train lists its other versions in the note
   const bySource = new Map<string, ItemRow[]>()
   for (const id of [...c.members, ...c.attached]) {
     const r = getItem(id)
-    if (!r || r.url === primary.url) continue
+    if (!r || r.id === primary.id || r.url === c.binding.url) continue
     bySource.set(r.source_id, [...(bySource.get(r.source_id) ?? []), r])
   }
   const alsoIn: SourceRef[] = []
@@ -98,13 +139,12 @@ export function assembleStory(d: StoryDraft, c: Candidate, texts: StoryText[], c
     alsoIn.push(sourceRef(first, ctx, note))
   }
   // the quote's source is the text it was found in
-  let quote = d.quote?.text ? { ...d.quote } : undefined
+  const quote = d.quote?.text ? { ...d.quote } : undefined
   if (quote) {
     const q = norm(quote.text)
     const t = texts.find((x) => norm(x.body).includes(q))
     if (t) quote.source = ctx.sourceById.get(getItem(t.itemId)!.source_id)!.name
   }
-  const t1 = texts.find((t) => t.itemId === c.primary)
   const s = c.signals
   return {
     id: c.storyId,
@@ -115,24 +155,11 @@ export function assembleStory(d: StoryDraft, c: Candidate, texts: StoryText[], c
     whatChanged: d.whatChanged,
     details: d.details,
     ...(quote ? { quote } : {}),
-    primary: sourceRef(primary, ctx),
+    // the link is the URL whose body was read and bound, never another
+    primary: sourceRef(primary, ctx, undefined, c.binding.url),
     alsoIn,
     ...(s.hnPoints > 0 && s.hnUrl ? { discussion: { points: s.hnPoints, comments: s.hnComments, url: s.hnUrl } } : {}),
-    evidence: t1?.truncated ? 'partial' : 'full',
-    readMinutes: Math.max(1, Math.round((t1?.chars ?? 0) / CHARS_PER_MINUTE)),
-  }
-}
-
-/** The writer's JSON to a draft: an empty quote means none. */
-export function toDraft(o: any): StoryDraft {
-  return {
-    topic: o.topic,
-    headline: (o.headline ?? '').trim(),
-    delta: o.delta,
-    whatChanged: (o.whatChanged ?? '').trim(),
-    why: (o.why ?? '').trim(),
-    details: (o.details ?? []).map((x: string) => x.trim()).filter(Boolean),
-    quote: o.quote?.text?.trim() ? { text: o.quote.text.trim(), source: o.quote.source?.trim() || 'source' } : null,
-    claims: (o.claims ?? []).map((c: any) => ({ ...c, advice: !!c.advice })),
+    evidence: evidenceFor(t1),
+    readMinutes: Math.max(1, Math.round((t1.chars ?? 0) / CHARS_PER_MINUTE)),
   }
 }

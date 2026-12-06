@@ -56,6 +56,10 @@ export interface NoiseOut {
 
 export function noiseStage(ctx: RunCtx) {
   const db = openDb()
+  // this run's own fetch log: counts and floors describe the fetch this edition was made from
+  const log = db.prepare('SELECT source_id, ok, capped FROM fetch_log WHERE run_id = ?').all(ctx.runId) as any[]
+  if (!log.length) throw new Error(`run ${ctx.runId} has no fetch log; run the fetch stage in this run first`)
+  const capped = new Map(log.map((r) => [r.source_id as string, !!r.capped]))
   const items = windowItems(ctx)
   const groups = new Map<string, { reasons: NoiseReason[]; count: number }>()
   for (const it of items) {
@@ -65,27 +69,32 @@ export function noiseStage(ctx: RunCtx) {
     g.reasons.push(it.noise as NoiseReason)
     groups.set(it.source_id, g)
   }
-  // A source that returned a full page with every item in the window was cut by the page size:
-  // its count is a floor.
-  const lastFetch = new Map((db.prepare('SELECT source_id, capped FROM fetch_log WHERE run_id = (SELECT MAX(run_id) FROM fetch_log)').all() as any[]).map((r) => [r.source_id, !!r.capped]))
+  // A source that returned a full page (GitHub: 30) with every item in the window was cut by the
+  // page size: its count is a floor.
   const inWindowBySource = new Map<string, number>()
   for (const it of items) inWindowBySource.set(it.source_id, (inWindowBySource.get(it.source_id) ?? 0) + 1)
-  const noise = [...groups]
-    .map(([sid, g]) => {
-      const src = ctx.sourceById.get(sid)!
-      const total = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE source_id = ? AND last_seen = (SELECT MAX(last_seen) FROM items WHERE source_id = ?)').get(sid, sid) as any).n
-      const atLeast = lastFetch.get(sid) && inWindowBySource.get(sid)! >= total
-      return { label: noiseLabel(src, g.reasons), count: g.count, ...(atLeast ? { atLeast: true } : {}) }
-    })
-    .sort((a, b) => b.count - a.count)
-  const urlKey = (u: string) => decodeURIComponent(u).split('?')[0].replace(/\/$/, '')
-  const sourcesRead = (db.prepare('SELECT COUNT(*) AS n FROM fetch_log WHERE run_id = (SELECT MAX(run_id) FROM fetch_log) AND ok = 1').get() as any).n
+  const total = (sid: string) => (db.prepare('SELECT items FROM fetch_log WHERE run_id = ? AND source_id = ?').get(ctx.runId, sid) as any)?.items ?? 0
+  // one line per label: two sources may share a label, their counts add up
+  const byLabel = new Map<string, { count: number; atLeast: boolean }>()
+  for (const [sid, g] of groups) {
+    const src = ctx.sourceById.get(sid)!
+    const atLeast = !!capped.get(sid) && inWindowBySource.get(sid)! >= total(sid)
+    const label = noiseLabel(src, g.reasons)
+    const cur = byLabel.get(label) ?? { count: 0, atLeast: false }
+    byLabel.set(label, { count: cur.count + g.count, atLeast: cur.atLeast || atLeast })
+  }
+  const noise = [...byLabel].map(([label, v]) => ({ label, count: v.count, ...(v.atLeast ? { atLeast: true } : {}) })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  const routine = items.filter((i) => i.noise).length
+  const sum = noise.reduce((n, x) => n + x.count, 0)
+  if (sum !== routine) throw new Error(`noise lines add up to ${sum}, routine is ${routine}`)
   const out: NoiseOut = {
     windowItems: items.length,
-    itemsSeen: new Set(items.map((i) => urlKey(i.url))).size,
-    routine: items.filter((i) => i.noise).length,
+    // the stored canonical URL keeps an entry's #fragment and its identity query, so two entries
+    // of one changelog page or ?id=1 and ?id=2 are two items
+    itemsSeen: new Set(items.map((i) => i.canonical_url)).size,
+    routine,
     noise,
-    sourcesRead,
+    sourcesRead: log.filter((r) => r.ok).length,
   }
-  return { out, line: `${out.windowItems} items in the window (${out.itemsSeen} distinct URLs), ${out.routine} routine releases in ${noise.length} groups` }
+  return { out, line: `${out.windowItems} items in the window (${out.itemsSeen} distinct URLs), ${out.routine} routine releases in ${noise.length} groups; ${out.sourcesRead} sources read in this run` }
 }

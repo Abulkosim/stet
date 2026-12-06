@@ -3,14 +3,14 @@
 // cannot become a story. If the chosen primary fails, another first-party member whose text
 // was fetched takes its place.
 import { getItem } from '../items.ts'
-import { ensureText, type TextRec } from '../texts.ts'
+import { ensureText, bindingOf, type TextRec, type TextBinding } from '../texts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { choosePrimary, type RankOut, type Candidate } from './rank.ts'
 
 export const MIN_PRIMARY_CHARS = 150
 
 export interface FullTextOut {
-  candidates: (Candidate & { eligible: boolean; reason?: string; texts: Record<string, { ok: boolean; chars: number; method: string | null; reason: string | null }> })[]
+  candidates: (Candidate & { eligible: boolean; reason?: string; binding: TextBinding | null; texts: Record<string, { ok: boolean; chars: number; method: string | null; reason: string | null }> })[]
   fetched: number
   failed: number
 }
@@ -38,12 +38,17 @@ export async function fulltextStage(ctx: RunCtx) {
       if (okRows.length) primary = choosePrimary(okRows, ctx.sourceById).id
       else reason = recs[primary]?.ok ? `primary text too short (${recs[primary].chars} chars)` : `primary text could not be fetched (${recs[primary]?.reason ?? 'unknown'})`
     }
+    // the story's primary link, evidence and text are bound together here and checked again at
+    // write, judge and publish time: item id, URL, extraction method, body digest
+    const binding = reason ? null : bindingOf(recs[primary])
+    if (!reason && !binding) reason = 'primary text could not be fetched (no stored body)'
     out.candidates.push({
       ...c,
       primary,
       members: [primary, ...c.members.filter((m) => m !== primary)],
       eligible: !reason,
       reason,
+      binding,
       texts: Object.fromEntries(Object.entries(recs).map(([k, v]) => [k, { ok: !!v.ok, chars: v.chars, method: v.method, reason: v.reason }])),
     })
   }

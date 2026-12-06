@@ -1,7 +1,7 @@
 import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
 import type { FullText, Item, Source } from './types.ts'
-import { blockedReason, fetchText } from './http.ts'
+import { ARTICLE_MAX_BYTES, blockedReason, fetchText } from './http.ts'
 import { decodeEntities, extractLinks, stripHtml, toIso } from './util.ts'
 
 // Lifted from spikes/feeds/src/fullText.ts. Changes: the text itself is returned (the spike kept
@@ -23,25 +23,32 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   // 1. The source itself carries the primary text (changelog entry, release body). No second fetch.
   if (item.inlineIsPrimary) {
     const text = item.contentText ?? ''
-    return done({ ok: text.length > 0, method: source.method === 'github-api' ? 'github-api-body' : 'source-body', textLen: text.length, text, reason: text.length ? undefined : 'empty body' })
+    return done({ ok: text.length > 0, method: source.method === 'github-api' ? 'github-api-body' : 'source-body', evidence: 'full', textLen: text.length, text, reason: text.length ? undefined : 'empty body' })
   }
-  // 2. A fragment link back to the same changelog page: the feed entry is the primary text.
-  const u = new URL(item.url)
-  const listing = new URL(source.htmlUrl ?? source.url)
-  if (u.hash && u.pathname.replace(/\/$/, '') === listing.pathname.replace(/\/$/, '').replace(/\/rss\.xml$/, '')) {
-    const text = item.contentText ?? item.summaryText ?? ''
-    return done({ ok: text.length >= 40, method: 'feed-content (fragment link)', textLen: text.length, text })
+  // 2. A fragment link back to the source's own changelog page, on the same origin: the feed entry
+  //    is the entry's primary text. Its full content counts as full; a summary only as listing.
+  let u: URL, listing: URL
+  try {
+    u = new URL(item.url)
+    listing = new URL(source.htmlUrl ?? source.url)
+  } catch {
+    return done({ ok: false, method: 'none', reason: 'bad url', textLen: 0 })
+  }
+  const samePage = u.origin === listing.origin && u.pathname.replace(/\/$/, '') === listing.pathname.replace(/\/$/, '').replace(/\/rss\.xml$/, '')
+  if (u.hash && samePage) {
+    if ((item.contentText ?? '').length >= 40) return done({ ok: true, method: 'feed-content (fragment link)', evidence: 'full', textLen: item.contentText!.length, text: item.contentText })
+    const sum = item.summaryText ?? ''
+    return done({ ok: sum.length >= 40, method: 'feed-summary (fragment link)', evidence: 'listing', textLen: sum.length, text: sum, reason: sum.length >= 40 ? undefined : 'no entry text' })
   }
 
-  // 3. Fetch the page and extract.
-  const r = await fetchText(item.url, { timeoutMs: 30000 })
-  const blocked = blockedReason(r.status, r.body)
+  // 3. Fetch the page and extract. No credentials, public addresses only (net.ts).
+  const r = await fetchText(item.url, { timeoutMs: 30000, maxBytes: ARTICLE_MAX_BYTES })
+  const blocked = blockedReason(r.status, r.body, r.error)
   if (blocked) return done({ ok: false, method: 'readability', status: r.status, reason: blocked, textLen: 0 })
   const ct = r.contentType ?? ''
   if (/markdown|text\/plain/.test(ct)) {
-    return done({ ok: r.body.length >= MIN_OK, method: 'markdown', status: r.status, textLen: r.body.length, text: r.body })
+    return done({ ok: r.body.length >= MIN_OK, method: 'markdown', evidence: 'full', status: r.status, textLen: r.body.length, text: r.body })
   }
-  if (r.body.length > 6_000_000) return done({ ok: false, method: 'readability', status: r.status, reason: `page too large (${r.body.length} bytes)`, textLen: 0 })
   meta = pageMeta(r.body)
   let text = ''
   let links: string[] = []
@@ -56,15 +63,15 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   if (PAYWALL.test(text.slice(-2000)) || PAYWALL.test(r.body.slice(0, 200000)) && text.length < 1500) {
     return done({ ok: false, method: 'readability', status: r.status, reason: 'paywall', textLen: text.length, text })
   }
-  if (text.length >= MIN_OK) return done({ ok: true, method: 'readability', status: r.status, textLen: text.length, text, links })
+  if (text.length >= MIN_OK) return done({ ok: true, method: 'readability', evidence: 'full', status: r.status, textLen: text.length, text, links })
 
   // Short or empty: is it a JS-rendered shell?
   const visible = stripHtml(r.body).length
   const scripts = (r.body.match(/<script/gi) ?? []).length
   const reason = visible < 500 && scripts > 3 ? 'js-only shell' : `extracted only ${text.length} chars`
-  // fall back to inline feed content if the feed had full text
+  // fall back to inline feed content if the feed had it: not the page itself, so at most partial
   const inline = item.contentText ?? ''
-  if (inline.length >= MIN_OK) return done({ ok: true, method: 'feed-content (fallback)', status: r.status, reason, textLen: inline.length, text: inline })
+  if (inline.length >= MIN_OK) return done({ ok: true, method: 'feed-content (fallback)', evidence: 'partial', status: r.status, reason, textLen: inline.length, text: inline })
   return done({ ok: false, method: 'readability', status: r.status, reason, textLen: text.length, text })
 }
 

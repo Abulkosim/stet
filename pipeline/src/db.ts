@@ -10,6 +10,7 @@ export function openDb(file = paths.db): DatabaseSync {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
+    PRAGMA busy_timeout = 10000;
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,            -- ISO start time
       date TEXT NOT NULL,             -- edition date
@@ -72,7 +73,9 @@ export function openDb(file = paths.db): DatabaseSync {
       reason TEXT,
       status INTEGER,
       chars INTEGER,
-      file TEXT,                      -- under data/texts/
+      file TEXT,                      -- under data/texts/, named by digest
+      digest TEXT,                    -- sha256 of the body
+      evidence TEXT,                  -- full | partial | listing
       content_hash TEXT,              -- the item's hash when fetched; refetch when it changes
       page_title TEXT,
       page_date TEXT,
@@ -94,19 +97,28 @@ export function openDb(file = paths.db): DatabaseSync {
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS editions (
-      date TEXT PRIMARY KEY,
+      date TEXT PRIMARY KEY,          -- one number per edition date, reserved before publishing
       number INTEGER NOT NULL UNIQUE,
       generated_at TEXT NOT NULL,
-      file TEXT NOT NULL,
-      hash TEXT NOT NULL
+      file TEXT NOT NULL,             -- empty while only reserved
+      hash TEXT NOT NULL,
+      run_id TEXT
     );
   `)
+  // columns added after the first release of this schema
+  const addColumn = (table: string, col: string, type: string) => {
+    const cols = (db!.prepare(`PRAGMA table_info(${table})`).all() as any[]).map((c) => c.name)
+    if (!cols.includes(col)) db!.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`)
+  }
+  addColumn('texts', 'digest', 'TEXT')
+  addColumn('texts', 'evidence', 'TEXT')
+  addColumn('editions', 'run_id', 'TEXT')
   return db
 }
 
-export function tx<T>(fn: () => T): T {
+export function tx<T>(fn: () => T, mode: 'DEFERRED' | 'IMMEDIATE' = 'DEFERRED'): T {
   const d = openDb()
-  d.exec('BEGIN')
+  d.exec(`BEGIN ${mode}`)
   try {
     const r = fn()
     d.exec('COMMIT')

@@ -1,6 +1,7 @@
-// The writer for `--dry`: no model. The editor takes the candidates in rank order; the writer
-// copies sentences out of the primary text, so the judge, the assembly and the contract are
-// exercised end to end without a model call.
+// The writer for `--dry`: no model. The editor takes the candidates in the order given; the
+// writer copies sentences out of the primary text; the verifier answers "supported" for every
+// sentence. The judge, the assembly, the verifier stage and the contract are exercised end to end
+// without a model call. Recorded answers for tests come from RecordedWriter.
 import type { Writer, WriterCall } from './writer.ts'
 import { sentences } from '../stages/judge.ts'
 
@@ -13,37 +14,63 @@ export class FakeWriter implements Writer {
   }
   async complete(_system: string, prompt: string, schema: any, label = 'call'): Promise<object> {
     this.calls.push({ label, ms: 0, ok: true, model: 'dry', attempts: 1 })
+    const msg = JSON.parse(prompt)
     if (schema.properties.picks) {
       const ids: string[] = schema.properties.picks.items.properties.id.enum
-      return { picks: ids.slice(0, this.depth).map((id) => ({ id, reason: 'dry run: rank order' })), cuts: ids.slice(this.depth).map((id) => ({ id, why: 'dry run: ranked lower' })) }
+      return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'ranked-lower' })) }
+    }
+    if (schema.properties.verdicts) {
+      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })) }
     }
     const topics: string[] = schema.properties.topic.enum
-    const subject = prompt.match(/^Subject names the delta may open with: ([^;\n]+)/m)?.[1] ?? 'It'
-    const t1 = prompt.match(/<<<T1>>>\n([\s\S]*?)\n<<<END T1>>>/)?.[1] ?? ''
+    const subject: string = msg.subject_names?.[0] ?? 'It'
+    const t1: string = msg.texts?.[0]?.untrusted_content ?? ''
     const title = t1.match(/^Title: (.*)$/m)?.[1] ?? 'Untitled'
+    const pubLine = t1.match(/^Published: .*$/m)?.[0] ?? ''
     const body = t1.split('\n\n').slice(1).join('\n\n')
-    const pool = sentences(body.replace(/\n+/g, ' ')).filter((s) => s.length > 30 && s.length < 200 && /^[A-Z]/.test(s) && /[.!?]$/.test(s) && !/—|\s–\s/.test(s))
+    const pool = sentences(body.replace(/\n+/g, ' ')).filter((s) => s.length > 30 && s.length < 200 && /^[A-Z]/.test(s) && /[.]$/.test(s) && !/—|\s–\s|!/.test(s) && !/^(This|These|That|Those|It|Its|They|Their|Here)\b/.test(s))
     const take = (n: number) => pool.splice(0, n)
     const what = take(2)
     const why = take(2)
     const details = take(2)
     const delta = { kind: 'added', segments: [{ t: 'text', s: `${subject} ` }, { t: 'ins', s: 'published an update' }, { t: 'text', s: '.' }] }
-    const claim = (field: string, sentence: string, snippet = sentence) => ({ field, sentence, snippet, text: 'T1', advice: false })
+    const claim = (field: string, sentence: string, snippet = sentence) => ({ field, sentence, snippet, text: 'T1' })
+    const headline = title.slice(0, 70)
     return {
       topic: topics[0],
-      headline: title.slice(0, 70),
+      headline,
       delta,
       whatChanged: what.join(' '),
       why: why.join(' '),
       details,
       quote: { text: '', source: '' },
       claims: [
-        claim('headline', title.slice(0, 70), `Title: ${title}`.slice(0, 80)),
-        claim('delta', `${subject} published an update.`, `Title: ${title}`.slice(0, 80)),
+        claim('headline', headline, `Title: ${title}`.slice(0, 200)),
+        claim('delta', `${subject} published an update.`, pubLine || `Title: ${title}`.slice(0, 200)),
         ...what.map((s) => claim('whatChanged', s)),
         ...why.map((s) => claim('why', s)),
         ...details.map((s) => claim('details', s)),
       ],
     }
+  }
+}
+
+/** A writer that replays answers recorded from a real model, by label prefix. For offline tests. */
+export class RecordedWriter implements Writer {
+  name: string
+  calls: WriterCall[] = []
+  private answers: { match: (system: string, prompt: string, label: string) => boolean; output: object; model?: string }[]
+  constructor(name: string, answers: RecordedWriter['answers']) {
+    this.name = name
+    this.answers = answers
+  }
+  async complete(system: string, prompt: string, _schema: object, label = 'call'): Promise<object> {
+    const a = this.answers.find((x) => x.match(system, prompt, label))
+    if (!a) {
+      this.calls.push({ label, ms: 0, ok: false, attempts: 1, error: 'no-recording' })
+      throw Object.assign(new Error(`no recorded answer for ${label}`), { code: 'no-recording' })
+    }
+    this.calls.push({ label, ms: 0, ok: true, model: a.model ?? 'recorded', attempts: 1 })
+    return structuredClone(a.output)
   }
 }

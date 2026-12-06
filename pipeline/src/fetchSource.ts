@@ -1,5 +1,5 @@
 import type { Item, Source, SourceResult } from './types.ts'
-import { blockedReason, fetchText, probeConditional } from './http.ts'
+import { blockedReason, fetchText, githubCredentials, probeConditional, SOURCE_MAX_BYTES } from './http.ts'
 import { parseFeedItems } from './fetchers/feed.ts'
 import { parseHtmlList, parseSitemap } from './fetchers/htmlList.ts'
 import { parseMarkdown } from './fetchers/markdown.ts'
@@ -22,10 +22,12 @@ const ACCEPT: Record<string, string> = {
 export async function fetchSource(source: Source, opts: { probe?: boolean } = {}): Promise<SourceResult> {
   const t0 = performance.now()
   const base: SourceResult = { id: source.id, type: source.type, method: source.method, ok: false, itemCount: 0, newestDate: null, ms: 0, items: [] }
-  const http = await fetchText(source.url, { conditional: true, accept: ACCEPT[source.method] })
+  // GitHub credentials go only with a configured GitHub releases source, never with anything else
+  const credentials = source.method === 'github-api' ? githubCredentials(source.url) : undefined
+  const http = await fetchText(source.url, { conditional: true, accept: ACCEPT[source.method], maxBytes: SOURCE_MAX_BYTES, credentials })
   const { body, ...info } = http
   base.http = info
-  const blocked = info.status === 304 && !info.notModified ? null : blockedReason(info.status, body)
+  const blocked = info.status === 304 && !info.notModified ? null : blockedReason(info.status, body, info.error)
   if (info.status !== 304 && (blocked || !(info.status >= 200 && info.status < 300))) {
     return { ...base, error: blocked ?? `HTTP ${info.status}`, ms: Math.round(performance.now() - t0) }
   }
@@ -52,11 +54,13 @@ export async function fetchSource(source: Source, opts: { probe?: boolean } = {}
         items = parseMarkdown(body, source)
         break
       case 'github-api': {
-        items = parseGithubApi(body, source)
+        const parsed = parseGithubApi(body, source)
+        items = parsed
+        if (parsed.invalid) extra.invalid = parsed.invalid
         extra.movedTo = info.finalUrl.includes('/repositories/') ? info.finalUrl : undefined
         if (items.length && !items.some((i) => !i.noise)) {
           const latestUrl = source.url.replace(/\/releases(\?.*)?$/, '/releases/latest')
-          const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'] })
+          const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'], credentials: githubCredentials(latestUrl) })
           if (r.status === 200 || r.notModified) {
             const extraItems = parseGithubApi(`[${r.body}]`, source).filter((x) => !items.some((i) => i.id === x.id))
             items.push(...extraItems)
@@ -67,12 +71,12 @@ export async function fetchSource(source: Source, opts: { probe?: boolean } = {}
       }
     }
   } catch (e: any) {
-    return { ...base, error: 'parse: ' + (e?.message ?? String(e)).slice(0, 200), ms: Math.round(performance.now() - t0) }
+    return { ...base, error: 'parse: ' + String(e?.message ?? e).replace(/\s+/g, ' ').slice(0, 120), ms: Math.round(performance.now() - t0) }
   }
   for (const it of items) it.noise = classifyNoise(it, source)
   // newest first; stable for equal dates so file order wins
   items = items.map((it, i) => [it, i] as const).sort((a, b) => (b[0].published ?? '').localeCompare(a[0].published ?? '') || a[1] - b[1]).map(([it]) => it)
-  const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method]) : 'skipped'
+  const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method], credentials) : 'skipped'
   const dated = items.map((i) => i.published).filter(Boolean) as string[]
   return {
     ...base,

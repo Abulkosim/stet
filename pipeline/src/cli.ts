@@ -1,13 +1,12 @@
-// pnpm edition                 the whole run
-// pnpm edition --stage=<name>  one stage, reading the stored output of the stages before it
-// pnpm edition --from=<name>   from that stage to the end
-// pnpm edition --dry           everything except model calls (a fake writer); output under data/runs/<date>/dry/
-// One line per stage with counts and time.
+// pnpm edition                     the whole run (a new run id)
+// pnpm edition --stage=<name>      one stage; after fetch it resumes the newest run of today (or --run=<id>)
+// pnpm edition --from=<name>       from that stage to the end, same rule
+// pnpm edition --dry               everything except model calls (a fake writer and verifier);
+//                                  output under data/runs/<date>/dry/<run id>/, nothing published
+// One run at a time (data/run.lock). One line per stage with counts and time.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { makeCtx, saveStage, writeAtomic, fmtMs, type RunCtx } from './run.ts'
-import { paths, loadEditionConfig, localDate } from './config.ts'
+import { makeCtx, saveStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
+import { loadEditionConfig, localDate } from './config.ts'
 import { openDb } from './db.ts'
 import { ClaudeCliWriter } from './writer/claudeCli.ts'
 import { FakeWriter } from './writer/fake.ts'
@@ -20,7 +19,8 @@ import { fulltextStage } from './stages/fulltext.ts'
 import { editStage } from './stages/edit.ts'
 import { writeStage } from './stages/write.ts'
 import { judgeStage } from './stages/judgeStage.ts'
-import { publishStage } from './stages/publish.ts'
+import { verifyStage } from './stages/verify.ts'
+import { publishStage, materialise } from './stages/publish.ts'
 
 type StageFn = (ctx: RunCtx) => Promise<{ out: unknown; line: string }> | { out: unknown; line: string }
 const STAGES: [string, StageFn][] = [
@@ -33,6 +33,7 @@ const STAGES: [string, StageFn][] = [
   ['edit', editStage],
   ['write', writeStage],
   ['judge', judgeStage],
+  ['verify', verifyStage],
   ['publish', publishStage],
 ]
 
@@ -46,7 +47,8 @@ for (const s of [only, from]) if (s && !STAGES.some(([n]) => n === s)) {
 }
 
 // GitHub token: from the environment, else from `gh auth token`. Kept in memory, never printed
-// or written; it goes only to api.github.com (src/http.ts) and never to the writer's process.
+// or written; it goes only with configured GitHub releases requests (src/http.ts) and never to
+// the writer's process.
 if (!process.env.GH_TOKEN) {
   try {
     process.env.GH_TOKEN = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
@@ -55,21 +57,45 @@ if (!process.env.GH_TOKEN) {
   }
 }
 
-// A single stage after fetch reuses the run's clock, so its window matches the stored stages.
-let now = new Date()
-const startIdx = only ? STAGES.findIndex(([n]) => n === only) : from ? STAGES.findIndex(([n]) => n === from) : 0
-const runFile = (date: string) => join(paths.runs, date, dry ? 'dry' : '', 'run.json')
-if (startIdx > 1) {
-  const f = runFile(localDate(now, loadEditionConfig().timezone))
-  if (existsSync(f)) now = new Date(JSON.parse(readFileSync(f, 'utf8')).now)
-}
 const cfg = loadEditionConfig()
+const startIdx = only ? STAGES.findIndex(([n]) => n === only) : from ? STAGES.findIndex(([n]) => n === from) : 0
+// a run that starts at sources or fetch is a new run; a later stage resumes a stored run
+let now = new Date()
+let runId: string | undefined
+if (startIdx > 1) {
+  const found = findRun(localDate(now, cfg.timezone), dry, arg('run'))
+  if (!found) {
+    console.error(`no stored run to resume for ${localDate(now, cfg.timezone)}${arg('run') ? ` with id ${arg('run')}` : ''}; run the whole edition first`)
+    process.exit(2)
+  }
+  now = found.now
+  runId = found.runId
+} else runId = newRunId(now)
+
+let release: () => void
+try {
+  release = acquireLock(runId)
+} catch (e: any) {
+  console.error(e.message)
+  process.exit(3)
+}
+
 const writer = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.model, timeoutSec: cfg.writerTimeoutSec })
-const ctx = makeCtx({ now, dry, writer })
-if (startIdx <= 1) writeAtomic(runFile(ctx.date), JSON.stringify({ now: now.toISOString(), date: ctx.date }))
+const verifier = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.verifierModel, timeoutSec: cfg.writerTimeoutSec, name: 'claude-cli-verifier' })
+const ctx = makeCtx({ now, dry, writer, verifier, runId })
+if (startIdx <= 1) recordRun(ctx)
+if (!dry) {
+  // a previous run that stopped after switching the manifest left the app's copies behind
+  try {
+    const fixed = materialise()
+    if (fixed.length) console.log(`repaired ${fixed.join(', ')} from data/editions/manifest.json`)
+  } catch (e: any) {
+    console.error(`manifest check failed: ${e.message}`)
+  }
+}
 
 const selected = only ? STAGES.filter(([n]) => n === only) : STAGES.slice(startIdx)
-console.log(`stet edition ${ctx.date}${dry ? ' (dry: no model calls)' : ''}, window ${ctx.window.from.toISOString().slice(0, 16)}Z to ${ctx.window.to.toISOString().slice(0, 16)}Z, writer ${writer.name}`)
+console.log(`stet edition ${ctx.date}, run ${ctx.runId}${dry ? ' (dry: no model calls)' : ''}, window ${ctx.window.from.toISOString().slice(0, 16)}Z to ${ctx.window.to.toISOString().slice(0, 16)}Z, writer ${writer.name} (${dry ? 'dry' : cfg.model}), verifier ${dry ? 'dry' : cfg.verifierModel}`)
 const t0 = performance.now()
 const timings: Record<string, { ms: number; line: string }> = {}
 let failed = false
@@ -91,12 +117,15 @@ for (const [name, fn] of selected) {
   }
 }
 const total = Math.round(performance.now() - t0)
-const calls = writer.calls
+const calls = [...writer.calls, ...verifier.calls]
 const cost = calls.reduce((a, c) => a + (c.costUsd ?? 0), 0)
-console.log(`total    ${fmtMs(total).padStart(5)}  ${calls.length} model calls${calls.length ? ` (${calls.filter((c) => !c.ok).length} failed, ${(calls.reduce((a, c) => a + c.ms, 0) / 1000).toFixed(0)}s, $${cost.toFixed(2)} at list price, model ${[...new Set(calls.map((c) => c.model).filter(Boolean))].join(', ') || '-'})` : ''}`)
+const per = (w: { calls: { ms: number; costUsd?: number; ok: boolean; model?: string }[] }, n: string) =>
+  w.calls.length ? `${n} ${w.calls.length} (${w.calls.filter((c) => !c.ok).length} failed, ${(w.calls.reduce((a, c) => a + c.ms, 0) / 1000).toFixed(0)}s, $${w.calls.reduce((a, c) => a + (c.costUsd ?? 0), 0).toFixed(2)}, ${[...new Set(w.calls.map((c) => c.model).filter(Boolean))].join(', ') || '-'})` : `${n} 0`
+console.log(`total    ${fmtMs(total).padStart(5)}  ${calls.length} model calls: ${per(writer, 'writer')}; ${per(verifier, 'verifier')}; $${cost.toFixed(2)} at list price`)
 if (!dry) {
   openDb()
     .prepare('INSERT OR REPLACE INTO runs (id, date, started_at, finished_at, stages) VALUES (?, ?, ?, ?, ?)')
-    .run(`${new Date(Date.now() - total).toISOString()}${only ? `:${only}` : ''}`, ctx.date, new Date(Date.now() - total).toISOString(), new Date().toISOString(), JSON.stringify({ timings, calls }))
+    .run(`${ctx.runId}${only ? `:${only}` : from ? `:from-${from}` : ''}:${Date.now()}`, ctx.date, new Date(Date.now() - total).toISOString(), new Date().toISOString(), JSON.stringify({ runId: ctx.runId, timings, calls }))
 }
+release()
 process.exit(failed ? 1 : 0)

@@ -81,7 +81,8 @@ export function parseHtmlList(html: string, source: Source, pageUrl: string): It
       const iso = /^\d{4}-\d\d-\d\d/.test(c.trim()) ? toIso(c.trim()) : null
       if (iso) {
         published = iso
-        precision = 'day'
+        // a datetime with a time of day is an instant; a bare date is a day
+        precision = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(c.trim()) ? 'time' : 'day'
         break
       }
       const ld = parseLooseDate(c)

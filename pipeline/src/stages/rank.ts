@@ -73,6 +73,15 @@ export function topicHits(text: string, topics: { name: string; keywords: string
   return [...new Set(hits)]
 }
 
+/**
+ * The public id of a story: from the primary item's persistent id (a feed GUID, a release id, a
+ * URL slug), never from display wording, so a corrected headline keeps the id. The prefix is the
+ * source's product or organisation, for people reading the id.
+ */
+export function storyIdFor(primaryItemId: string, src: Pick<Source, 'productName' | 'org' | 'name'>): string {
+  return `${slugify(src.productName ?? src.org ?? src.name).slice(0, 40).replace(/-$/, '')}-${sha1(primaryItemId).slice(0, 10)}`
+}
+
 export async function rankStage(ctx: RunCtx) {
   const merge = loadStage<MergeOut>(ctx, 'merge')
   const rowsOf = (ids: string[]) => ids.map((id) => getItem(id)!).filter(Boolean)
@@ -111,7 +120,7 @@ export async function rankStage(ctx: RunCtx) {
     const title = versions.length && src.productName && bareTag ? `${src.productName} ${versions[0]}` : primary.title
     cands.push({
       key: primary.id,
-      storyId: `${slugify(versions.length && src.productName ? `${src.productName} ${versions[0]}` : primary.title).slice(0, 48).replace(/-$/, '')}-${sha1(primary.id).slice(0, 6)}`,
+      storyId: storyIdFor(primary.id, src),
       title,
       primary: primary.id,
       members: allRows.map((r) => r.id),

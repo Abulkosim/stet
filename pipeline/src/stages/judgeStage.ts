@@ -1,21 +1,24 @@
-// Stage 9 as its own step: re-judge every written story against the texts on disk, from scratch.
-// The write stage already used the judge to decide on a retry; this pass is the gate that decides
-// what may be published, and it records the evidence for data/editions/<date>.provenance.json.
+// Stage 9 as its own step: re-judge every written story against the bound texts, from scratch.
+// The write stage already used the judge to decide on a rewrite; this pass is the code gate
+// before the verifier, and it records the evidence for the provenance file.
 import { judge, type JudgeResult } from './judge.ts'
-import { buildTexts, subjectsForCandidate, assembleStory } from '../story.ts'
+import { assembleStory, BindingError } from '../story.ts'
+import { storyInputs } from './write.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { FullTextOut } from './fulltext.ts'
-import type { WriteOut } from './write.ts'
+import type { WriteOut, Attempt } from './write.ts'
 import type { Story } from '../../../shared/edition.ts'
 
 export interface JudgedStory {
   storyId: string
-  pass: boolean
-  attempts: { failures: string[]; cached: boolean; model: string | null; ms: number }[]
+  codePass: boolean
+  attempts: Omit<Attempt, 'draft'>[]
   result: JudgeResult | null
   story: Story | null
-  texts: { label: string; itemId: string; url: string; chars: number; truncated: boolean }[]
+  draft: Attempt['draft']
+  texts: { label: string; itemId: string; url: string; chars: number; truncated: boolean; file: string; digest: string; evidence: string }[]
   subjects: string[]
+  error?: string
 }
 export interface JudgeOut {
   stories: JudgedStory[]
@@ -24,30 +27,28 @@ export interface JudgeOut {
 export function judgeStage(ctx: RunCtx) {
   const ft = loadStage<FullTextOut>(ctx, 'fulltext')
   const w = loadStage<WriteOut>(ctx, 'write')
-  const topics = ctx.topics.map((t) => t.name)
   const out: JudgeOut = { stories: [] }
   for (const s of w.stories) {
     const c = ft.candidates.find((x) => x.storyId === s.storyId)!
-    const texts = buildTexts(c, ctx)
-    const subjects = subjectsForCandidate(c, ctx)
-    const last = s.attempts.at(-1)!
-    let result: JudgeResult | null = null
-    let story: Story | null = null
-    if (last.draft) {
-      story = assembleStory(last.draft, c, texts, ctx)
-      result = judge(structuredClone(last.draft), story, { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), subjects, topics })
+    const last = s.attempts.at(-1)
+    const base: JudgedStory = { storyId: s.storyId, codePass: false, attempts: s.attempts.map(({ draft, ...a }) => a), result: null, story: null, draft: last?.draft ?? null, texts: [], subjects: [] }
+    try {
+      const inp = storyInputs(c, ctx)
+      base.texts = inp.texts.map((t) => ({ label: t.label, itemId: t.itemId, url: t.url, chars: t.chars, truncated: t.truncated, file: t.file, digest: t.digest, evidence: t.evidence }))
+      base.subjects = inp.subjects
+      if (last?.draft) {
+        base.story = assembleStory(last.draft, c, inp.texts, ctx)
+        base.result = judge(structuredClone(last.draft), base.story, inp.jctx)
+        base.codePass = base.result.codePass
+      }
+    } catch (e) {
+      if (!(e instanceof BindingError)) throw e
+      base.error = 'unbound'
     }
-    out.stories.push({
-      storyId: s.storyId,
-      pass: !!result?.pass,
-      attempts: s.attempts.map((a) => ({ failures: a.failures, cached: a.cached, model: a.model, ms: a.ms })),
-      result,
-      story,
-      texts: texts.map((t) => ({ label: t.label, itemId: t.itemId, url: t.url, chars: t.chars, truncated: t.truncated })),
-      subjects,
-    })
+    out.stories.push(base)
   }
-  const pass = out.stories.filter((s) => s.pass)
+  const pass = out.stories.filter((s) => s.codePass)
   const snippets = pass.reduce((n, s) => n + (s.result?.stats.snippetsFound ?? 0), 0)
-  return { out, line: `${pass.length}/${out.stories.length} stories pass (${snippets} snippets found verbatim); ${out.stories.length - pass.length} go to the trims as "could not verify"` }
+  const flagged = pass.reduce((n, s) => n + (s.result?.flags.length ?? 0), 0)
+  return { out, line: `${pass.length}/${out.stories.length} stories pass the code judge (${snippets} snippets found in their cited texts, ${flagged} sentences flagged for the verifier); ${out.stories.length - pass.length} go to the trims as "could not verify"` }
 }

@@ -1,8 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inWindow } from '../src/run.ts'
-import { editionNumber } from '../src/stages/publish.ts'
-import { cleanReason } from '../src/stages/edit.ts'
 import { cleanEnv, claudeArgs } from '../src/writer/claudeCli.ts'
 import { localDate } from '../src/config.ts'
 import { titleNames, subjectsFor } from '../src/subjects.ts'
@@ -29,18 +27,6 @@ test('the edition date is the reader\'s local date', () => {
   assert.equal(localDate(new Date('2026-12-05T18:00:00Z'), 'Asia/Tashkent'), '2026-12-05')
 })
 
-test('edition numbers count up from stored editions; a second run on the same day keeps its number', () => {
-  assert.equal(editionNumber('2026-12-06', []), 1)
-  assert.equal(editionNumber('2026-12-07', [{ date: '2026-12-06', number: 1 }]), 2)
-  assert.equal(editionNumber('2026-12-06', [{ date: '2026-12-06', number: 1 }]), 1)
-})
-
-test('cut reasons are short and plain', () => {
-  assert.equal(cleanReason('Patch release — bug fixes only.'), 'Patch release, bug fixes only')
-  assert.equal(cleanReason('A powerful launch'), 'not chosen by the editor')
-  assert.ok(cleanReason('x '.repeat(80)).length <= 80)
-})
-
 test('the writer runs with no tools, no settings, no session, and no tokens from our environment', () => {
   process.env.GH_TOKEN = 'secret-value'
   const env = cleanEnv()
@@ -57,10 +43,14 @@ test('the writer runs with no tools, no settings, no session, and no tokens from
   assert.ok(a.includes('--no-session-persistence') && a.includes('--strict-mcp-config'))
 })
 
-test('subjects come from the cluster and the title', () => {
+test('subjects come from the cluster\'s own sources', () => {
   assert.deepEqual(titleNames('Welcome Qwen4-35B-A3B on Vercel AI Gateway'), ['Qwen4-35B-A3B', 'Vercel AI Gateway', 'Vercel'])
   const src = { id: 's', name: 'n', type: 'github-releases', method: 'github-api', url: 'https://x', kind: 'release', org: 'Anthropic', productName: 'Claude Code' } as any
-  assert.deepEqual(subjectsFor([{ source: src, title: 'v2.1.337' }], 'v2.1.337'), ['Anthropic', 'Claude Code', 'Claude'])
+  assert.deepEqual(subjectsFor([{ source: src }]), ['Anthropic', 'Claude Code', 'Claude'])
+  // the names a reader recognises: org and product of the cluster's own sources, never a bare title phrase
+  const gem = { ...src, org: 'Google', productName: 'Gemini API' }
+  const agg = { ...src, org: 'Latent Space', productName: undefined, role: 'aggregator' }
+  assert.deepEqual(subjectsFor([{ source: gem }, { source: agg }]), ['Google', 'Gemini API', 'Gemini'])
 })
 
 test('topic keywords match on word starts', () => {

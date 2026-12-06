@@ -103,6 +103,7 @@ export interface FullText {
   url: string
   ok: boolean
   method: string // 'readability' | 'markdown' | 'source-body' | 'github-api-body' | ...
+  evidence?: 'full' | 'partial' | 'listing' // what this text is: the whole primary, part of it, or only the listing's words
   reason?: string // failure reason
   status?: number
   ms: number

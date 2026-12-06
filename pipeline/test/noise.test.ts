@@ -27,14 +27,18 @@ test('build-number tags are counted, not listed', () => {
   assert.equal(noiseRule({ title: 'b7301', tag: 'b7301' }, src({ rollup: true })), 'rolled-up-build')
 })
 
-test('the GitHub parser applies the rule and drops drafts', () => {
+test('the GitHub parser applies the rule; drafts are kept as minimal metadata for the count (finding 16)', () => {
   const json = JSON.stringify([
     { id: 1, tag_name: 'v1.0.0', name: 'v1.0.0', html_url: 'https://github.com/o/x/releases/tag/v1.0.0', published_at: '2026-12-04T00:00:00Z', body: 'Fixes', prerelease: false, draft: false },
     { id: 2, tag_name: 'v1.1.0-alpha.1', name: '', html_url: 'https://github.com/o/x/releases/tag/v1.1.0-alpha.1', published_at: '2026-12-05T00:00:00Z', body: '', prerelease: true, draft: false },
-    { id: 3, tag_name: 'v1.2.0', name: '', html_url: 'https://github.com/o/x/releases/tag/v1.2.0', published_at: null, body: '', prerelease: false, draft: true },
+    { id: 3, tag_name: 'v1.2.0', name: 'Secret', html_url: 'https://github.com/o/x/releases/tag/untagged-3', created_at: '2026-12-05T12:00:00Z', published_at: null, body: 'unpublished notes', prerelease: false, draft: true },
   ])
   const items = parseGithubApi(json, src())
-  assert.deepEqual(items.map((i) => [i.version, i.noise]), [['1.1.0-alpha.1', 'prerelease-flag'], ['1.0.0', null]])
+  assert.deepEqual(items.map((i) => [i.version, i.noise]), [['1.2.0', 'draft'], ['1.1.0-alpha.1', 'prerelease-flag'], ['1.0.0', null]])
+  const draft = items.find((i) => i.noise === 'draft')!
+  assert.equal(draft.contentText, undefined, 'a draft\'s unpublished notes are discarded')
+  assert.equal(draft.title, 'v1.2.0', 'only the tag, not the draft\'s name')
+  assert.deepEqual(draft.links, [])
 })
 
 test('changelog versions with prerelease tags are noise too', () => {

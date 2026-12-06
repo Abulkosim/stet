@@ -1,11 +1,13 @@
 // Known case for the judge: run the hand-made edition (design/edition) through it.
 // Usage: node scripts/judge-handmade.ts <dir of texts saved by design/edition/fetch.ts>
-// The hand-made provenance records a claim per fact, not per sentence, so the coverage check
-// cannot run; every other check does. Facts with no snippet (dates from page metadata,
-// reasoning) are listed, not failed.
+// The hand-made provenance records a claim per fact, not per sentence, so the sentence checks
+// (coverage, advice, novelty, polarity) cannot run. This runs what can: each fact's snippet is in
+// the text it names, its hard tokens are in that text as whole tokens, and the delta, lengths,
+// style and contract checks. Facts with no snippet (dates from page metadata, reasoning) are
+// listed, not failed.
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkSnippets, checkHardTokens, checkDelta, checkLengths, checkStyle, checkContract, type StoryDraft, type JudgeResult, type Claim } from '../src/stages/judge.ts'
+import { checkDelta, checkLengths, checkStyle, checkContract, hardTokens, hasToken, norm, type StoryDraft, type JudgeResult, type Claim } from '../src/stages/judge.ts'
 import { subjectsFor } from '../src/subjects.ts'
 import { loadSources, loadTopics, ROOT } from '../src/config.ts'
 import { canonicalUrl } from '../src/util.ts'
@@ -63,12 +65,21 @@ for (const s of stories) {
     }
   }
   const d: StoryDraft = { topic: topics.includes(s.topic) ? s.topic : topics[0], headline: s.headline, delta: toDelta(s.delta), whatChanged: s.whatChanged, why: s.whyItMatters, details: s.details, quote: s.quote, claims }
-  const members = [s.primary, ...s.alsoIn].map((x: any) => ({ source: sourceFor(x.url), title: s.headline })).filter((m: any) => m.source)
-  const subjects = subjectsFor(members as any, s.headline)
+  const members = [s.primary, ...s.alsoIn].map((x: any) => ({ source: sourceFor(x.url) })).filter((m: any) => m.source)
+  const subjects = subjectsFor(members as any)
   const ctx = { texts, subjects, topics }
-  const r: JudgeResult = { pass: false, failures: [], stats: { claims: claims.length, snippetsChecked: 0, snippetsFound: 0, sentences: 0, advice: 0 }, matched: [] }
-  checkSnippets(d, ctx, r)
-  checkHardTokens(d, ctx, r)
+  const r: JudgeResult = { pass: false, codePass: false, failures: [], flags: [], sentences: [], stats: { claims: claims.length, sentences: 0, snippetsFound: 0, advice: 0, flagged: 0 } }
+  let checked = 0
+  for (const c of claims) {
+    checked++
+    const t = norm(texts[c.text] ?? '')
+    if (!t.includes(norm(c.snippet))) {
+      r.failures.push(`snippet not in ${c.text}: "${c.snippet.slice(0, 100)}"`)
+      continue
+    }
+    r.stats.snippetsFound++
+    for (const tok of hardTokens(c.sentence)) if (!hasToken(t, tok)) r.failures.push(`"${tok}" is not in ${c.text} as a whole token`)
+  }
   checkDelta(d, ctx, r)
   checkLengths(d, r)
   checkStyle(d, ctx, r)
@@ -76,9 +87,9 @@ for (const s of stories) {
   checkContract(story, r)
   const fails = r.failures.filter((f) => !f.startsWith('snippet shares no word')) // claims here are paraphrases, not sentences
   if (fails.length) failedStories++
-  console.log(`\n${fails.length ? 'FAIL' : 'pass'} ${s.id}  snippets ${r.stats.snippetsFound}/${r.stats.snippetsChecked} found; subjects: ${subjects.join(', ')}`)
+  console.log(`\n${fails.length ? 'FAIL' : 'pass'} ${s.id}  snippets ${r.stats.snippetsFound}/${checked} found; subjects: ${subjects.join(', ')}`)
   console.log(`  delta: ${d.delta.segments.map((g) => (g.t === 'del' ? `[-${g.s}-]` : g.t === 'ins' ? `{+${g.s}+}` : g.s)).join('')}`)
   for (const f of fails) console.log(`  - ${f}`)
   for (const n of noSnippet) console.log(`  (no snippet, not checked) ${n}`)
 }
-console.log(`\n${stories.length - failedStories}/${stories.length} hand-made stories pass the judge's checks (coverage not run)`)
+console.log(`\n${stories.length - failedStories}/${stories.length} hand-made stories pass the judge's checks (sentence checks not run)`)
