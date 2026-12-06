@@ -48,5 +48,5 @@ body:
     id: extra
     attributes:
       label: Logs, screenshots or the edition's date
-      description: For an edition problem, the date and the story. data/status.json and the run's stage files under data/runs/ help.
+      description: For an edition problem, the date, the exact sentence, the source link and the passage it rests on. Paste a short redacted excerpt of data/status.json or the provenance file, never whole files from data/runs/, which hold prompts, source text and the links you sent.
       render: text

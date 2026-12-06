@@ -8,7 +8,7 @@ Only `main` receives fixes. Update to it before reporting, if you can.
 
 Report privately through [GitHub private vulnerability reporting](https://github.com/Abulkosim/stet/security/advisories/new). Don't open a public issue.
 
-If that is disabled, open an [issue](https://github.com/Abulkosim/stet/issues/new) titled `Security` with no details. The maintainer will reach out.
+If that link does not work, open an issue from the [Security contact](https://github.com/Abulkosim/stet/issues/new?template=security.yml) template, with no details. The maintainer will open a private advisory and invite you to it.
 
 Include:
 
@@ -31,7 +31,7 @@ In scope:
 
 - The owner key. Any write (settings, sent links, added sources, signing other devices out) without it; the key reaching a log, a URL, a page or a cache; a way past the limit on wrong keys.
 - Sessions. A session that still works after its device is signed out (from itself or from another device) or after the server's key changes; a cookie sent where it should not be (for example without `Secure` over https); a copy of `data/reader/sessions.json` that makes guessing the key faster than its scrypt verifier allows.
-- Origins. The app answering at a host that is not in `STET_ORIGIN` (or, with none set, not this machine), or accepting a write from a page at another origin.
+- Origins. The app answering at an origin that is not in `STET_ORIGIN` or `ORIGIN` (or, with neither set, at anything but localhost, 127.0.0.1 or [::1] over http), or accepting a write from a page at another origin.
 - Who writes what. The app writing anywhere but `data/reader/`, or the pipeline writing into it.
 - The fetcher's address rules (`pipeline/src/net.ts`). Any request, redirect hop, feed entry or link you send that reaches an address outside global unicast (loopback, private, link-local, documentation and the other special-purpose ranges), or a GitHub token sent to a host other than `api.github.com`.
 - The writer. Fetched text that reaches the model with the signed-in account's details, or that gets a sentence published which its cited source does not support.
