@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in the app or the pipeline doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include your owner key, session cookies, a GitHub token or files from data/reader/. For a vulnerability, see SECURITY.md instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Include the exact message, if there was one.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: "`git rev-parse --short HEAD`"
+      placeholder: 1c84f71
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Today or the cut list
+        - The rest
+        - Saved or offline reading
+        - Settings or the owner key
+        - Sending a link
+        - The edition's content (a wrong or unsupported sentence, a bad ranking or cut)
+        - Fetching a source
+        - The schedule or the deploy units
+        - pnpm dev, build or tests
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: How it runs
+      placeholder: "pnpm start on loopback / deploy units behind Tailscale Serve; Node 24.x; Chrome on Android"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs, screenshots or the edition's date
+      description: For an edition problem, the date and the story. data/status.json and the run's stage files under data/runs/ help.
+      render: text
