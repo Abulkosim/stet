@@ -17,7 +17,7 @@ export class FakeWriter implements Writer {
     const msg = JSON.parse(prompt)
     if (schema.properties.picks) {
       const ids: string[] = schema.properties.picks.items.properties.id.enum
-      return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'below-cut', duplicate_of: '', overlap: '' })), closest_cut: { id: ids[this.depth] ?? ids[0], why_it_lost: 'dry run' } }
+      return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'below-cut', duplicate_of: '', overlap: '' })), closest_cut: { id: ids[this.depth] ?? ids[0], why_it_lost: 'dry run' }, tiers: (msg.candidates ?? []).map((c: any) => ({ id: c.id, tier: c.consequence_tier ?? 2, lowered_because: '' })) }
     }
     if (schema.properties.checks) {
       return { checks: msg.items.map((x: any) => ({ id: x.id, reason: 'dry run', established: 'yes' })) }

@@ -20,7 +20,7 @@ const { judge, headlineOf, toDraft, storyQuote, checkDelta } = await import('../
 const { originsFor } = await import('../src/stages/edit.ts')
 const { FakeWriter } = await import('../src/writer/fake.ts')
 const { buildTexts } = await import('../src/story.ts')
-const { CUT_REASONS, writerSchema, VERIFIER_SYSTEM, writerPrompt, editorPrompt } = await import('../src/prompts.ts')
+const { CUT_REASONS, writerSchema, VERIFIER_SYSTEM, writerPrompt, editorPrompt, EDITOR_SYSTEM, editorSchema } = await import('../src/prompts.ts')
 const { postTitle, itemCredit } = await import('../src/titles.ts')
 const { buildRest, firstChangeLine, videoSummary } = await import('../src/rest.ts')
 const { ctx: codexCtx, good, asStory } = await import('./fixtures/codex-story.ts')
@@ -88,14 +88,14 @@ class Scripted extends FakeWriter {
   }
 }
 let runs = 0
-async function run(cands: any[], picks: string[], a: Ans = {}, setup?: (w: Scripted) => void, cutCodes: Record<string, string> = {}) {
+async function run(cands: any[], picks: string[], a: Ans = {}, setup?: (w: Scripted) => void, cutCodes: Record<string, string> = {}, editExtra: object = {}) {
   const w = new Scripted(a, `round3-${++runs}`)
   setup?.(w)
   const ctx = makeCtx({ now: new Date('2026-12-05T12:00:00Z'), dry: true, writer: w, verifier: w })
   saveStage(ctx, 'fulltext', { candidates: cands, fetched: cands.length, failed: 0 })
   ctx.reads = {}
   const cuts = Object.fromEntries(cands.filter((c) => !picks.includes(c.storyId)).map((c) => [c.storyId, cutCodes[c.storyId] ?? 'below-cut']))
-  saveStage(ctx, 'edit', { picks: picks.map((id) => ({ id, by: 'editor' })), cuts, duplicateOf: {}, model: 'm', cached: false, filled: 0 })
+  saveStage(ctx, 'edit', { picks: picks.map((id) => ({ id, by: 'editor' })), cuts, duplicateOf: {}, model: 'm', cached: false, filled: 0, ...editExtra })
   const tally = { calls: 0, cachedCalls: 0 }
   const judged = []
   for (const id of picks) {
@@ -656,4 +656,78 @@ test('R2: a why the verifier finds not stated ("post-quantum migration") gets on
   assert.equal(v.sourceTerms, 'pass', JSON.stringify({ f: v.failures, e: v.editorial?.map((x) => x.result) }))
   assert.equal(v.pass, true)
   assert.ok(v.story!.why.includes('migration of their own systems') && !v.story!.why.includes('post-quantum migration'))
+})
+
+// ======================= S1, S2 =======================
+const { confirmTiers } = await import('../src/stages/edit.ts')
+
+test('S1: the editor confirms or lowers a proposed tier with a listed reason; it never raises one', () => {
+  const c = confirmTiers({ a: 1, b: 0, c: 2, d: 1 }, [{ id: 'a', tier: 3, lowered_because: 'admin-only' }, { id: 'b', tier: 2, lowered_because: '' }, { id: 'c', tier: 0, lowered_because: 'listing' }, { id: 'd', tier: 3, lowered_because: 'because I say so' }, { id: 'zz', tier: 3, lowered_because: 'listing' }])
+  assert.deepEqual(c, { a: { tier: 3, proposed: 1, lowered: 'admin-only' }, b: { tier: 0, proposed: 0 }, c: { tier: 2, proposed: 2 }, d: { tier: 1, proposed: 1 } })
+  assert.match(EDITOR_SYSTEM, /admin-only/)
+  assert.deepEqual(editorSchema(['a']).required, ['picks', 'cuts', 'closest_cut', 'tiers'])
+})
+
+const s1 = () => {
+  const tokens = candidate({ title: 'New Acme Apps require expiring user tokens', body: body('Acme Apps', ['Starting January 12, 2027, new Acme Apps require expiring user tokens, and apps must refresh tokens with the refresh token grant.']) })
+  const listing = candidate({ title: 'Ergo 1.0 is now available in Token Pass', body: body('Token Pass', ['Amazon Ergo 1.0 is now available in Token Pass as a featured model.']) })
+  const billing = candidate({ title: 'Billing contact email verification is now available', body: body('Acme billing', ['Acme billing contacts can now verify their email for billing notices.']) })
+  return { tokens, listing, billing }
+}
+
+test('S1: the editor lowers the billing-verification candidate (admin-only): it is never swapped in, and the token-expiry change still leads', async () => {
+  const { tokens, listing, billing } = s1()
+  const confirmed = { [tokens.storyId]: { tier: 0, proposed: 0 }, [listing.storyId]: { tier: 3, proposed: 3 }, [billing.storyId]: { tier: 3, proposed: 1, lowered: 'admin-only' } }
+  const { out } = await run([tokens, listing, billing], [tokens.storyId, listing.storyId], {}, undefined, {}, { confirmed })
+  assert.deepEqual(out.swaps, [], JSON.stringify(out.swaps))
+  assert.equal(out.order[0], tokens.storyId)
+  assert.ok(!(out.outranked ?? []).includes(billing.storyId))
+})
+
+test('S1: a keyword tier the editor leaves alone still swaps: tier 1 billing for the tier 3 listing', async () => {
+  const { tokens, listing, billing } = s1()
+  const confirmed = { [tokens.storyId]: { tier: 0, proposed: 0 }, [listing.storyId]: { tier: 3, proposed: 3 }, [billing.storyId]: { tier: 1, proposed: 1 } }
+  const { out } = await run([tokens, listing, billing], [tokens.storyId, listing.storyId], {}, undefined, {}, { confirmed })
+  assert.deepEqual(out.swaps?.filter((x) => x.published).map((x) => [x.out, x.in]), [[listing.storyId, billing.storyId]])
+  assert.deepEqual(out.order, [tokens.storyId, billing.storyId])
+})
+
+test('S1: a confirmed tier 1 first-party change never written, with no tier 3 story to replace, says why in plain words', async () => {
+  const { tokens, billing } = s1()
+  const cap = candidate({ title: 'Acme Notes adds a planner', body: body('Acme Notes') })
+  const confirmed = { [tokens.storyId]: { tier: 0, proposed: 0 }, [cap.storyId]: { tier: 2, proposed: 2 }, [billing.storyId]: { tier: 1, proposed: 1 } }
+  const { out } = await run([tokens, cap, billing], [tokens.storyId, cap.storyId], {}, undefined, {}, { confirmed })
+  assert.deepEqual(out.swaps, [])
+  assert.deepEqual(out.outranked, [billing.storyId])
+  assert.equal(CUT_REASONS['outranked-consequence'], "ranked below today's stories: each changes what you must do, what you pay or what you can use")
+})
+
+test('S2: fact first, then reading: a source-terms rewrite that reads badly gets one reading rewrite and publishes', async () => {
+  const own = 'Acme brings forward the migration of their own systems to the first half of 2027.'
+  const pq = 'Acme backs the call to speed up the move to post-quantum cryptography.'
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: `${body('Acme Widget')} ${own} ${pq}` })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const added = "Acme's own post-quantum migration ends in the first half of 2027."
+  let afterTerms = false
+  const { out } = await run([c, other], [c.storyId, other.storyId], { verdict: (s) => (/post-quantum migration/.test(s) ? 'not_stated' : 'supported'), alone: () => (afterTerms ? 'no' : 'yes') }, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      if (/^verify .*after the source-terms rewrite/.test(label ?? '')) afterTerms = false
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode')) {
+        const { sentences: split } = await import('../src/stages/judge.ts')
+        const ws = split(r.why)
+        return { ...r, why: [added, ...ws.slice(1)].join(' '), claims: [...r.claims.filter((x: any) => !(x.field === 'why' && x.sentence === ws[0])), { field: 'why', sentence: added, text: 'T1', snippet: own }] }
+      }
+      if (/^write .*in the source's terms/.test(label ?? '')) {
+        afterTerms = true
+        return { why: `${own} ${pq}`, claims: [{ field: 'why', sentence: own, text: 'T1', snippet: own }, { field: 'why', sentence: pq, text: 'T1', snippet: pq }] }
+      }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === c.storyId)!
+  assert.equal(v.sourceTerms, 'writing', 'the fact was fixed, the reading was not yet')
+  assert.equal(v.pass, true, JSON.stringify({ f: v.failures, e: v.editorial?.map((x) => x.result) }))
+  assert.equal(v.editorial!.at(-1)!.result, 'pass')
 })

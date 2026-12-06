@@ -521,6 +521,8 @@ function publish(ctx: RunCtx) {
     if (storyNo.has(c.storyId) || folded.has(c.storyId)) continue
     const wv = written.get(c.storyId)
     let code: CutReason = wv ? ((wv.cutCode as CutReason) ?? 'draft-invalid') : late[c.storyId] ? 'duplicate' : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
+    // S1: a change the reader must act on, or in cost or access, that was never written is not "below the cut"
+    if (!wv && code === NEUTRAL_CUT && (verified.outranked ?? []).includes(c.storyId)) code = 'outranked-consequence'
     let why: string = CUT_REASONS[code]
     // a duplicate or a reaction names the story it belongs to, and links there; one whose story
     // was not published is neutral

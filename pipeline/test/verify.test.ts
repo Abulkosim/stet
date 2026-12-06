@@ -169,3 +169,21 @@ test('a verifier that cannot answer fails the story with a fixed code', async ()
   assert.equal(v.pass, false)
   assert.equal(v.error, 'verifier-no-recording')
 })
+
+// S2: a definite phrase ("the migration") means the thing the nearby text names
+const { jointGood, jointWrongYear, jointAsStory, jointCtx, jointTexts } = await import('./fixtures/joint-story.ts')
+test('S2: the joint statement: "their post-quantum migration" is stated by "the move to post-quantum cryptography ... the migration of our own systems": the verifier supports every sentence', async () => {
+  const d = jointGood()
+  const r = judge(structuredClone(d), jointAsStory(d), jointCtx)
+  assert.equal(r.codePass, true, JSON.stringify(r.failures))
+  const v = await verifyDraft(recorded, 'sonnet', r, { texts: jointTexts as any }, 'joint statement control')
+  assert.equal(v.error, undefined)
+  assert.equal(v.pass, true, JSON.stringify(v.verdicts.filter((x) => x.verdict !== 'supported')))
+})
+test('S2: the joint statement with the wrong year (2026 for 2027) is rejected', async () => {
+  const d = jointWrongYear()
+  const r = judge(structuredClone(d), jointAsStory(d), jointCtx)
+  const v = await verifyDraft(recorded, 'sonnet', r, { texts: jointTexts as any }, 'joint statement, wrong year')
+  const lead = v.verdicts.find((x) => x.field === 'delta')
+  assert.ok(!r.codePass || (lead && lead.verdict !== 'supported'), JSON.stringify(lead))
+})

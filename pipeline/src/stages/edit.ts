@@ -6,14 +6,14 @@
 // is not used at all: the whole ranked list is the edition, as when the editor fails.
 // A cut code that states a fact code can check (a duplicate of a pick, a roundup, a release, a
 // paper) is kept only when code finds that fact; otherwise it becomes the neutral code.
-import { candidateFacts } from '../tiers.ts'
+import { candidateFacts, type Tier } from '../tiers.ts'
 import { getItem, metaOf, type ItemRow } from '../items.ts'
 import { isPost, itemKind, itemSourceName } from '../kinds.ts'
 import { topicHits } from './rank.ts'
 import { MIN_PRIMARY_CHARS } from './fulltext.ts'
 import { readByDigest, dateLabel, getText } from '../texts.ts'
 import { cachedComplete, type Evidence } from '../modelCache.ts'
-import { EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut, type TopicData } from '../prompts.ts'
+import { LOWER_REASONS, type LowerReason, EDITOR_SYSTEM, EDITOR_REASONS, NEUTRAL_CUT, editorPrompt, editorSchema, CUT_CHECK_SYSTEM, cutCheckPrompt, cutCheckSchema, cutCheckProblems, type CutReason, type CutCheckItem, type EditorCandidate, type RankedOut, type TopicData } from '../prompts.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { ROUNDUP, titleTokens, jaccard, linkKeys } from './merge.ts'
 import { canonicalUrl, isReleaseId } from '../util.ts'
@@ -37,7 +37,36 @@ export interface EditOut {
   evidence?: Evidence
   refused?: Record<string, { reason: CutReason; why: string }> // reasons the cut check did not find established (now neutral)
   cutCheck?: { asked: number; cached?: boolean; error?: string; evidence?: Evidence }
+  // S1: every candidate's confirmed tier: code's proposal, lowered by the editor with a fixed reason or kept
+  confirmed?: Record<string, ConfirmedTier>
 }
+
+export interface ConfirmedTier {
+  tier: Tier
+  proposed: Tier
+  lowered?: LowerReason
+}
+
+/**
+ * S1: the editor confirms code's proposed tier or lowers it (a higher number) with a reason from
+ * LOWER_REASONS; it never raises one. An answer that raises, or lowers without a listed reason, or
+ * says nothing, leaves the proposal. Pure, so it can be tested.
+ */
+export function confirmTiers(proposed: Record<string, Tier>, answer: { id: string; tier: number; lowered_because?: string }[] | null | undefined): Record<string, ConfirmedTier> {
+  const out: Record<string, ConfirmedTier> = {}
+  for (const [id, t] of Object.entries(proposed)) out[id] = { tier: t, proposed: t }
+  for (const a of answer ?? []) {
+    const cur = a && out[a.id]
+    if (!cur) continue
+    const why = String(a.lowered_because ?? '') as LowerReason
+    if (Number.isInteger(a.tier) && a.tier > cur.proposed && a.tier <= 3 && (LOWER_REASONS as readonly string[]).includes(why)) out[a.id] = { tier: a.tier as Tier, proposed: cur.proposed, lowered: why }
+  }
+  return out
+}
+
+/** S1: a candidate the editor rejected on relevance is never swapped in. */
+export const RELEVANCE_CUTS = new Set<string>(['off-topic', 'duplicate', 'reaction', 'roundup'])
+export const RELEVANCE_LOWERS = new Set<string>(['admin-only', 'not-for-this-reader'])
 
 type Answer = { picks?: { id: string }[]; cuts?: { id: string; reason: string; duplicate_of?: string }[] } | null
 
@@ -323,6 +352,8 @@ export async function editStage(ctx: RunCtx) {
   }
   const applied = applyEditorAnswer(ranked, depth, answer, others.map((o) => o.id))
   Object.assign(out, applied)
+  out.confirmed = confirmTiers(Object.fromEntries(cands.map((c) => [c.id, (c.consequence?.tier ?? 2) as Tier])), answer?.tiers)
+  for (const [id, t] of Object.entries(out.confirmed)) if (t.lowered) console.log(`         TIER ${id}: ${t.proposed} lowered to ${t.tier} (${t.lowered})`)
   if (answer && !applied.fallback && answer.closest_cut?.id) out.closestCut = { id: String(answer.closest_cut.id), untrusted_why_it_lost: String(answer.closest_cut.why_it_lost ?? '').slice(0, 300) }
   // factual codes only when code can check them
   const byId = new Map([...ft.candidates, ...(rank.rest ?? [])].map((c) => [c.storyId, c]))

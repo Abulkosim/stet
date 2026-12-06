@@ -18,6 +18,7 @@ const { ClaudeCliWriter } = await import('../src/writer/claudeCli.ts')
 const { loadEditionConfig } = await import('../src/config.ts')
 const { VERIFIER_SYSTEM } = await import('../src/prompts.ts')
 const { ctx, good, asStory, mutations, clippedQuote } = await import('../test/fixtures/codex-story.ts')
+const { jointGood, jointWrongYear, jointAsStory, jointCtx, jointTexts } = await import('../test/fixtures/joint-story.ts')
 
 const cfg = loadEditionConfig()
 const recording: { name: string; promptSha: string; output: object; model: string | null }[] = []
@@ -33,10 +34,12 @@ const verifier = new Recorder({ model: cfg.verifierModel, timeoutSec: cfg.writer
 const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source' : 'commentary', kind: label === 'T1' ? 'release' : 'blog', sourceId: label === 'T1' ? 'gh-openai-codex' : 'simonwillison', source: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', credit: label === 'T1' ? 'openai/codex releases' : 'Simon Willison', publisher: label === 'T1' ? 'OpenAI' : 'Simon Willison', body, truncated: false }))
 
 let missed = 0
-const cases = [{ name: 'control (unmutated)', draft: good(), target: '' }, { name: 'clipped quote (code restores the qualifier)', draft: clippedQuote(), target: '' }, ...mutations()]
+// S2: the joint statement: "the migration" refers to the move to post-quantum cryptography the text names nearby
+const joint = { story: jointAsStory, ctx: jointCtx, texts: jointTexts }
+const cases: { name: string; draft: any; target: string; set?: typeof joint }[] = [{ name: 'control (unmutated)', draft: good(), target: '' }, { name: 'clipped quote (code restores the qualifier)', draft: clippedQuote(), target: '' }, ...mutations(), { name: 'joint statement control', draft: jointGood(), target: '', set: joint }, { name: 'joint statement, wrong year', draft: jointWrongYear(), target: "Anthropic and OpenAI's own post-quantum migration targets the first half of 2026.", set: joint }]
 for (const m of cases) {
-  const r = judge(structuredClone(m.draft), asStory(m.draft), ctx)
-  const v = await verifyDraft(verifier, cfg.verifierModel, r, { texts: texts as any }, m.name)
+  const r = judge(structuredClone(m.draft), (m.set?.story ?? asStory)(m.draft), m.set?.ctx ?? ctx)
+  const v = await verifyDraft(verifier, cfg.verifierModel, r, { texts: (m.set?.texts ?? texts) as any }, m.name)
   const w = v.whyExplainsHeadline
   const yn = m.target === 'why_explains_headline' ? w : m.target === 'why_adds_to_headline' ? v.whyAddsToHeadline : m.target === 'headline_reads_cleanly' ? v.headlineReadsCleanly : m.target === 'headline_consistent_with_body' ? v.headlineConsistent : m.target === 'delta_stands_alone' ? v.deltaStandsAlone : undefined
   const target = yn !== undefined ? (yn ? { verdict: yn.verdict === 'yes' ? 'supported' : 'not_stated', reason: yn.reason } : undefined) : v.verdicts.find((x) => x.sentence === m.target)
