@@ -19,6 +19,7 @@ export const CHARS_PER_MINUTE = 1200 // about 240 words a minute
 
 export interface StoryText {
   label: string
+  jointWith?: string[] // F6: the co-signers' copies of a joint statement (item ids)
   itemId: string
   url: string
   role: TextRole // fixed by code
@@ -57,7 +58,7 @@ export function cleanByline(v: unknown): string | undefined {
   let t = cleanName(v)
   if (!t) return undefined
   t = t.replace(/\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s?\d{1,2}(?:,?\s?\d{4})?\s*·.*$/, '').replace(/\s+\.[a-z]{2,6}$/i, '').trim()
-  if (!t || /·|\d+\s?min\b|\bShare$/.test(t)) return undefined
+  if (!t || /·|\d+\s?min\b|\bShare$|^\[?(submitted|posted|published|updated) on\b/i.test(t)) return undefined
   return t
 }
 const hostOf = (u: string) => {
@@ -142,6 +143,7 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
   const bodies: string[] = []
   const versions = new Set<string>()
   const cosigners = new Set<string>()
+  const cosignerItems: string[] = []
   const ids = [c.primary, ...c.members.filter((m) => m !== c.primary), ...c.attached.slice(0, 2)]
   for (const id of ids) {
     const r = getItem(id)
@@ -163,7 +165,10 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
     // of the same release would then lose to
     const evidence: Evidence = isPrimary ? b.evidence : ((rec?.evidence as Evidence) ?? 'partial')
     if (!isPrimary && (!citable(r) || evidence === 'listing')) continue
-    if (!isPrimary && /\bjoint statement\b/i.test(r.title ?? '') && /\bjoint statement\b/i.test(pr.title ?? '') && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') cosigners.add(src.org)
+    if (!isPrimary && /\bjoint statement\b/i.test(r.title ?? '') && /\bjoint statement\b/i.test(pr.title ?? '') && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') {
+      cosigners.add(src.org)
+      cosignerItems.push(id)
+    }
     // A2: a recap, roundup or newsletter is never cited: a claim is cited from the text of the one
     // who made it. The recap stays "also in"; the originals it links are attached (stages/edit.ts)
     if (!isPrimary && src.role === 'aggregator') continue
@@ -176,7 +181,10 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
       if (ver && versions.has(ver)) continue
       if (bodies.some((x) => x.includes(sig) || sig.includes(x.slice(0, 200)))) {
         // the same statement on another organisation's site: a joint statement, signed by both
-        if (out[0] && bodies[0] && (bodies[0].includes(sig) || sig.includes(bodies[0].slice(0, 200))) && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') cosigners.add(src.org)
+        if (out[0] && bodies[0] && (bodies[0].includes(sig) || sig.includes(bodies[0].slice(0, 200))) && src.org && !src.added && src.method !== 'inbox' && src.role !== 'aggregator') {
+          cosigners.add(src.org)
+          cosignerItems.push(id)
+        }
         continue
       }
     }
@@ -226,7 +234,7 @@ export function buildTexts(c: BoundCandidate, ctx: RunCtx): StoryText[] {
   if (out[0] && out[0].publisher && cosigners.size) {
     const orgs = [out[0].publisher, ...[...cosigners].filter((o) => o !== out[0].publisher)]
     const joint = orgs.length === 2 ? orgs.join(' and ') : `${orgs.slice(0, -1).join(', ')} and ${orgs.at(-1)}`
-    out[0] = { ...out[0], credit: joint, speaker: joint }
+    out[0] = { ...out[0], credit: joint, speaker: joint, jointWith: [...new Set(cosignerItems)].filter((x) => cosigners.has(ctx.sourceById.get(getItem(x)?.source_id ?? '')?.org ?? '')) }
   }
   return out
 }
@@ -282,9 +290,12 @@ export function assembleStory(d: StoryDraft, c: BoundCandidate, texts: StoryText
   if (!t1 || t1.itemId !== c.primary || !c.binding || t1.digest !== c.binding.digest) throw new BindingError('T1 is not the bound primary text')
   // one reference per source; a release train lists its other versions in the note
   const bySource = new Map<string, ItemRow[]>()
+  // F6: a joint statement is one source, named for its signatories; the co-signer's copy of the
+  // same words is not a second source
+  const joint = new Set(t1.jointWith ?? [])
   for (const id of [...c.members, ...c.attached]) {
     const r = getItem(id)
-    if (!r || r.id === primary.id || r.url === c.binding.url) continue
+    if (!r || r.id === primary.id || r.url === c.binding.url || joint.has(r.id)) continue
     bySource.set(r.source_id, [...(bySource.get(r.source_id) ?? []), r])
   }
   const alsoIn: SourceRef[] = []
@@ -321,7 +332,7 @@ export function assembleStory(d: StoryDraft, c: BoundCandidate, texts: StoryText
     details: d.details,
     ...(quote ? { quote } : {}),
     // the link is the URL whose body was read and bound, never another
-    primary: sourceRef(primary, ctx, undefined, c.binding.url),
+    primary: { ...sourceRef(primary, ctx, undefined, c.binding.url), ...(joint.size ? { name: t1.credit } : {}) },
     alsoIn,
     ...(s.hnPoints > 0 && s.hnUrl ? { discussion: { points: s.hnPoints, comments: s.hnComments, url: s.hnUrl } } : {}),
     evidence: evidenceFor(t1),

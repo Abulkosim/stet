@@ -116,6 +116,13 @@ export function resetSettings() {
 export const INBOX_SOURCE: Source = { id: 'inbox', name: 'Links you sent', type: 'inbox', method: 'inbox', url: 'https://stet.invalid/inbox', kind: 'blog', org: 'You', weight: 1 }
 
 /**
+ * F4: the page a relay post links as the work it reports (a paper, a blog post, a repository).
+ * Never fetched as a feed and never listed in Settings: only fulltext reads one page through it,
+ * and the page's own byline or site is its speaker.
+ */
+export const ORIGIN_SOURCE: Source = { id: 'origin', name: 'Linked page', type: 'page', method: 'html-list', url: 'https://stet.invalid/origin', kind: 'blog', org: '', weight: 1, added: true }
+
+/**
  * A source the reader added, as the fetchers read it, or why it cannot be read. A repository is
  * read through its public releases feed, never with the GitHub token.
  */

@@ -66,7 +66,7 @@ test('the post rules go to the writer and the verifier only when a post is among
   assert.equal(JSON.parse(verifierPrompt([], p.texts, true)).post_rules, POST_RULES_VERIFIER)
   assert.match(POST_RULES_WRITER, /most hostile/)
   assert.match(POST_RULES_WRITER, /by handle/)
-  assert.equal(PROMPT_VERSION, 'p12', 'one bump for the round-two review')
+  assert.equal(PROMPT_VERSION, 'p13', 'one bump for the round-two review')
 })
 
 // review 2026-12-06 finding 8: a fetcher that throws fails its own source only

@@ -41,7 +41,7 @@ const body = (subject: string, extra: string[] = []) =>
     `${subject} keeps the last seven days of documents on the device for every user.`,
     `Teams can turn the feature on from the admin console starting on December 5.`,
     `Documents saved offline sync again when the device reconnects to the network.`,
-    `The feature is available on Windows and macOS in the current version of the app.`,
+    `Offline mode is available on Windows and macOS in the current version of the app.`,
     `Linux support for the feature is planned for a later release of the desktop app.`,
     `Each device holds at most two gigabytes of documents while it is offline.`,
   ].join(' ')
@@ -242,14 +242,12 @@ test('E8: cut reasons claim only what is known; "could not check" is three diffe
 })
 
 // ---------- E10 ----------
-test('E10: one second look: a cut candidate that clearly outranks the lowest story on substance is written and takes its place', async () => {
+test('E10 / F1: a tier-3 story gives its place to a first-party change the reader must act on, decided on the verified piece', async () => {
   const research = candidate({ title: 'A study measures offline sync in Acme Widget', body: body('Acme Widget', ['A study measures how offline sync in Acme Widget behaves on slow networks.']) })
   const cap = candidate({ title: 'Acme Notes adds a planner', body: body('Acme Notes') })
   const deadline = candidate({ title: 'Acme API tokens expire after eight hours', body: body('Acme API', ['Acme API tokens expire after eight hours from January 5, 2027, and scripts must refresh them.']) })
   const { out } = await run([research, cap, deadline], [research.storyId, cap.storyId])
-  assert.equal(out.secondLook?.lowest, research.storyId)
-  assert.equal(out.secondLook?.tried, deadline.storyId)
-  assert.equal(out.secondLook?.published, true)
+  assert.deepEqual(out.swaps?.map((x) => [x.out, x.in, x.published]), [[research.storyId, deadline.storyId, true]])
   const r = out.stories.find((s) => s.storyId === research.storyId)!
   assert.equal(r.cutCode, 'too-small')
   assert.deepEqual(out.order, [deadline.storyId, cap.storyId])

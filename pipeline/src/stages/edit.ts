@@ -6,6 +6,7 @@
 // is not used at all: the whole ranked list is the edition, as when the editor fails.
 // A cut code that states a fact code can check (a duplicate of a pick, a roundup, a release, a
 // paper) is kept only when code finds that fact; otherwise it becomes the neutral code.
+import { candidateFacts } from '../tiers.ts'
 import { getItem, metaOf, type ItemRow } from '../items.ts'
 import { isPost, itemKind, itemSourceName } from '../kinds.ts'
 import { topicHits } from './rank.ts'
@@ -249,6 +250,7 @@ export function originsFor(pick: Candidate & { binding?: { digest: string } | nu
  */
 export function editorCandidateFor(c: Candidate & { binding?: { digest: string } | null }, ctx: Pick<RunCtx, 'sourceById' | 'topics'>): EditorCandidate {
   const p = getItem(c.primary)!
+  const f = candidateFacts(c, ctx.sourceById)
   const opening = (readByDigest(c.binding?.digest) || '').replace(/\s+/g, ' ').slice(0, 600)
   const rows = [...c.members, ...c.attached].map((m) => getItem(m)!).filter(Boolean)
   const names = [...new Set(rows.map((r) => itemSourceName(r, ctx.sourceById.get(r.source_id)!)))]
@@ -260,7 +262,7 @@ export function editorCandidateFor(c: Candidate & { binding?: { digest: string }
   const signals = [`${s.firstPartySources} first-party source${s.firstPartySources === 1 ? '' : 's'}`, hn ? `about ${hn} Hacker News points` : null, s.aggregators ? `${s.aggregators} aggregator${s.aggregators === 1 ? '' : 's'} link to it` : null, c.versions.length > 1 ? `${c.versions.length} releases: ${c.versions.filter(isReleaseId).join(', ')}` : null]
     .filter(Boolean)
     .join(', ')
-  return { id: c.storyId, title: c.title, sources: names, sourceIds, kinds, topicMatches: topicHits(`${c.title} ${opening}`, ctx.topics), published: dateLabel(p.published, p.date_precision), signals, opening }
+  return { id: c.storyId, title: c.title, consequence: { tier: f.tier, firstParty: f.firstParty, relay: f.relay }, sources: names, sourceIds, kinds, topicMatches: topicHits(`${c.title} ${opening}`, ctx.topics), published: dateLabel(p.published, p.date_precision), signals, opening }
 }
 
 /** A ranked-out cluster as the editor sees it: its id, kind and source id; its words untrusted. */

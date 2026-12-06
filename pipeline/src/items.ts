@@ -58,7 +58,8 @@ export function windowItems(ctx: RunCtx): ItemRow[] {
   }
   return rows.filter((r) => {
     const s = ctx.sourceById.get(r.source_id)
-    if (!s) return false
+    // a relay's linked page (F4) is read for its story, never a window item of its own
+    if (!s || s.id === 'origin') return false
     // a link the reader sent is in the window from when it was read, whatever its own date, and
     // until an edition records where it ended
     if (s.method === 'inbox') {

@@ -252,7 +252,11 @@ export function pageMeta(html: string): { pageTitle?: string; pageDate?: string 
     attr(/<time[^>]+datetime=["']([^"']+)/i)
   const pageCanonical = attr(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i) ?? attr(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical/i)
   const pageSite = cleanName(attr(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)/i) ?? attr(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:site_name/i))
+  // F4: a paper names its authors in scholarly meta tags (arXiv, OpenReview): the work is theirs
+  const cited = [...head.matchAll(/<meta[^>]+name=["']citation_author["'][^>]+content=["']([^"']+)/gi)].map((m) => decodeEntities(m[1]).trim().replace(/^([^,]+),\s*([^,]+)$/, '$2 $1')).filter(Boolean)
+  const scholars = cited.length ? (cited.length === 1 ? cited[0] : cited.length === 2 ? `${cited[0]} and ${cited[1]}` : `${cited[0]}, ${cited[1]} and others`) : undefined
   const pageByline = cleanName(
+    scholars ??
     attr(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)/i) ??
       attr(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']author["']/i) ??
       ldAuthors(head),

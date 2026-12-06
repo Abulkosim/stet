@@ -17,7 +17,7 @@ import { readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { paths, DATA_DIR, loadSources, loadTopics, loadEditionConfig, localDate, type EditionConfig, type Topic } from './config.ts'
+import { paths, DATA_DIR, ORIGIN_SOURCE, loadSources, loadTopics, loadEditionConfig, localDate, type EditionConfig, type Topic } from './config.ts'
 import { writeAtomic, sha256 } from './util.ts'
 import type { Source } from './types.ts'
 import type { Writer } from './writer/writer.ts'
@@ -70,7 +70,7 @@ export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifi
     dry: opts.dry,
     cfg,
     sources,
-    sourceById: new Map(sources.map((s) => [s.id, s])),
+    sourceById: new Map([...sources, ORIGIN_SOURCE].map((s) => [s.id, s])),
     topics: loadTopics(),
     writer: opts.writer,
     verifier: opts.verifier ?? opts.writer,

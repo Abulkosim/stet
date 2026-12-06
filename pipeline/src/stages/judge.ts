@@ -142,6 +142,8 @@ export const FAILURE_RULES = {
   'docs-pointer': 'Do not send the reader to the docs or notes. State what the text says.',
   'headline-long': 'The headline is longer than 80 characters.',
   'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in untrusted_subject_names, and say what the author says or shows.',
+  'attribution-repeated': 'Name the primary text\'s speaker in the marked line and at most once more; a sentence that cites the primary text needs no name. Only a sentence citing another speaker\'s text names that speaker. Rewrite the sentences that open with the same "X says" or "According to X".',
+  'dangling-referent': 'A field\'s first sentence must stand without the marked line: never "earlier than that", "this change" or a pronoun whose thing is not in the same field. Name the thing.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
   'details-count': 'details must have 2 to 4 items (none in a brief).',
@@ -459,7 +461,10 @@ export function checkSentences(d: StoryDraft, ctx: JudgeContext, r: JudgeResult)
     // flags are fixed codes: what goes to the verifier carries no words of the draft
     if (ns !== nn) chk.flags.push('negation-differs')
     const novel = novelWords(s.sentence, prefixes)
-    if (novel.length >= 3) fail(r, 'novel-words', `words in no fetched text: ${novel.join(', ')} ("${clip(s.sentence)}")`, { ...at, untrusted: novel.join(', ') })
+    // F2: a few connecting words ("according", "points", "sits") are prose, for the verifier to
+    // judge; code fails only a sentence that is mostly words no text has
+    const own = novelWords(s.sentence, new Set())
+    if (novel.length >= 3 && novel.length / Math.max(1, own.length) >= 0.5) fail(r, 'novel-words', `words in no fetched text: ${novel.join(', ')} ("${clip(s.sentence)}")`, { ...at, untrusted: novel.join(', ') })
     else if (novel.length) chk.flags.push('novel-words')
   })
   checkSpeakers(d, ctx, r)
@@ -677,6 +682,8 @@ export function judge(d0: StoryDraft, story: Story, ctx: JudgeContext, cleared: 
   checkStyle(d, ctx, r)
   checkContract(story, r)
   if (ctx.author && !d.headline.toLowerCase().includes(ctx.author.toLowerCase())) fail(r, 'post-attribution', `headline must name the post's author, ${ctx.author}`, { field: 'headline' })
+  checkAttributionRepeats(d, r)
+  checkReferents(d, r)
   r.failures = [...new Set(r.failures)]
   const seenCodes = new Set<string>()
   r.codes = r.codes.filter((c) => {
@@ -777,5 +784,43 @@ export function checkSpeakers(d: StoryDraft, ctx: JudgeContext, r: JudgeResult) 
       }
     }
     prev = s
+  }
+}
+
+/** F3: an attribution that opens a sentence ("According to @x,", "Artificial Analysis says"). */
+const OPENING_ATTRIBUTION = /^(?:according to\s+([^,]{2,60}),|((?:@[\w]{1,15}|[A-Z][\w.&'-]*(?:\s+[A-Z][\w.&'-]*){0,3}?))\s+(?:says|said|reports|reported|notes|writes|wrote|lists|claims|estimates)\b)/i
+export function checkAttributionRepeats(d: StoryDraft, r: JudgeResult) {
+  const counts = new Map<string, { n: number; field: Field }>()
+  const fields: [Field, string[]][] = [['whatChanged', sentences(d.whatChanged ?? '')], ['why', sentences(d.why ?? '')], ['details', (d.details ?? []).flatMap((x) => sentences(x))]]
+  for (const [field, ss] of fields) for (const s of ss) {
+    const m = s.trim().match(OPENING_ATTRIBUTION)
+    if (!m) continue
+    const who = (m[1] ?? m[2] ?? '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '')
+    if (!who) continue
+    const c = counts.get(who) ?? { n: 0, field }
+    c.n++
+    counts.set(who, c)
+  }
+  for (const [who, c] of counts) if (c.n > 2) fail(r, 'attribution-repeated', `${c.n} sentences open with the same attribution (${who}); name the speaker in the marked line and at most once more`, { field: c.field, untrusted: who })
+}
+
+/** F5: a field's first sentence leans on a thing named only elsewhere ("earlier than that"). */
+const DANGLING = /\bthan (?:that|this|those|these)\b|\b(?:this|that) (?:same )?(?:change|update|move|deadline|plan)\b|^(?:it|this|that|these|those|they|such)\b|^the (?:\w+ )?(?:feature|change|update|release|fix|reconnect|move|migration|weakness(?:es)?|findings?|issue|problem|flag|setting)\b|\b(?:the|these) (?:\w+ )?(?:weaknesses|findings)\b|\bcalls? (?:the|this) (?:feature|change|update)\b/i
+/** A comparison whose other side only the marked line gives: "will finish the migration earlier." */
+const BARE_COMPARISON = /\b(?:earlier|later|sooner|faster|slower|cheaper|longer|shorter)\s*[.;]$/i
+export function checkReferents(d: StoryDraft, r: JudgeResult) {
+  const fields: [Field, string[]][] = [['whatChanged', sentences(d.whatChanged ?? '')], ['why', sentences(d.why ?? '')], ['details', (d.details ?? []).flatMap((x) => sentences(x))]]
+  for (const [field, ss] of fields) {
+    // the field's first sentence stands alone; a detail item's first sentence too
+    const starts = field === 'details' ? (() => { let k = 0; return (d.details ?? []).map((x) => { const at = k + 1; k += sentences(x).length; return at }) })() : [1]
+    ss.forEach((x, k) => {
+      const n = k + 1
+      const t = x.trim()
+      const m = starts.includes(n) ? t.match(DANGLING) : null
+      if (m) return fail(r, 'dangling-referent', `the first sentence of ${field}${field === 'details' ? ' item' : ''} leans on something not in it ("${m[0]}"): "${clip(t)}"`, { field, n, untrusted: m[0] })
+      // a comparison whose other side only the marked line gives, anywhere in the field
+      const c = t.match(BARE_COMPARISON) ?? t.match(/\bthan (?:that|this|those|these)\b/i)
+      if (c) fail(r, 'dangling-referent', `${field} says "${clip(t)}" and leaves what it is compared with to the marked line`, { field, n, untrusted: c[0] })
+    })
   }
 }

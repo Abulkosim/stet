@@ -7,6 +7,9 @@ import type { Source } from './types.ts'
 /** A post's opening that says nothing yet: a greeting, an interjection, a teaser. */
 const GREETING = /^(good (morning|afternoon|evening|night)|gm\b|hi\b|hello\b|hey\b|tbh\b|wow\b|lol\b|omg\b|ok(ay)?\b|so\b|well\b|whoa\b|huge\b|big news\b|breaking\b|wild\b|this is (wild|huge|big|crazy|insane)|i didn'?t expect|can'?t believe|finally\b|it goes on\b|thread\b|🧵)/i
 
+/** A sentence that needs the one before it. */
+const CONTEXT = /^(now (our|we|the|this|that|it|they)\b|this is\b|that'?s\b|here'?s\b|it goes on\b|it\b|they\b|their\b|these\b|those\b|this\b|also\b|and\b|but\b|so\b|like\b|using\b|if\b|specifically\b|we view (these|this|that|those)\b)/i
+
 /** Names that tell a thing apart: a model or product with digits (Qwen4-35B-A3B, GLM-5.4), a capitalised multiword name, inline code, a number with its unit. */
 const NAMES = /\b[A-Za-z][A-Za-z.]*\d[\w.]*(?:-[\w.]+)*\b|`[^`]+`|\b[A-Z][\w.]*(?:[- ][A-Z0-9][\w.]*)+\b|\b\d[\d,.]*\s?(%|x|ms|s|GB|GiB|tokens?|tok\/s|points?)\b|\b\d+(?:\.\d+)?[BMKT]\b/
 
@@ -32,11 +35,18 @@ export function wholeOrClause(s: string, max: number): string {
  * page it links; else its first sentence. Whole up to max, else cut at a clause.
  */
 export function postTitle(text: string, opts: { max: number; hints?: string[]; linkTitle?: string | null; fallback?: string }): string {
-  const plain = String(text ?? '').replace(/https?:\/\/\S+/g, ' ').normalize('NFKC').replace(/\s+/g, ' ').trim()
-  const ss = sentences(plain).map((x) => x.trim()).filter((x) => x.length >= 8)
+  // F7: a heading line and the sentence after it are two sentences; thread counters go
+  const lines = String(text ?? '').replace(/https?:\/\/\S+/g, ' ').normalize('NFKC').split(/\n+/).map((l) => l.trim().replace(/^(?:\(?\d{1,2}\s?\/\s?\d{0,2}\)?[\s.:]*|🧵\s*)+/u, '').replace(/\s*🧵\s*$/u, '').trim()).filter(Boolean)
+  // a lead-in that only points back ("It goes on:", "Also:") is dropped from the sentence it opens
+  for (let i = 0; i < lines.length; i++) lines[i] = lines[i].replace(/^(?:it goes on|also|plus|and|update|more)\s*:\s+(?=\S)/i, '')
+  const plain = lines.map((l) => (/[.!?:;]$/.test(l) ? l : `${l}.`)).join(' ').replace(/\s+/g, ' ').trim()
+  // a sentence that ends before a handle ("... per task. @Zai_org has ...") ends there
+  const ss = sentences(plain).flatMap((x) => x.split(/(?<=[.!?])\s+(?=@\w)/)).map((x) => x.trim()).filter((x) => x.length >= 8)
   const greeting = (x: string) => GREETING.test(x) && x.length < 60
-  const named = ss.find((x) => namesTheThing(x, opts.hints ?? []))
-  const pick = named ?? (opts.linkTitle?.trim() || undefined) ?? ss.find((x) => !greeting(x)) ?? ss[0] ?? opts.fallback ?? plain
+  // F7: a sentence that leans on what came before ("Now our ...", "This is ...", "It goes on:") is skipped for one that names the thing
+  const leans = (x: string) => CONTEXT.test(x) || /^[(a-z]/.test(x)
+  const named = ss.find((x) => !leans(x) && namesTheThing(x, opts.hints ?? []))
+  const pick = named ?? (opts.linkTitle?.trim() || undefined) ?? ss.find((x) => !greeting(x) && !leans(x)) ?? ss.find((x) => !greeting(x)) ?? ss[0] ?? opts.fallback ?? plain
   return wholeOrClause(pick || opts.fallback || 'Untitled', opts.max)
 }
 

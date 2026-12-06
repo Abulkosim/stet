@@ -506,11 +506,13 @@ function publish(ctx: RunCtx) {
   // items are that story's (A2, E1), counted as merged
   const storyById = new Map(stories.map((st) => [st.id, st]))
   const folded = new Map<string, string>()
+  // F4: an origin the verify stage attached to a refill or a swap is that story's duplicate
+  const late: Record<string, string> = verified.origins ?? {}
   for (const c of all) {
     if (storyNo.has(c.storyId)) continue
     const wv = written.get(c.storyId)
-    const code0 = wv ? wv.cutCode : edit.cuts[c.storyId]
-    const into = code0 === 'duplicate' ? (wv?.duplicateOf ?? edit.duplicateOf?.[c.storyId]) : undefined
+    const code0 = wv ? wv.cutCode : late[c.storyId] ? 'duplicate' : edit.cuts[c.storyId]
+    const into = code0 === 'duplicate' ? (wv?.duplicateOf ?? late[c.storyId] ?? edit.duplicateOf?.[c.storyId]) : undefined
     const host = into ? storyById.get(into) : undefined
     const pr = getItem(c.primary)
     if (into && host && pr && [host.primary, ...host.alsoIn].some((x) => x.url === pr.url || x.url === inFulltext.get(c.storyId)?.binding?.url)) folded.set(c.storyId, into)
@@ -518,11 +520,11 @@ function publish(ctx: RunCtx) {
   for (const c of all) {
     if (storyNo.has(c.storyId) || folded.has(c.storyId)) continue
     const wv = written.get(c.storyId)
-    let code: CutReason = wv ? ((wv.cutCode as CutReason) ?? 'draft-invalid') : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
+    let code: CutReason = wv ? ((wv.cutCode as CutReason) ?? 'draft-invalid') : late[c.storyId] ? 'duplicate' : (edit.cuts[c.storyId] ?? NEUTRAL_CUT)
     let why: string = CUT_REASONS[code]
     // a duplicate or a reaction names the story it belongs to, and links there; one whose story
     // was not published is neutral
-    const dup = code === 'duplicate' || code === 'reaction' ? (wv?.duplicateOf ?? edit.duplicateOf?.[c.storyId]) : undefined
+    const dup = code === 'duplicate' || code === 'reaction' ? (wv?.duplicateOf ?? late[c.storyId] ?? edit.duplicateOf?.[c.storyId]) : undefined
     if (code === 'duplicate' || code === 'reaction') {
       if (dup && storyNo.has(dup)) why = code === 'duplicate' ? `covered by story ${storyNo.get(dup)} above` : `a reaction to story ${storyNo.get(dup)} above`
       else {
@@ -667,7 +669,9 @@ function publish(ctx: RunCtx) {
     }),
     refills: (verified.refills ?? []).map((r) => ({ ...r, why: 'a pick was cut; the next-ranked eligible candidate the editor did not pick was written in its place' })),
     folds: verified.folds ?? [],
-    origins: edit.origins ?? {},
+    origins: { ...(edit.origins ?? {}), ...(verified.origins ?? {}) },
+    swaps: verified.swaps ?? [],
+    tiers: verified.tiers ?? {},
     secondLook: verified.secondLook ?? null,
     order: verified.order ?? null,
     foldedIntoStories: Object.fromEntries(folded),

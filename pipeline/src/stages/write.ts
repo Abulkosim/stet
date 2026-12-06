@@ -100,7 +100,9 @@ export async function writeStory(ctx: RunCtx, c: BoundCandidate, tally: { calls:
     } catch (e: any) {
       tally.calls++
       attempts.push({ draft: null, failures: [`writer failed: ${e?.code ?? 'error'}`], flags: 0, cached: false, model: null, ms: Math.round(performance.now() - t0), error: `writer-${e?.code ?? 'error'}` })
-      break
+      // F2: a writer that timed out or failed is asked once more, with the same prompt; a logged-out
+      // writer is not (every call would fail the same way)
+      if (i > 0 || /logged-out|login|auth/.test(String(e?.code ?? ''))) break
     }
   }
   const codePass = !!attempts.at(-1)?.draft && attempts.at(-1)!.failures.length === 0

@@ -13,14 +13,16 @@
 import { cachedComplete, type Evidence } from '../modelCache.ts'
 import { VERIFIER_SYSTEM, WRITER_SYSTEM, WRITER_SYSTEM_EARLIER, WRITER_BRIEF_SYSTEM, briefSchema, briefFormProblems, verifierPrompt, verifierSchema, verifierAnswerProblems, retryPrompt, headlineWhyPrompt, headlineWhySchema, type Verdict, type VerifierSentence, NEUTRAL_CUT } from '../prompts.ts'
 import { assembleStory, BindingError, promptText } from '../story.ts'
-import { judge, clip, toDraft, headlineOf, sentences as splitSentences, FACTUAL_CODES, inHeadlineOrWhy, touchesDelta, normaliseSegments, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
+import { consequenceTier, datedFirst, isMustAct, LISTING, candidateFacts } from '../tiers.ts'
+import { judge, clip, toDraft, headlineOf, sentences as splitSentences, FACTUAL_CODES, inHeadlineOrWhy, LOOP_FIELDS, touchesDelta, normaliseSegments, type JudgeResult, type StoryDraft, type TypedFailure, type Field } from './judge.ts'
 import { storyInputs, writeOnce, writeStory, type StoryInputs } from './write.ts'
 import { judgeOne, type JudgedStory } from './judgeStage.ts'
 import { deltaText } from '../../../shared/edition.ts'
 import { getItem } from '../items.ts'
 import { readByDigest } from '../texts.ts'
 import { itemKind } from '../kinds.ts'
-import { withMerged, type EditOut } from './edit.ts'
+import { withMerged, originsFor, type EditOut } from './edit.ts'
+import type { RankOut } from './rank.ts'
 import type { BoundCandidate } from '../story.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import type { FullTextOut } from './fulltext.ts'
@@ -93,6 +95,9 @@ export interface VerifyOut {
   writerCalls?: number // rewrites and refills
   refills?: { storyId: string; replaces: string; published: boolean }[]
   folds?: { storyId: string; into: string; why: string }[] // E1: two stories about one subject
+  swaps?: { out: string; in: string; tierOut: number; tierBefore: number; tierAfter: number | null; published: boolean }[] // F1
+  tiers?: Record<string, { tier: number; firstParty: boolean; relay: boolean }>
+  origins?: Record<string, string> // F4: origins found for refills and swap candidates, id -> story
   secondLook?: { lowest: string; tried: string | null; published: boolean; why: string; tiers?: { lowest: number; challengerBefore?: number; challengerAfter?: number } } // E10, A5: compared again once the challenger is verified
   order?: string[] // E3: the published stories in reading order, decided on what survived
 }
@@ -170,7 +175,13 @@ async function check(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs, draft: St
   const story = assembleStory(draft, c, inp.texts, ctx)
   const result = judge(structuredClone(draft), story, inp.jctx)
   if (!result.codePass) return { draft, story, result, round: null, kind: result.codes.some((x) => FACTUAL_CODES.has(x.code)) ? 'fact' : 'writing', codes: result.codes }
-  const round = await verifyDraft(ctx.verifier, ctx.cfg.verifierModel, result, inp, label)
+  let round = await verifyDraft(ctx.verifier, ctx.cfg.verifierModel, result, inp, label)
+  // F2: a verifier that timed out or failed is asked once more in the same run
+  if (round.error && round.error !== 'verifier-bad-answer') {
+    out.calls++
+    v.rounds.push(round)
+    round = await verifyDraft(ctx.verifier, ctx.cfg.verifierModel, result, inp, `${label} (retry)`)
+  }
   if (!round.cached) out.calls++
   v.rounds.push(round)
   if (round.error) return { draft, story, result, round, kind: 'fact', codes: [] }
@@ -221,6 +232,22 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
   if (s.kind === 'fact' && s.round && !s.round.error) {
     const next = await pruneUnsupported(ctx, c, inp, s, out, v)
     if (next) s = next
+  }
+  // F5: a sentence of what changed or the details that leans on the marked line is cut, not the
+  // story (the marked line already says it); a first sentence of why goes to the loop below
+  if (s.kind === 'writing') {
+    const lean = s.codes.filter((x) => x.code === 'dangling-referent' && (x.field === 'whatChanged' || x.field === 'details') && x.n)
+    const rest = s.codes.filter((x) => !lean.includes(x))
+    if (lean.length && rest.every((x) => !!x.field && LOOP_FIELDS.has(x.field))) {
+      const d = dropSentences(s.draft, lean.map((x) => ({ field: x.field!, n: x.n! })))
+      if (splitSentences(d.whatChanged).length && splitSentences(d.why).length) {
+        const brief = !fitsFull(d)
+        const next = await check(ctx, c, brief ? { ...inp, jctx: { ...inp.jctx, brief: true } } : inp, brief ? briefForm(d) : d, `verify ${c.storyId} (sentences that lean on the marked line cut)`, out, v)
+        v.pruned = { removed: lean.map((x) => ({ field: x.field!, n: x.n!, verdict: 'dangling-referent' })), form: brief ? 'brief' : 'full', result: next.kind }
+        if (brief && next.kind === 'pass') v.form = 'brief'
+        s = next
+      }
+    }
   }
   // writing failures in the headline or why: up to three rewrites of those two fields
   if (s.kind === 'writing' && inHeadlineOrWhy(s.codes)) {
@@ -370,30 +397,17 @@ function citedUrls(v: VerifiedStory, inp: StoryInputs | null): Set<string> {
 
 // A5: a story is ranked by its consequence for the reader, never by the kind of its source: a
 // maintainer's post that tokens expire tomorrow reads before a model listing with a price
-const MUST = /\b(deprecat\w*|breaking|no longer|must|requires?|required|will stop|stops? working|removed?|removes|expires?|expiring|deadline|migrat\w*|exits? \d|security|vulnerab\w*|cve-\d+|rate limits?|quotas?|end of life|sunset\w*|shut(s|ting)? down|opt[- ]out)\b/i
-const DATED = /\b(from|on|by|until|before|starting|after) (january|february|march|april|may|june|july|august|september|october|november|december) \d|\b(tomorrow|20\d\d-\d\d-\d\d)\b|\bfirst half of 20\d\d\b/i
-const COST = /\b(price[sd]?|pricing|costs?|billing|billed|discount\w*|cheaper|free tier|per 1M|credits?|fees?|free of charge)\b|\$\d/i
-const LISTING = /\b(now available (in|on|through) (the )?[A-Z]\S*|is live on|featured model|model picker|adds? (the )?\S+ (model|models)( to)?|joins? (the )?catalog)\b/i
-const RESEARCH = /\b(paper|research|study|studies|benchmark\w*|measured|measures|we propose|arxiv|evaluation|proposal|proposes|opinion|interview|podcast|thread|leaderboard|index)\b|\bscores? \d/i
-
 /**
- * A5, E3: the substance tier of a story or a candidate, on its words. 0 a change the reader must
- * act on (with a date ranks first inside it), 1 a change in cost or access, 2 a new capability,
- * 3 a listing (a model added to a picker or a pass), research or commentary. Lower reads first.
+ * A5, F1: the consequence tier of a story or a candidate, on its words (src/tiers.ts). 0 a change
+ * the reader must act on, 1 cost, limits or access, 2 a first-party capability shipped, 3 a
+ * listing, research, a benchmark, commentary, a preview or a relay. Lower reads first.
  */
-export function substanceTier(text: string, _kind?: string): 0 | 1 | 2 | 3 {
-  if (MUST.test(text)) return 0
-  const listing = LISTING.test(text)
-  if (COST.test(text) && !listing) return 1
-  if (listing || RESEARCH.test(text.slice(0, 240))) return 3
-  return 2
+export function substanceTier(text: string, _kind?: string, firstParty = true): 0 | 1 | 2 | 3 {
+  return consequenceTier(text, { firstParty })
 }
-/** Inside a tier, a dated must-act change first. */
-const datedFirst = (text: string) => (MUST.test(text) && DATED.test(text) ? 0 : 1)
-const storyText = (st: Story) => `${st.headline}. ${st.whatChanged} ${st.why}`
-const storyTier = (st: Story) => substanceTier(storyText(st), st.primary.kind)
+const storyText = (st: Story) => `${st.headline}. ${st.whatChanged}`
 /** A listing (a model added to a picker or a pass) is a brief unless it changes cost or access the reader must act on (A5). */
-export const isListingStory = (st: Story) => LISTING.test(`${st.headline} ${deltaText(st.delta)}`) && !MUST.test(storyText(st))
+export const isListingStory = (st: Story) => LISTING.test(`${st.headline} ${deltaText(st.delta)}`) && !isMustAct(storyText(st))
 
 function summary(v: VerifiedStory): string {
   const rounds = v.rounds.map((r) => (r.error ? r.error : `${r.verdicts.filter((x) => x.verdict === 'supported').length}/${r.verdicts.length} supported, why ${r.whyExplainsHeadline?.verdict ?? '?'}/${r.whyAddsToHeadline?.verdict ?? '?'}, reads ${r.headlineReadsCleanly?.verdict ?? '?'}, agrees ${r.headlineConsistent?.verdict ?? '?'}${r.quote ? `, quote ${r.quote.verdict}` : ''}${r.cached ? ' cached' : ` ${(r.ms / 1000).toFixed(0)}s`}`)).join('; ')
@@ -429,11 +443,13 @@ export async function verifyStage(ctx: RunCtx) {
 
   for (const j of judged.stories) await one(byId.get(j.storyId)!, j)
 
-  // E4: a strong pick whose rewrites failed gets one try as a brief
+  // E4: a strong pick whose rewrites failed gets one try as a brief; F2: so does any story Stet
+  // could not finish (no draft, an invalid one, a check that never ran), before it is cut
   const pickIndex = new Map(edit.picks.map((p, i) => [p.id, i]))
-  for (const v of out.stories.filter((x) => !x.pass && !x.refill && x.draft && (x.cutCode === 'writing-check' || x.cutCode === 'unverified'))) {
+  const production = new Set(['writer-failed', 'draft-invalid', 'check-failed'])
+  for (const v of out.stories.filter((x) => !x.pass && !x.refill && (production.has(x.cutCode ?? '') || (x.draft && (x.cutCode === 'writing-check' || x.cutCode === 'unverified'))))) {
     const c = byId.get(v.storyId)!
-    if (!isStrong(c, pickIndex.get(v.storyId) ?? -1)) continue
+    if (!production.has(v.cutCode ?? '') && !isStrong(c, pickIndex.get(v.storyId) ?? -1)) continue
     try {
       await tryBrief(ctx, c, storyInputs(c, ctx), v, out)
     } catch (e) {
@@ -497,11 +513,42 @@ export async function verifyStage(ctx: RunCtx) {
   // off-topic, a duplicate, a roundup or anything else it judged it to be
   const queue = ft.candidates.filter((c) => c.eligible && !picked.has(c.storyId) && (edit.cuts[c.storyId] ?? NEUTRAL_CUT) === NEUTRAL_CUT)
   const tally = { calls: 0, cachedCalls: 0 }
+  // F4: origins for every story that will be written here (refills and swap candidates), as the
+  // edit stage computed them for its picks: the post a recap relays joins the story as a text
+  let rankRest: RankOut['rest'] = []
+  try {
+    rankRest = loadStage<RankOut>(ctx, 'rank').rest ?? []
+  } catch {
+    // a run resumed from its saved fulltext stage alone: the window's recaps are the candidates'
+  }
+  const recaps = [...ft.candidates, ...rankRest].flatMap((c) => [c.primary, ...c.members, ...c.attached]).map((id) => getItem(id)).filter((r): r is NonNullable<typeof r> => !!r && ctx.sourceById.get(r.source_id)?.role === 'aggregator')
+  const taken = new Set<string>([...edit.picks.map((p) => p.id), ...Object.keys(edit.origins ?? {}), ...Object.values(edit.origins ?? {})])
+  out.origins = {}
+  const originDone = new Set<string>()
+  const withOrigins = (c0: BoundCandidate): BoundCandidate => {
+    const c = byId.get(c0.storyId) ?? c0
+    if (originDone.has(c.storyId)) return c
+    originDone.add(c.storyId)
+    for (const x of out.stories) taken.add(x.storyId)
+    const ids = originsFor(c, ft.candidates, ctx.sourceById, new Set([...taken, c.storyId]), recaps)
+    if (!ids.length) return c
+    const prim = ids.map((id) => byId.get(id)?.primary).filter((x): x is string => !!x)
+    const merged = { ...c, attached: [...prim, ...c.attached.filter((a) => !prim.includes(a))] }
+    byId.set(c.storyId, merged)
+    for (const id of ids) {
+      out.origins![id] = c.storyId
+      taken.add(id)
+      const k = queue.findIndex((q) => q.storyId === id)
+      if (k >= 0) queue.splice(k, 1)
+    }
+    console.log(`         ORIGIN ${ids.join(', ')} joins ${c.storyId}`)
+    return merged
+  }
   const target = Math.min(ctx.cfg.depth, edit.picks.length)
   for (const cut of out.stories.filter((x) => !x.pass && !x.refill)) {
     if (out.stories.filter((x) => x.pass).length >= target) break
     while (queue.length) {
-      const c = queue.shift()!
+      const c = withOrigins(queue.shift()!)
       const written = await writeStory(ctx, c, tally)
       const j = judgeOne(ctx, c, written)
       const v = await one(c, j, cut.storyId)
@@ -512,43 +559,67 @@ export async function verifyStage(ctx: RunCtx) {
     }
   }
 
-  // A5 / E10: one second look, on verified pieces. The weakest surviving story against the
-  // strongest cut candidate by the same tiers; the challenger is written and verified, then
-  // compared again on what it became, and replaces the weakest only if it still outranks it
-  const alive = out.stories.filter((x) => x.pass && x.story)
-  const rankOf = (v: VerifiedStory) => [storyTier(v.story!), datedFirst(storyText(v.story!)), v.refill ? 100 + ft.candidates.findIndex((c) => c.storyId === v.storyId) : pickIndex.get(v.storyId) ?? 50] as const
-  const cmp = (a: readonly number[], b: readonly number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
-  const lowest = [...alive].sort((a, b) => cmp(rankOf(b), rankOf(a)))[0]
-  if (lowest) {
-    const written = new Set(out.stories.map((x) => x.storyId))
-    const openingOf = (c: BoundCandidate) => `${c.title} ${(readByDigest(c.binding?.digest) || '').slice(0, 800)}`
-    const scored = queue.filter((c) => !written.has(c.storyId)).map((c, k) => ({ c, t: substanceTier(openingOf(c)), d: datedFirst(openingOf(c)), k }))
-    scored.sort((a, b) => a.t - b.t || a.d - b.d || a.k - b.k)
-    const lt = storyTier(lowest.story!)
-    const best = scored[0] && scored[0].t < lt ? scored[0] : undefined
-    out.secondLook = { lowest: lowest.storyId, tried: best?.c.storyId ?? null, published: false, why: best ? `tier ${best.t} against tier ${lt}` : `no cut candidate outranks it (best tier ${scored[0]?.t ?? 'none'})`, tiers: { lowest: lt, ...(best ? { challengerBefore: best.t } : {}) } }
-    if (best) {
-      const w = await writeStory(ctx, best.c, tally)
-      const j = judgeOne(ctx, best.c, w)
-      const v = await one(best.c, j, lowest.storyId)
-      v.written = { attempts: j.attempts, texts: j.texts, subjects: j.subjects }
-      const after = v.pass && v.story ? storyTier(v.story) : null
-      out.secondLook.tiers!.challengerAfter = after ?? undefined
-      if (v.pass && after !== null && after < lt && !fold(v)) {
-        lowest.pass = false
-        lowest.cutCode = 'too-small'
-        lowest.reason = 'swapped out'
-        out.secondLook.published = true
-        console.log(`         SWAP ${lowest.storyId} out for ${best.c.storyId} (second look)`)
-      } else if (v.pass) {
-        // verified, but on what it became it does not outrank the story it challenged
-        v.pass = false
-        v.cutCode = 'too-small'
-        v.reason = 'swapped out'
-        out.secondLook.why += `; verified at tier ${after}, not above ${lt}`
-      }
-    }
+  // F1: selection follows consequence, decided on verified pieces. While a tier-3 story (a
+  // benchmark, a listing, research, commentary, a preview, a relay) is in the edition and a
+  // first-party change the reader must act on, or one in cost, limits or access, waits unwritten
+  // with its full text, that candidate is written and verified, and it takes the weakest tier-3
+  // story's place if it passes and is still tier 0 to 2 on what it became. Up to three swaps.
+  const facts = new Map<string, ReturnType<typeof candidateFacts>>()
+  const factsOf = (id: string) => {
+    if (!facts.has(id)) facts.set(id, candidateFacts(byId.get(id)!, ctx.sourceById))
+    return facts.get(id)!
   }
+  const tierOfStory = (v: VerifiedStory) => {
+    const f = factsOf(v.storyId)
+    // the consequence the reader is told: the marked line, what changed and why it matters
+    return consequenceTier(`${storyText(v.story!)} ${v.story!.why ?? ''}`, { firstParty: f.firstParty, relay: f.relay })
+  }
+  const rankOf = (v: VerifiedStory) => [tierOfStory(v), datedFirst(storyText(v.story!)), v.refill ? 100 + ft.candidates.findIndex((c) => c.storyId === v.storyId) : pickIndex.get(v.storyId) ?? 50] as const
+  const cmp = (a: readonly number[], b: readonly number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+  out.swaps = []
+  const tried = new Set(out.stories.map((x) => x.storyId))
+  let swaps = 0
+  for (let attempt = 0; swaps < 3 && attempt < 5; attempt++) {
+    const alive = out.stories.filter((x) => x.pass && x.story)
+    const weak = alive.filter((v) => tierOfStory(v) === 3).sort((a, b) => cmp(rankOf(b), rankOf(a)))[0]
+    if (!weak) break
+    const challengers = queue
+      .filter((c) => !tried.has(c.storyId) && c.binding?.evidence === 'full')
+      .map((c, k) => ({ c, f: factsOf(c.storyId), k }))
+      .filter((x) => x.f.tier <= 1 && x.f.firstParty)
+      .sort((a, b) => a.f.tier - b.f.tier || a.f.dated - b.f.dated || a.k - b.k)
+    const best = challengers[0]
+    if (!best) break
+    tried.add(best.c.storyId)
+    const w = await writeStory(ctx, withOrigins(best.c), tally)
+    const j = judgeOne(ctx, withOrigins(best.c), w)
+    const v = await one(withOrigins(best.c), j, weak.storyId)
+    v.written = { attempts: j.attempts, texts: j.texts, subjects: j.subjects }
+    const after = v.pass && v.story ? tierOfStory(v) : null
+    const rec = { out: weak.storyId, in: best.c.storyId, tierOut: 3, tierBefore: best.f.tier, tierAfter: after, published: false }
+    if (v.pass && after !== null && after <= 2 && !fold(v)) {
+      weak.pass = false
+      weak.cutCode = 'too-small'
+      weak.reason = 'swapped out'
+      rec.published = true
+      swaps++
+      console.log(`         SWAP ${weak.storyId} (tier 3) out for ${best.c.storyId} (tier ${after})`)
+    } else if (v.pass) {
+      v.pass = false
+      v.cutCode = 'too-small'
+      v.reason = 'swapped out'
+    }
+    out.swaps.push(rec)
+  }
+  // at most two tier-3 stories, and only when no verified tier 0 to 2 candidate is left
+  const third = out.stories.filter((x) => x.pass && x.story && tierOfStory(x) === 3).sort((a, b) => cmp(rankOf(a), rankOf(b)))
+  for (const v of third.slice(2)) {
+    v.pass = false
+    v.cutCode = 'too-small'
+    v.reason = 'a third story of benchmarks, listings or commentary'
+    console.log(`         CUT  ${v.storyId}: a third tier-3 story`)
+  }
+  out.tiers = Object.fromEntries(out.stories.filter((x) => x.story).map((x) => [x.storyId, { tier: tierOfStory(x), firstParty: factsOf(x.storyId).firstParty, relay: factsOf(x.storyId).relay }]))
 
   // A5: a listing story is a brief unless it changes cost or access the reader must act on. Its
   // sentences are all verified already; the brief keeps the first ones and drops the rest

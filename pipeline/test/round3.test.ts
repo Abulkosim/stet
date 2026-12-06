@@ -50,7 +50,7 @@ const body = (subject: string, extra: string[] = []) =>
     `${subject} keeps the last seven days of documents on the device for every user.`,
     `Teams can turn the feature on from the admin console starting on December 5.`,
     `Documents saved offline sync again when the device reconnects to the network.`,
-    `The feature is available on Windows and macOS in the current version of the app.`,
+    `Offline mode is available on Windows and macOS in the current version of the app.`,
     `Linux support for the feature is planned for a later release of the desktop app.`,
     `Each device holds at most two gigabytes of documents while it is offline.`,
   ].join(' ')
@@ -265,8 +265,7 @@ test('A5: the second look compares verified pieces: a challenger whose verified 
   // the title promises a deadline; the text is a research write-up
   const teaser = candidate({ title: 'Acme API tokens expire soon', body: body('Acme Lab', ['A study measures how Acme Lab researchers rotate their keys.']) })
   const { out } = await run([research, cap, teaser], [research.storyId, cap.storyId])
-  assert.equal(out.secondLook?.tried, teaser.storyId)
-  assert.equal(out.secondLook?.published, false, JSON.stringify(out.secondLook))
+  assert.deepEqual(out.swaps?.map((x) => [x.in, x.published, x.tierAfter]), [[teaser.storyId, false, 3]], JSON.stringify(out.swaps))
   assert.equal(out.stories.find((s) => s.storyId === teaser.storyId)!.cutCode, 'too-small')
   assert.equal(out.stories.find((s) => s.storyId === research.storyId)!.pass, true)
 })
@@ -352,4 +351,164 @@ test('P2 fold: two SDKs of one company at one version are two releases, never fo
   const { out } = await run([py, ts], [py.storyId, ts.storyId])
   assert.deepEqual(out.folds, [])
   assert.equal(out.stories.filter((s) => s.pass).length, 2)
+})
+
+// ======================= final pass (F1 to F7) =======================
+const { candidateFacts, consequenceTier, isRelay } = await import('../src/tiers.ts')
+const { checkAttributionRepeats, checkReferents, novelWords } = await import('../src/stages/judge.ts')
+const { assembleStory } = await import('../src/story.ts')
+
+const post = (by: string, name: string, title: string, text: string) => candidate({ source: 'x-ainews', url: `https://x.com/${by}/status/${2128000000000000000 + n}`, title, body: text, meta: { kind: 'post', by: `@${by}`, name, evidence: 'full' } })
+
+test('F1: tiers come from the fetched text, with first-party and relay, and reach the editor as trusted fields', () => {
+  const ctx = makeCtx({ now: new Date('2026-12-05T12:00:00Z'), dry: true })
+  const tokens = candidate({ title: 'New GitHub Apps and OAuth apps require expiring user tokens', body: 'Starting January 12, 2027, new GitHub Apps and OAuth apps require expiring user-to-server tokens. Existing apps are not affected. Apps must refresh tokens with the refresh token grant.' })
+  const caching = candidate({ title: 'Durable implicit caching for Gemini 4', body: 'Implicit cache prefixes evicted from memory now move to an SSD tier for up to 12 hours, at no extra storage fee, raising cache hit rates.' })
+  const bench = post('ArtificialAnlys', 'Artificial Analysis', 'GLM-5.4 scores 42', 'GLM-5.4 scores 42 on the Artificial Analysis Intelligence Index at max reasoning effort, up from 32.')
+  const relay = post('omarsar0', 'elvis', 'Harness costs', 'New paper: the team ran eight models in Claude Code, Codex and Pi. The team found Claude Code cost 2.1x as much as Pi on Terminal-Bench.')
+  assert.deepEqual([tokens, caching, bench, relay].map((c) => candidateFacts(c as any, ctx.sourceById)).map((f) => [f.tier, f.firstParty, f.relay]), [[0, true, false], [1, true, false], [3, false, false], [3, false, true]])
+  const e = JSON.parse(editorPrompt(2, [{ id: 'a', title: 't', sources: [], sourceIds: [], kinds: [], published: 'today', signals: '', opening: '', consequence: { tier: 0, firstParty: true, relay: false } } as any]))
+  assert.deepEqual([e.candidates[0].consequence_tier, e.candidates[0].first_party, e.candidates[0].relay], [0, true, false])
+})
+
+test('F1: today\'s shape: a benchmark post and a relay post hold both slots; the token-expiry requirement and the caching change take them, on verified pieces', async () => {
+  const tokens = candidate({ title: 'New GitHub Apps and OAuth apps require expiring user tokens', body: body('OpenAI', ['Starting January 12, 2027, new OpenAI apps require expiring user tokens, and apps must refresh tokens with the refresh token grant.']) })
+  const caching = candidate({ title: 'Durable implicit caching for Gemini 4', body: body('OpenAI', ['OpenAI now keeps evicted cache prefixes on SSD for up to 12 hours at no extra storage fee.']) })
+  const bench = post('ArtificialAnlys', 'Artificial Analysis', 'GLM-5.4 scores 42', body('GLM-5.4', ['GLM-5.4 scores 42 on the Artificial Analysis Intelligence Index, up from 32.']))
+  const relay = post('omarsar0', 'elvis', 'Harness costs', body('The harness study', ['New paper: the team found Claude Code cost 2.1x as much as Pi on Terminal-Bench.']))
+  const { out } = await run([bench, relay, tokens, caching], [bench.storyId, relay.storyId])
+  const live = out.stories.filter((s) => s.pass).map((s) => s.storyId)
+  assert.deepEqual(new Set(live), new Set([tokens.storyId, caching.storyId]), JSON.stringify(out.swaps))
+  assert.equal(out.swaps!.filter((s) => s.published).length, 2)
+  assert.deepEqual(out.order, [tokens.storyId, caching.storyId])
+  assert.equal(out.tiers![tokens.storyId].tier, 0)
+})
+
+test('F2: a few connecting words are prose for the verifier; a sentence mostly made of words no text has still fails in code', () => {
+  const d = good()
+  d.details[0] = 'According to OpenAI, remote plugin installs kept inside the registry verify the digest and signature of signed archives.'
+  d.claims[6].sentence = d.details[0]
+  const r = judge(structuredClone(d), asStory(d), codexCtx)
+  assert.ok(!r.codes.some((c) => c.code === 'novel-words'), JSON.stringify(r.failures))
+  assert.ok(r.flags.some((f) => f.flag === 'novel-words'))
+})
+
+test('F2: a writer that times out is asked again in the same run; a story Stet could not finish gets a brief before a cut', async () => {
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: body('Acme Widget') })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  let fails = 1
+  const { out } = await run([c, other], [c.storyId, other.storyId], {}, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode') && fails-- > 0) throw Object.assign(new Error('timed out'), { code: 'writer-timeout' })
+      return orig(system, prompt, schema, label)
+    }
+  })
+  assert.equal(out.stories.find((s) => s.storyId === c.storyId)!.pass, true, 'the retry wrote it')
+  // a writer that fails every full draft: the brief is tried before the cut
+  const c2 = candidate({ title: 'Gamma Sync adds offline mode', body: body('Gamma Sync') })
+  const o2 = candidate({ title: 'Delta Notes adds a planner', body: body('Delta Notes') })
+  const r2 = await run([c2, o2], [c2.storyId, o2.storyId], {}, (w) => (w.failWriterFor = /Gamma Sync adds offline mode/))
+  const v2 = r2.out.stories.find((s) => s.storyId === c2.storyId)!
+  assert.ok(v2.brief, 'a brief was tried')
+})
+
+test('F3: the primary speaker is named in the marked line and at most once more; three sentences opening with one attribution fail', () => {
+  const r: any = { failures: [], codes: [], flags: [] }
+  checkAttributionRepeats({ whatChanged: 'Artificial Analysis says GLM-5.4 adds image input. Artificial Analysis says the API is live.', why: 'Artificial Analysis says it costs $5.08 per task. It answers fewer questions.', details: [] } as any, r)
+  assert.deepEqual(r.codes.map((c: any) => c.code), ['attribution-repeated'])
+  const ok: any = { failures: [], codes: [], flags: [] }
+  checkAttributionRepeats({ whatChanged: 'GLM-5.4 adds image input. Artificial Analysis says the API is live.', why: 'It costs $5.08 per task, against $5.01. The rate fell.', details: [] } as any, ok)
+  assert.deepEqual(ok.codes, [])
+})
+
+test('F4: a post reporting another team\'s work is a relay: tier 3, never above a first-party change', () => {
+  const r: any = { meta: JSON.stringify({ kind: 'post', by: '@omarsar0', name: 'elvis' }), url: 'https://x.com/omarsar0/status/1' }
+  assert.equal(isRelay(r, { id: 'x', method: 'x-links' } as any, 'New paper: the team found harnesses change cost, not success.'), true)
+  assert.equal(isRelay(r, { id: 'x', method: 'x-links' } as any, 'We ran eight models in our harness and found cost moved.'), false)
+  assert.equal(consequenceTier('The team found Claude Code requires 2x the tokens.', { firstParty: false, relay: true }), 3)
+})
+
+test('F4: a refill gets its origins too: the post a recap relays joins the refill, not a story of its own', async () => {
+  const raschka = 'https://x.com/rasbt/status/2128877203689522222'
+  const recap = item({ source: 'latent-space', title: 'AINews', body: 'Recap.', links: [raschka] })
+  const failing = candidate({ title: 'Acme Widget adds offline mode', body: body('Acme Widget') })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const refill = candidate({ title: 'llama.cpp adds Qwen4-35B-A3B support', body: body('llama.cpp', ['llama.cpp adds support for Qwen4-35B-A3B in build b8000.']) }, { attached: [recap.id] })
+  db.prepare("UPDATE items SET product = 'llama.cpp' WHERE id = ?").run(refill.primary)
+  const origin = post('rasbt', 'Sebastian Raschka', 'Qwen4 on DGX Spark', 'I ran Qwen4-35B-A3B in llama.cpp on my DGX Spark: 55 tokens/s at 8K context with Q4_K_M weights, against 11.5 for Qwen3.8-27B.')
+  db.prepare('UPDATE items SET url = ?, canonical_url = ? WHERE id = ?').run(raschka, raschka, origin.primary)
+  const { out } = await run([failing, other, refill, origin], [failing.storyId, other.storyId], { alone: (_r, title) => (title.startsWith('Acme Widget') ? 'no' : 'yes') })
+  assert.equal(out.origins![origin.storyId], refill.storyId, JSON.stringify(out.origins))
+  assert.ok(!out.stories.some((s) => s.storyId === origin.storyId), 'the origin is not written as a story of its own')
+})
+
+test('F5: a field\'s first sentence that leans on the marked line fails in code', () => {
+  const r: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'In a joint statement, the labs said their critical systems will finish migrating earlier than that. More.', why: 'This change lets teams plan.', details: [] } as any, r)
+  assert.deepEqual(r.codes.map((c: any) => [c.code, c.field]), [['dangling-referent', 'whatChanged'], ['dangling-referent', 'why']])
+  assert.match(VERIFIER_SYSTEM, /first sentence of why alone/)
+})
+
+test('F6: a joint statement is one source named for both signatories; the co-signer\'s copy is not "also in"', () => {
+  const statement = 'Anthropic and OpenAI will move their own systems to post-quantum cryptography in the first half of 2027. '.repeat(10)
+  const twin = item({ source: 'openai-news', url: 'https://openai.com/index/joint-statement-cryptography', title: 'Joint statement on post-quantum cryptography', body: statement })
+  const c = candidate({ source: 'anthropic-news', url: 'https://www.anthropic.com/news/joint-statement-pq', title: 'Joint statement on post-quantum cryptography', body: statement }, { members: [twin.id] })
+  const ctx = makeCtx({ now: new Date('2026-12-05T12:00:00Z'), dry: true })
+  const texts = buildTexts(c as any, ctx)
+  const d: any = { topic: 'Security', headline: 'h', delta: { kind: 'added', segments: [{ t: 'text', s: 'Anthropic and OpenAI ' }, { t: 'ins', s: 'move to post-quantum cryptography' }, { t: 'text', s: '.' }] }, why: 'w', whatChanged: 'w', details: [], claims: [] }
+  const st = assembleStory(d, c as any, texts, ctx)
+  assert.equal(st.primary.name, 'Anthropic and OpenAI')
+  assert.ok(!st.alsoIn.some((a) => a.url.includes('openai.com')), JSON.stringify(st.alsoIn))
+})
+
+test('F7: rest titles: a heading and its sentence apart, thread counters gone, a sentence that leans on the one before skipped; a changelog row with only noise has no summary', () => {
+  assert.equal(postTitle('The promise and peril of self-improving AI\nSelf-improving AI climbs benchmarks fast.', { max: 160 }), 'The promise and peril of self-improving AI')
+  assert.equal(postTitle('(1/3)🧵 On HBM GPUs, a slow fetch can hide behind the queue. More.', { max: 160 }), 'On HBM GPUs, a slow fetch can hide behind the queue')
+  assert.equal(postTitle('1/ Today we introduce FAR-1, a 62B omni-model.', { max: 160 }), 'Today we introduce FAR-1, a 62B omni-model')
+  assert.equal(postTitle('OpenAI shared its pretraining loss curves last week. Now our Chief Science Officer, Jared Kaplan, is sharing ours.', { max: 160 }), 'OpenAI shared its pretraining loss curves last week')
+  assert.equal(firstChangeLine('**PyPI:** https://pypi.org/project/x/\npip install x==1.0'), undefined)
+})
+
+test('F1/F4: a third party measuring a price is a benchmark (tier 3); a hosted-model page is a listing; a paper is credited to its authors', async () => {
+  assert.equal(consequenceTier('GLM-5.4 scores 42 on the Artificial Analysis Intelligence Index. It cost $5.08 per task to run.', { firstParty: false }), 3)
+  assert.equal(consequenceTier('StepFun Step 5 API: pricing, context window and code. You can call it on Together with the model string stepfun-ai/Step-5.', { firstParty: true }), 3)
+  assert.equal(consequenceTier('Gemini 4 models now store evicted cache prefixes on SSD for up to 12 hours, at no extra storage fee.', { firstParty: true }), 1)
+  const { pageMeta } = await import('../src/fullText.ts')
+  assert.equal(pageMeta('<meta name="citation_author" content="Doe, Jane"><meta name="citation_author" content="Roe, John"><meta name="citation_author" content="Poe, Al">').pageByline, 'Jane Doe, John Roe and others')
+})
+
+test('F7: a lead-in that points back is dropped; a sentence opening mid-thought is skipped for one that stands', () => {
+  assert.equal(postTitle('It goes on: Martin Shkreli says an unnamed CEO told him ECC could be cracked.', { max: 160 }), 'Martin Shkreli says an unnamed CEO told him ECC could be cracked')
+  assert.equal(postTitle('We view these collaborations as pilots. Giving external groups access to research IP requires trust.', { max: 160 }), 'Giving external groups access to research IP requires trust')
+})
+
+test('F5/F7 (after live run 4): a bare comparison and "the feature" fail in code; a sentence ends before a handle', () => {
+  const r: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'Google calls the feature durable caching. Critical systems will finish the migration earlier.', why: 'The reconnect in opencode 2.4.5 skips a server that is gone.', details: [] } as any, r)
+  assert.equal(r.codes.filter((c: any) => c.code === 'dangling-referent').length, 3)
+  assert.equal(postTitle('GLM-5.4 scores 42 on the Index, up 10 points at the same cost per task. @Zai_org has just released GLM-5.4', { max: 300 }), 'GLM-5.4 scores 42 on the Index, up 10 points at the same cost per task')
+})
+
+test('F5 (after live run 5): a detail or a later sentence of what changed that leans on the marked line is cut, not the story', async () => {
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: `${body('Acme Widget')} The weaknesses were reported to the Acme security team on December 2.` })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const { out } = await run([c, other], [c.storyId, other.storyId], {}, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode')) {
+        const o = structuredClone(r)
+        const lean = 'The weaknesses were reported to the Acme security team on December 2.'
+        o.details = [lean, ...o.details.filter((x: string) => x !== lean).slice(0, 3)]
+        o.claims = [...o.claims.filter((x: any) => x.sentence !== lean), { field: 'details', sentence: lean, text: 'T1', snippet: lean }]
+        return o
+      }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === c.storyId)!
+  assert.equal(v.pass, true, JSON.stringify(v.failures))
+  assert.ok(v.pruned?.removed.some((x) => x.verdict === 'dangling-referent'), JSON.stringify(v.pruned))
+  assert.ok(!v.story!.details.some((x) => x.startsWith('The weaknesses')))
 })

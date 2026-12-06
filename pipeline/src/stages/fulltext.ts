@@ -6,7 +6,13 @@ import { getItem } from '../items.ts'
 import { isPost, isListingOnly, isVideo } from '../kinds.ts'
 import { citable, PRIMARY_CAP } from '../story.ts'
 import type { ItemRow } from '../items.ts'
-import { ensureText, bindingOf, type TextRec, type TextBinding } from '../texts.ts'
+import { ensureText, bindingOf, readText, type TextRec, type TextBinding } from '../texts.ts'
+import { isRelay } from '../tiers.ts'
+import { cleanByline } from '../story.ts'
+import { openDb } from '../db.ts'
+import { canonicalUrl } from '../util.ts'
+import { isPublicHttpUrl } from '../../../shared/settings.ts'
+import { createHash } from 'node:crypto'
 import { loadStage, type RunCtx } from '../run.ts'
 import { choosePrimary, type RankOut, type Candidate } from './rank.ts'
 
@@ -53,6 +59,20 @@ export async function fulltextStage(ctx: RunCtx) {
       if (okRows.length) primary = choosePrimary(okRows, ctx.sourceById).id
       else reason = recs[primary]?.ok ? `primary text too short (${recs[primary].chars} chars)` : `primary text could not be fetched (${recs[primary]?.reason ?? 'unknown'})`
     }
+    // F4: a post that reports another party's work links that work: its page leads the story and
+    // the post becomes "also in". If the page cannot be read in full, the post stays a relay
+    let attached = c.attached
+    let originTitle: string | null = null
+    if (!reason) {
+      const o = await originOf(ctx, getItem(primary)!, recs[primary])
+      if (o) {
+        recs[o.id] = o.rec
+        attached = [primary, ...c.attached.filter((a) => a !== primary)]
+        primary = o.id
+        originTitle = getItem(o.id)?.title ?? null
+        fetched++
+      }
+    }
     // the story's primary link, evidence and text are bound together here and checked again at
     // write, judge and publish time: item id, URL, extraction method, body digest
     let binding = reason ? null : bindingOf(recs[primary])
@@ -68,8 +88,11 @@ export async function fulltextStage(ctx: RunCtx) {
     }
     out.candidates.push({
       ...c,
+      // the relayed work's own title, never the post's words about it
+      ...(originTitle ? { title: originTitle } : {}),
       primary,
-      members: [primary, ...c.members.filter((m) => m !== primary)],
+      members: [primary, ...c.members.filter((m) => m !== primary && !attached.includes(m))],
+      attached,
       eligible: !reason,
       reason,
       ...(reason?.startsWith('primary text too short') ? { shortText: true } : {}),
@@ -82,4 +105,50 @@ export async function fulltextStage(ctx: RunCtx) {
   out.failed = failed
   const eligible = out.candidates.filter((c) => c.eligible).length
   return { out, line: `${fetched} texts ok, ${failed} failed; ${eligible}/${out.candidates.length} candidates have their primary text` }
+}
+
+const ORIGIN_LINK = /^https:\/\/(arxiv\.org\/(abs|pdf)\/|openreview\.net\/forum|huggingface\.co\/papers\/|(www\.)?[\w.-]+\/(papers?|research|blog|posts?|publications?)\/|github\.com\/[\w.-]+\/[\w.-]+\/?$)/i
+const NOT_ORIGIN = /(^https?:\/\/(www\.)?(x|twitter|youtube|youtu|t|bit|buff)\.(com|be|co|ly)\/)|\.(png|jpe?g|gif|mp4)(\?|$)/i
+
+/** F4: the linked page of the work a relay post reports, read in full, as an item of its own. */
+async function originOf(ctx: RunCtx, r: ItemRow, rec: TextRec | undefined): Promise<{ id: string; rec: TextRec } | null> {
+  const src = ctx.sourceById.get(r.source_id)
+  if (!isPost(r) || !isRelay(r, src, readText(rec))) return null
+  const parse = (raw: string | null | undefined) => {
+    try {
+      const v = JSON.parse(raw || '[]')
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const links = [...parse(r.links), ...parse(rec?.links)].filter((u) => isPublicHttpUrl(u) && ORIGIN_LINK.test(u) && !NOT_ORIGIN.test(u))
+  const url = links[0]
+  if (!url) return null
+  const db = openDb()
+  let canon: string
+  try {
+    canon = canonicalUrl(url)
+  } catch {
+    return null
+  }
+  // the same page already known (another source carries it) is used as it is
+  let row = db.prepare('SELECT * FROM items WHERE canonical_url = ? AND source_id != ? LIMIT 1').get(canon, r.source_id) as ItemRow | undefined
+  if (!row) {
+    const id = `origin:${createHash('sha256').update(canon).digest('hex').slice(0, 12)}`
+    db.prepare(`INSERT OR IGNORE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, content_hash, summary_text, content_text, inline_is_primary, links, product, version, prerelease, noise, position, meta)
+      VALUES (?, 'origin', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, '[]', NULL, NULL, 0, NULL, 0, NULL)`).run(id, r.title, url, canon, r.published, r.date_precision, ctx.now.toISOString(), ctx.now.toISOString())
+    row = getItem(id)!
+  }
+  const osrc = ctx.sourceById.get(row.source_id)
+  if (!osrc) return null
+  const got = await ensureText(row, osrc, ctx.now)
+  if (!got.ok || got.evidence !== 'full' || got.chars < MIN_PRIMARY_CHARS) return null
+  if (row.source_id === 'origin') {
+    // the page names itself: its title and its site, never the post's
+    const title = (got.page_title ?? '').trim() || row.title
+    db.prepare('UPDATE items SET title = ?, meta = ? WHERE id = ?').run(title.slice(0, 300), JSON.stringify({ kind: 'blog', ...(got.page_byline || got.page_site ? { name: cleanByline(got.page_byline) ?? got.page_site } : {}), ...(got.page_site ? { site: got.page_site } : {}), relayedBy: r.id }), row.id)
+  }
+  console.log(`         ORIGIN ${r.id} relays ${url}: the page leads`)
+  return { id: row.id, rec: got }
 }
