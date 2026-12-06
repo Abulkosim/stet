@@ -45,7 +45,7 @@ The rest lists posts, videos, releases and linked repositories from the same win
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/the-rest-dark.png">
-  <img src="docs/images/the-rest-light.png" width="380" alt="The rest on a phone: the Changelogs section, each row a release with its summary, date and a Save link.">
+  <img src="docs/images/the-rest-light.png" width="380" alt="The rest on a phone: the Changelogs section, releases grouped by product, some with a summary, each with its date and a Save link.">
 </picture>
 
 Any story or row can be saved with one press. Saves stay in the browser that made them. After an online visit, saved stories reopen offline. A saved row keeps its listing, not the page it links to.
@@ -95,9 +95,9 @@ You also need the `claude` CLI (Claude Code), signed in. The [`gh`](https://cli.
 pnpm edition
 ```
 
-It worked if the CLI's `publish` line ends with "switched manifest.json" and `data/editions/manifest.json` exists. A failed run says why in `data/status.json`. `pnpm edition --dry` still fetches live sources but uses fake models, publishes nothing and prints the scratch folder it wrote to.
+It worked if the command exits with 0 and `data/editions/manifest.json` exists. The `publish` line ends with "switched manifest.json" for a new edition, or "manifest.json left as it is" when a second run of the day changed nothing. A failed run prints why. `pnpm edition --dry` still fetches live sources but uses fake models, publishes nothing and prints the scratch folder it wrote to.
 
-In development runs with the default models, at list price, a normal run took 3.5 to 8 minutes and cost $1.04 to $2.20. The first run after a prompt change cannot reuse cached drafts: those took 12 to 16 minutes and cost $2.91 to $4.66. A second run of the same day took under 2 minutes and about $0.50. The costs are what the CLI reports; your bill depends on your Claude plan.
+In the maintainer's development runs, with the default models, a normal run took roughly 4 to 8 minutes and the CLI reported about $1 to $2 at list price. The first run after a prompt change cannot reuse cached drafts: those took 12 to 16 minutes and about $3 to $5. A second run of the same day took under 2 minutes and about $0.50. These come from a few days of runs on one machine, not a benchmark, and your bill depends on your Claude plan.
 
 To serve it, make an owner key once and keep it, for example in a password manager or in the private `web.env` that [deploy/README.md](deploy/README.md#the-environment-files) describes:
 
@@ -120,12 +120,12 @@ Without the units in [`deploy/`](deploy/README.md), an edition is built when you
 
 ## What leaves your machine
 
-- The pipeline fetches the configured sources and the pages that posts and sent links point to, plus FxTwitter, vxTwitter, X's embed endpoint, YouTube's oEmbed endpoint, the Algolia HN API and GitHub's API.
-- Source passages go to Anthropic through your own `claude` CLI: the writer is `opus` and the verifier `sonnet` by default (`config/edition.json`).
+- The pipeline fetches the configured sources and the pages that posts and sent links point to, plus FxTwitter, vxTwitter, X's embed endpoint, YouTube's oEmbed endpoint and GitHub's API. It asks the Algolia HN API about the addresses of articles it is considering.
+- Source text, and your topic names and their words, go to Anthropic through your own `claude` CLI: the writer is `opus` and the verifier `sonnet` by default (`config/edition.json`).
 - The app itself calls nothing outside your machine.
 - There is no telemetry in Stet's own code.
 
-To check a sentence yourself, open `data/editions/manifest.json` and follow `provenance.file` to the edition's provenance. Under its story, `sentences` holds each sentence with the passage it cites and the text it came from (`texts` names that file under `data/`), and `verifier` holds the second model's verdict and reason for it.
+To check a sentence yourself, open `data/editions/manifest.json` and follow `provenance.file` (a path under `data/editions/`) to the edition's provenance. Find the story in `stories`. Each entry of its `sentences` has the sentence, the passage it cites (`snippet`) and a label such as `T1` (`text`). The entry of `texts` with that `label` gives the source's `url` and the fetched text's `file`, a path under `data/`. Each round in `verifier` has `verdicts`: the second model's verdict and reason for every sentence.
 
 ## How it works
 
@@ -144,7 +144,7 @@ The pipeline writes each edition and its provenance to files named by their own 
 
 ## Status
 
-This is the first release, 0.1.0. The first live edition passed the automated checks; a manual review still found errors in timing, scope and ranking ([known issues](docs/known-issues.md)). It has been tested in Chromium only, behind a local proxy only, and used for one day. Phones, screen readers and the installed timer are untested.
+This is the first release, 0.1.0. The first live edition passed the automated checks; a manual review still found errors in timing, scope and ranking ([known issues](docs/known-issues.md)). It has been tested in Chromium only, directly and behind a local proxy only, and used for one day. Phones, screen readers and the installed timer are untested.
 
 The design is in [DESIGN.md](DESIGN.md), the product brief in [PRODUCT.md](PRODUCT.md), the build log in [docs/JOURNAL.md](docs/JOURNAL.md), and past reviews in [docs/reviews/](docs/reviews/).
 

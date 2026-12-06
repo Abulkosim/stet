@@ -86,10 +86,10 @@ Then stop the server. The script signs in to show Settings and signs out at the 
 
 ## Two examples
 
-**Adding a source.** Add an entry to `config/sources.json` next to ones of the same `type`, for example:
+**Adding a source.** Add an entry to `config/sources.json` next to ones of the same `type`, with an `id` no other source has. The shape, with made-up values:
 
 ```json
-{ "id": "openai-news", "name": "OpenAI news", "type": "feed", "method": "rss", "url": "https://openai.com/news/rss.xml", "kind": "blog", "org": "OpenAI", "weight": 1.4 }
+{ "id": "example-blog", "name": "Example blog", "type": "feed", "method": "rss", "url": "https://blog.example.org/feed.xml", "kind": "blog", "org": "Example", "weight": 1.0 }
 ```
 
 Run `pnpm edition --dry` and check that the `fetch` line does not list its id after "failed:". In the pull request, say what the source covers that the others miss. A source can also be added in Settings without changing the repository.
