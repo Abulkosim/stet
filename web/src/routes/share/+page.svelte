@@ -9,56 +9,83 @@
 	 * The one thing to make easy: seeing exactly which link this is, and sending it with one
 	 * tap, or knowing it was sent already.
 	 *
-	 * 390: the running head. The title, "Send to Stet". The link as text, whole, broken
-	 * where it must be, with its site above it in label type. Then one button, "Send to
-	 * Stet", and "Not now", back to Today. After sending, the line under the link says it
-	 * was sent and waits for the next edition, with the way to Settings to see what became
-	 * of it. Without the key on this device: the key field, then Send.
+	 * 390: the running head. "Send to Stet" in label type, then the page being sent as the
+	 * heading: its title as the other app gave it (as text), or its site when there is none.
+	 * Under it the site and the whole address, broken where they must be. Directly under
+	 * that block, "Send for the next edition" and "Not now" (review 4, o). After sending,
+	 * the line under the buttons says what happened, and focus moves to it. Without the key
+	 * on this device: the link is kept on the device, and the key field follows.
 	 *
 	 * 1280: the same, in the reading column; nothing in the notes column.
 	 *
-	 * States: sent already on opening (the device has the key and the reader opened it
-	 * from a share sheet or a shortcut); a link to confirm; sending; sent; sent before;
-	 * no key on this device (the key field); no key on the server (sending is off); not a
+	 * States: a link to confirm (opening the page never sends it); sending; sent; sent
+	 * before; no key on this device (kept, the key field); sending off, with its true cause
+	 * (no data folder, no key on the server, a key too short, another Stet writing); not a
 	 * public web address (what came, shown as text, and why it is not taken); nothing came;
-	 * no connection.
+	 * no connection (kept on the device, sent later: review 4, F11). Offline the service
+	 * worker answers with a kept copy of this page, so what came is read again here from
+	 * the address the page was opened at.
 	 */
 	import '$lib/styles/forms.css';
+	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
 	import RunningHead from '$lib/components/RunningHead.svelte';
 	import OwnerKey from '$lib/components/OwnerKey.svelte';
 	import Name from '$lib/components/Name.svelte';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { linkFrom } from '$lib/share.ts';
+	import { linkProblem } from '$lib/settings/model.ts';
+	import { flushOutbox, sendLink } from '$lib/send.ts';
 
 	let { data } = $props();
-	type Phase = 'confirm' | 'sending' | 'sent' | 'duplicate' | 'no-key' | 'offline' | 'failed' | 'invalid';
-	let phase = $derived<Phase>(data.sent ?? 'confirm');
-	const host = $derived(data.link ? new URL(data.link).hostname.replace(/^www\./, '') : '');
+	// what came, read from the address this page was opened at (the same on the server)
+	const came = $derived(linkFrom(page.url.searchParams));
+	const link = $derived(came.url);
+	const title = $derived.by(() => {
+		const t = (page.url.searchParams.get('title') ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+		return t && t !== link ? t : null;
+	});
+	const host = $derived(link ? new URL(link).hostname.replace(/^www\./, '') : '');
+	const why = $derived(!link && came.given ? linkProblem(came.given.trim()) : null);
+	const off = $derived(
+		data.noData ? 'Sending is off: this server has no data folder set, so nothing can be kept.'
+		: data.keyTooShort ? 'Sending is off: the owner key set on this server is shorter than 24 characters, so it is not used.'
+		: data.readOnly ? 'Sending is off for now: another copy of Stet is writing to its data folder.'
+		: data.owner === 'off' ? 'Sending is off: this server has no owner key set.'
+		: null,
+	);
+
+	type Phase = 'confirm' | 'sending' | 'sent' | 'duplicate' | 'kept' | 'no-key' | 'refused';
+	let phase = $state<Phase>('confirm');
+	let said = $state('');
+	let saidEl = $state<HTMLElement | null>(null);
 
 	async function send() {
-		if (!data.link) return;
-		if (!navigator.onLine) {
-			phase = 'offline';
-			return;
-		}
+		if (!link) return;
 		phase = 'sending';
-		try {
-			const res = await fetch('/api/inbox', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ url: data.link }) });
-			const body = (await res.json().catch(() => ({}))) as { duplicate?: boolean };
-			phase = res.ok ? (body.duplicate ? 'duplicate' : 'sent') : res.status === 401 ? 'no-key' : res.status === 400 ? 'invalid' : 'failed';
-		} catch {
-			phase = navigator.onLine ? 'failed' : 'offline';
-		}
+		said = 'Sending.';
+		const r = await sendLink(link);
+		said = r.said;
+		phase = r.kind === 'kept' ? (r.why === 'no-key' ? 'no-key' : 'kept') : r.kind;
+		await tick();
+		// the outcome is where focus goes, so it is said and the next step is at hand
+		saidEl?.focus();
 	}
-	const said = $derived(
-		phase === 'sent' ? 'Sent. It waits for the next edition.'
-		: phase === 'duplicate' ? 'This link was sent before. It is read once.'
-		: phase === 'sending' ? 'Sending.'
-		: phase === 'offline' ? 'No connection. Sending needs one; try again when it is back.'
-		: phase === 'failed' ? 'Not sent: Stet could not be reached. Try again.'
-		: phase === 'invalid' ? 'Not sent: Stet does not take this address.'
-		: phase === 'no-key' ? 'This device does not have the owner key yet. Enter it, then send.'
-		: '',
-	);
-	const done = $derived(phase === 'sent' || phase === 'duplicate');
+	async function keyed() {
+		const r = await flushOutbox();
+		phase = r && r.sent ? 'sent' : 'confirm';
+		said = r && r.sent ? 'The key is taken, and the link is sent. It waits for the next edition.' : r?.refused[0]?.why ?? 'The key is taken.';
+		await tick();
+		saidEl?.focus();
+	}
+	onMount(() => {
+		const back = () => {
+			if (phase === 'kept') void flushOutbox().then((r) => r?.sent && ((phase = 'sent'), (said = 'The connection is back, and the link is sent.')));
+		};
+		addEventListener('online', back);
+		return () => removeEventListener('online', back);
+	});
+	const done = $derived(phase === 'sent' || phase === 'duplicate' || phase === 'kept');
 </script>
 
 <svelte:head>
@@ -69,40 +96,55 @@
 
 <RunningHead current={null} />
 <main id="content" class="state share">
-	<h1>Send to Stet</h1>
-	{#if !data.link}
-		<p>{#if data.given}This is not a public web address, so Stet does not take it:{:else}Nothing came to send. Share a page to Stet, or use the bookmarklet from <a href="/settings#links">Settings</a>.{/if}</p>
-		{#if data.given}<p class="share-given"><code>{data.given}</code></p>
-		<p>Stet takes links that start with https:// or http:// and lead to a public site.</p>{/if}
+	<p class="share-kicker">Send to Stet</p>
+	{#if !link}
+		<h1>{came.given ? 'Stet does not take this address.' : 'Nothing came to send.'}</h1>
+		{#if came.given}
+			<p class="share-given"><code>{came.given}</code></p>
+			<p>{why ?? 'Stet takes one whole web address, starting with https:// or http://, on a public site.'}</p>
+		{:else}
+			<p>Share a page to Stet, or use the bookmarklet from <a href="/settings#links">Settings</a>.</p>
+		{/if}
 		<p><a href="/">Back to Today</a></p>
 	{:else}
-		<p class="share-link"><span class="share-host">{host}</span><a class="share-url" href={data.link} rel="noreferrer"><Name text={data.link} /></a></p>
-		{#if data.owner === 'off'}
-			<p>Sending is off: this server has no owner key set.</p>
+		<div class="share-page">
+			<h1 class="share-title">{#if title}<Name text={title} />{:else}{host}{/if}</h1>
+			<p class="share-host">{host}</p>
+			<p class="share-url"><a href={link} rel="noreferrer"><Name text={link} /></a></p>
+		</div>
+		{#if off}
+			<p class="share-said">{off}</p>
 			<p><a href="/">Back to Today</a></p>
 		{:else}
-			<p class="share-said" role="status">{said}</p>
-			{#if phase === 'no-key'}<OwnerKey id="share-key" onkeyed={send} />{/if}
+			{#if !done && phase !== 'no-key'}
+				<div class="share-do">
+					<Button disabled={phase === 'sending'} onclick={send}>Send for the next edition</Button>
+					<Button variant="quiet" href="/" class="share-not">Not now</Button>
+				</div>
+			{/if}
+			<p class="share-said" role="status" tabindex="-1" bind:this={saidEl}>{said}</p>
+			{#if phase === 'no-key'}<OwnerKey id="share-key" onkeyed={keyed} />{/if}
 			{#if done}
 				<p class="share-next"><a href="/">Back to Today</a><a href="/settings#links">Links you sent</a></p>
-			{:else if phase !== 'no-key'}
-				<div class="share-do">
-					<button class="retry" type="button" disabled={phase === 'sending'} onclick={send}>Send to Stet</button>
-					<a class="share-not" href="/">Not now</a>
-				</div>
 			{/if}
 		{/if}
 	{/if}
 </main>
 
 <style>
-	.share-link { display: grid; row-gap: 2px; }
-	.share-host { font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); }
-	.share-url { display: inline-block; padding-block: 10px; margin-block: -6px; color: var(--ink); font-size: 1.0625rem; line-height: 1.5; overflow-wrap: anywhere; }
+	.share-kicker { font: 500 0.8125rem/1.4 var(--sans); color: var(--ink-3); }
+	:is(.share) > .share-kicker:first-child { margin-top: 0; }
+	.share-page { margin-top: 8px; }
+	.share-title { overflow-wrap: anywhere; }
+	.share-host { margin-top: 12px; font: 400 0.8125rem/1.4 var(--sans); color: var(--ink-3); overflow-wrap: anywhere; }
+	.share-url { margin-top: 2px; font: 400 0.9375rem/1.5 var(--sans); overflow-wrap: anywhere; }
+	.share-url > a { display: inline-block; padding-block: calc((44px - 1.5em) / 2); margin-block: calc((44px - 1.5em) / -2); color: var(--ink-2); }
 	.share-given { color: var(--ink); overflow-wrap: anywhere; }
-	.share-said { min-height: 1.5em; color: var(--ink); }
-	.share-do { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; margin-top: 20px; }
-	.share-not { display: inline-flex; align-items: center; min-height: 44px; font: 400 0.9375rem/1 var(--sans); color: var(--ink-2); }
+	.share-do { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; row-gap: 8px; margin-top: 20px; }
+	/* the outcome: always there, two lines kept, so nothing moves when it speaks */
+	.share-said { min-height: 2.9em; margin-top: 12px; font: 400 0.9375rem/1.45 var(--sans); color: var(--ink); max-width: 34em; }
+	.share-said:focus { outline: none; }
+	.share-said:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
 	.share-next { display: flex; flex-wrap: wrap; column-gap: 20px; }
 	.share-next > a { display: inline-flex; align-items: center; min-height: 44px; }
 </style>

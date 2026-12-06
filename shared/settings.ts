@@ -132,7 +132,7 @@ export function isPublicHttpUrl(v: unknown): boolean {
  * A feed is any public URL. A GitHub source is github.com/owner/repo. A YouTube source
  * is a channel page (/@handle, /channel/UC…, /c/name, /user/name) or a channel feed URL.
  */
-export function addedSourceProblem(a: { type: unknown; url: unknown }): 'bad-url' | 'x-not-followable' | null {
+export function addedSourceProblem(a: { type?: unknown; url?: unknown }): 'bad-url' | 'x-not-followable' | null {
   if (!isPublicHttpUrl(a.url)) return 'bad-url';
   const u = new URL(a.url as string);
   const host = u.hostname.toLowerCase();

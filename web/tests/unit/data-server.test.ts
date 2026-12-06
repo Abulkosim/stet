@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readSettings, writeSettings, readCatalog, readStatus, readInbox, appendLink, readSaved, mergeSaved, configSources } from '../../src/lib/server/data.ts';
+import { readSettings, writeSettings, readCatalog, readStatus, readInbox, appendLink, readSaved, syncSaved, configSources } from '../../src/lib/server/data.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../../src/lib/settings/files.ts';
 import { validateSettings, type Settings } from '../../../shared/settings.ts';
 
@@ -156,28 +156,131 @@ test('inbox: the links read back with the pipeline\'s state; a damaged line or s
   rmSync(p.data, { recursive: true });
 });
 
-test('saved: merged on disk, newest change wins, removals kept as tombstones', async () => {
+const item = (id: string, at: string, pad = 0) => ({ id, at, item: { id, kind: 'trim' as const, savedAt: at, edition: { number: 1, date: '2026-12-05' }, title: id, source: 'S', url: `https://example.com/${id}`, ...(pad ? { why: 'x'.repeat(pad) } : {}) } });
+
+test('saved: changes applied in the order the server gets them, each with the next revision', async () => {
   const p = folder();
-  assert.deepEqual(readSaved(p, NOW).entries, []);
-  const item = (id: string, at: string) => ({ id, at, item: { id, kind: 'trim', savedAt: at, edition: { number: 1, date: '2026-12-05' }, title: id, source: 'S', url: `https://example.com/${id}` } });
-  const a = await mergeSaved(p, [item('a', '2026-12-05T08:00:00Z'), item('b', '2026-12-05T08:00:00Z')], NOW);
-  assert.ok(a.ok);
-  const b = await mergeSaved(p, [{ id: 'a', at: '2026-12-05T09:00:00Z' }], NOW);
+  const a = await syncSaved(p, 0, [item('a', '2026-12-05T08:00:00Z'), item('b', '2026-12-05T08:00:00Z')], NOW);
+  assert.ok(a.ok && a.rev === 2);
+  // removed on a device that saw revision 2: the removal wins, whatever the clocks say
+  const b = await syncSaved(p, 2, [{ id: 'a', at: '2026-12-05T07:00:00Z' }], NOW);
   assert.ok(b.ok);
-  assert.deepEqual(b.ok && b.entries.map((e) => [e.id, !!e.item]), [['a', false], ['b', true]]);
+  assert.deepEqual(b.ok && b.entries.map((e) => [e.id, !!e.item, e.rev]), [['a', false, 3]]);
   const disk = JSON.parse(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'));
-  assert.equal(disk.schema, 1);
+  assert.equal(disk.schema, 2);
   assert.equal(disk.entries.length, 2);
-  // a list that is not a list of entries is refused, and the file is left as it was
-  const bad = await mergeSaved(p, 'nope' as unknown as [], NOW);
-  assert.equal(bad.ok, false);
-  assert.equal(readSaved(p, NOW).entries.length, 2);
-  // a damaged file is said, and a merge starts it again from what the device sends
+  // a device that saw nothing gets the whole list; one that saw 3 gets nothing new
+  const fresh = await syncSaved(p, 0, [], NOW);
+  assert.ok(fresh.ok && fresh.entries.length === 2);
+  const none = await syncSaved(p, 3, [], NOW);
+  assert.ok(none.ok && none.entries.length === 0 && !none.full);
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 4: 2,000 entries on the server and one more: refused, the file kept, nothing lost', async () => {
+  const p = folder();
+  const many = Array.from({ length: 2000 }, (_, i) => ({ id: `t${i}`, at: '2026-12-05T08:00:00Z' }));
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  writeFileSync(join(p.data, 'reader/saved.json'), JSON.stringify({ schema: 1, entries: many }));
+  const before = readFileSync(join(p.data, 'reader/saved.json'), 'utf8');
+  const r = await syncSaved(p, 0, [item('new', '2026-12-06T07:00:00Z')], NOW);
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.error, 'full');
+  assert.equal(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'), before);
+  assert.equal(readSaved(p, NOW).state, 'ok', 'the file still reads');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 4: the byte limit is on the merged file, final newline included', async () => {
+  const p = folder();
+  // items near the per-item limit, until the file is close to 6 MiB
+  const big = Array.from({ length: 150 }, (_, i) => item(`b${i}`, '2026-12-05T08:00:00Z', 47_000));
+  let since = 0;
+  let refused = false;
+  for (let i = 0; i < big.length; i += 5) {
+    const r = await syncSaved(p, since, big.slice(i, i + 5), NOW);
+    if (!r.ok) {
+      assert.equal(r.error, 'full');
+      refused = true;
+      break;
+    }
+    since = r.rev;
+  }
+  assert.ok(refused, 'refused before the file passed the limit');
+  assert.ok(statSync(join(p.data, 'reader/saved.json')).size <= 6 * 1024 * 1024);
+  assert.equal(readSaved(p, NOW).state, 'ok');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 4: a damaged server file fails the sync and is never written over', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
   writeFileSync(join(p.data, 'reader/saved.json'), '{');
   assert.equal(readSaved(p, NOW).state, 'damaged');
-  const c = await mergeSaved(p, [item('c', '2026-12-05T10:00:00Z')], NOW);
-  assert.ok(c.ok && c.entries.length === 1);
-  assert.ok(existsSync(join(p.data, 'reader/saved.json')));
+  const r = await syncSaved(p, 0, [], NOW);
+  assert.deepEqual(r, { ok: false, status: 503, error: 'damaged' });
+  const r2 = await syncSaved(p, 0, [item('c', '2026-12-05T10:00:00Z')], NOW);
+  assert.equal(r2.ok, false);
+  assert.equal(readFileSync(join(p.data, 'reader/saved.json'), 'utf8'), '{');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 13: a device clock in 2036 is refused; removals expire by the server\'s clock', async () => {
+  const p = folder();
+  const ahead = await syncSaved(p, 0, [{ id: 'x', at: '2036-01-01T00:00:00Z' }], NOW);
+  assert.deepEqual(ahead, { ok: false, status: 400, error: 'clock' });
+  // a removal sent today, then saved again by another device: the save wins (it came later)
+  const rm = await syncSaved(p, 0, [{ id: 'x', at: '2026-12-06T07:00:00Z' }], NOW);
+  assert.ok(rm.ok);
+  const again = await syncSaved(p, rm.ok ? rm.rev : 0, [item('x', '2026-12-06T07:30:00Z')], NOW);
+  assert.ok(again.ok && again.entries.some((e) => e.id === 'x' && e.item));
+  // a removal is forgotten 30 days after the server got it
+  await syncSaved(p, 0, [{ id: 'gone', at: '2026-12-06T07:00:00Z' }], NOW);
+  const later = new Date(NOW.getTime() + 31 * 86_400_000);
+  const after = await syncSaved(p, 0, [], later);
+  assert.ok(after.ok && !after.entries.some((e) => e.id === 'gone'));
+  assert.ok(after.ok && after.full, 'a device behind a forgotten removal gets the whole list');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 14: a damaged last line does not swallow the next link, and a full inbox says so', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  writeFileSync(join(p.data, 'reader/links.jsonl'), '{"url":"https://a.example.org/","addedAt":"2026-12-05T10:00:00Z"}\n{"url":"https://b.exa');
+  const r = await appendLink(p, { url: 'https://c.example.org/' }, NOW);
+  assert.deepEqual(r, { ok: true, duplicate: false });
+  assert.deepEqual(readInbox(p).rows.map((x) => x.url).sort(), ['https://a.example.org/', 'https://c.example.org/']);
+  const lines = Array.from({ length: 5000 }, (_, i) => JSON.stringify({ url: `https://e${i}.example.org/`, addedAt: '2026-12-05T10:00:00Z' })).join('\n') + '\n';
+  writeFileSync(join(p.data, 'reader/links.jsonl'), lines);
+  const full = await appendLink(p, { url: 'https://new.example.org/' }, NOW);
+  assert.equal(full.ok, false);
+  assert.equal(!full.ok && full.full, true, 'full, not "not a public address"');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 9: a config with the wrong shape gives defaults, never a throw', () => {
+  const p = folder();
+  const cfg = mkdtempSync(join(tmpdir(), 'stet-cfg-'));
+  writeFileSync(join(cfg, 'topics.json'), '{"topics":[null, 7, {"name": 3}, {"name": "Agents", "keywords": ["MCP", null, 4]}]}');
+  writeFileSync(join(cfg, 'edition.json'), '{"timezone": 5, "time": null, "depth": "six"}');
+  writeFileSync(join(cfg, 'sources.json'), '[null, 1, {"id": "a"}, {"id": "b", "name": "B", "type": "rss"}]');
+  const s = readSettings({ data: p.data, config: cfg }).settings;
+  assert.deepEqual(s.topics, [{ name: 'Agents', keywords: ['mcp'], on: true }]);
+  assert.equal(s.timezone, 'UTC');
+  assert.equal(s.depth, 6);
+  assert.deepEqual(configSources({ data: p.data, config: cfg }).map((x) => x.id), ['b']);
+  rmSync(cfg, { recursive: true });
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 9: settings.json over its limit is said and read once, not twice', () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  writeFileSync(join(p.data, 'reader/settings.json'), '{"pad":"' + 'x'.repeat(100_000) + '"}');
+  const r = readSettings(p);
+  assert.equal(r.from, 'defaults');
+  assert.match(r.problems[0], /larger than/);
+  assert.notEqual(r.revision, 'none');
   rmSync(p.data, { recursive: true });
 });
 

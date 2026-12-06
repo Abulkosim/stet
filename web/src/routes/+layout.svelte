@@ -2,6 +2,8 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { navigating, page } from '$app/state';
+	import { invalidateAll } from '$app/navigation';
+	import { offline, markKept, readStart } from '$lib/offline.svelte.ts';
 	import Nav from '$lib/components/Nav.svelte';
 	import { saved } from '$lib/save/saved.svelte.ts';
 	import { sectionOf, SECTION_NAMES } from '$lib/sections.ts';
@@ -12,15 +14,17 @@
 		// rest, Settings) with the copy this device kept, and says so: the page then shows
 		// its offline notice (app.css).
 		const sw = navigator.serviceWorker;
+		readStart();
 		const said = (e: MessageEvent) => {
-			if (e.data?.stet === 'kept') document.documentElement.toggleAttribute('data-offline', !!e.data.kept);
+			if (e.data?.stet === 'kept') markKept(!!e.data.kept, typeof e.data.at === 'string' ? e.data.at : null);
 		};
 		sw?.addEventListener('message', said);
 		sw?.startMessages();
-		// the connection is back: the "No connection" notice goes, and Saved catches up
+		// the connection is back: Saved catches up, and a kept page asks for a fresh copy; it
+		// stays the dated snapshot (and its notice stays) until that copy arrives (offline.svelte.ts)
 		const back = () => {
-			document.documentElement.removeAttribute('data-offline');
 			saved.sync();
+			if (offline.snapshot) void invalidateAll();
 		};
 		addEventListener('online', back);
 		const seen = () => document.visibilityState === 'visible' && saved.sync();

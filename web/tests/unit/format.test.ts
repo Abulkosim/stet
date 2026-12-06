@@ -93,6 +93,16 @@ test('tail splits before the last word, never inside code', () => {
   assert.deepEqual(tail('Run `codex resume --cloud`'), { head: 'Run ', last: '`codex resume --cloud`' });
   assert.deepEqual(tail('one'), { head: '', last: 'one' });
   assert.deepEqual(tail('odd ` tick'), { head: 'odd ` ', last: 'tick' });
+  // review 4, F10: a title in a script without spaces, or a bare address, is one long
+  // "word"; held on one line it is clipped. Only its last characters stay with the mark.
+  const cjk = tail('東京で新しい言語モデルの評価方法が発表された');
+  assert.ok(cjk.last.length <= 2 && cjk.head + cjk.last === '東京で新しい言語モデルの評価方法が発表された', JSON.stringify(cjk));
+  const url = tail('https://example.org/a/very/long/path/to/a/post');
+  assert.ok(url.last.length <= 2, JSON.stringify(url));
+  // an address set as code is not split inside its backticks, nor held on one line
+  const code = tail('`https://example.org/a/very/long/path/to/a/post`');
+  assert.deepEqual(code, { head: '`https://example.org/a/very/long/path/to/a/post`', last: '' });
+  assert.deepEqual(tail('Copilot usage metrics API'), { head: 'Copilot usage metrics ', last: 'API' });
 });
 
 test('the account is short lines, each a number and its noun, that add up to the items seen', () => {

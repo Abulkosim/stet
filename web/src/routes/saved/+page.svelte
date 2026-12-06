@@ -39,6 +39,10 @@
 	const syncWords = $derived(
 		saved.synced.state === 'off' ? 'Kept on this device only. With the owner key, entered once in Settings, Saved is the same on each of your devices.'
 		: saved.synced.state === 'offline' ? 'Kept on this device. No connection, so changes reach your other devices when it is back.'
+		: saved.synced.state === 'failed' && saved.synced.reason === 'clock' ? "Kept on this device. Its clock is more than a day ahead of Stet's, so its changes were not taken. Set the clock right and come back to this page."
+		: saved.synced.state === 'failed' && saved.synced.reason === 'full' ? 'Kept on this device. Saved on Stet is full, so these changes did not reach your other devices. Remove some saved items to make room.'
+		: saved.synced.state === 'failed' && saved.synced.reason === 'damaged' ? "Kept on this device. Stet's copy of Saved failed its checks, so it was left as it is and nothing was synced. Its log says what is wrong."
+		: saved.synced.state === 'failed' && saved.synced.reason === 'read-only' ? 'Kept on this device. Another copy of Stet is writing to its data folder, so changes are not taken for now.'
 		: saved.synced.state === 'failed' ? 'Kept on this device. The last attempt to reach your other devices did not go through; Stet tries again when you come back to this page.'
 		: 'Kept on this device and the same on your other devices.',
 	);
@@ -51,7 +55,7 @@
 <main id="content" class="saved">
 	<div class="saved-head">
 		<h1>Saved</h1>
-		{#if loaded && shown.length}<p>{#if count}{plural(count, 'item', 'items')}, newest first{:else}Nothing is saved now{/if}{#if removed};{' '}{removed} just removed, still listed until you leave this page{/if}.</p>{/if}
+		{#if loaded && shown.length}<p>{#if count}{plural(count, 'item', 'items')}, newest first{:else}Nothing is saved now{/if}{#if removed};{' '}{removed} removed since this page opened, listed until you leave it{/if}.</p>{/if}
 	</div>
 	{#if loaded}
 		{#if shown.length}

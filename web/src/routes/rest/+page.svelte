@@ -35,16 +35,18 @@
 	import '$lib/styles/forms.css';
 	import '$lib/styles/rest.css';
 	import RunningHead from '$lib/components/RunningHead.svelte';
-	import RestRow from '$lib/components/RestRow.svelte';
+	import RestItem from '$lib/components/RestItem.svelte';
 	import SendLink from '$lib/components/SendLink.svelte';
 	import Problems from '$lib/components/Problems.svelte';
-	import { emptyLine, moreLine } from '$lib/rest/rest.ts';
+	import { emptyLine, moreLine, orderWords } from '$lib/rest/rest.ts';
 	import { dayMonth, dayMonthOf, longDate, windowHours, zonedTime, zoneOf } from '$lib/edition/format.ts';
 
 	let { data } = $props();
 	const ed = $derived(data.edition ? { number: data.edition.number, date: data.edition.date, timezone: data.edition.timezone } : null);
 	const zone = $derived(zoneOf(data.edition));
 	const hours = $derived(data.edition ? windowHours(data.edition.window) : 48);
+	// a row that is part of a story names it, by its headline, when that story is in the edition shown
+	const storyOf = (id: string | undefined) => (id ? data.edition?.stories.find((s) => s.id === id) : undefined);
 </script>
 
 <svelte:head>
@@ -69,12 +71,12 @@
 	<main id="content" class="rest">
 		<div class="rest-head">
 			<h1>The rest</h1>
-			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}What else Stet saw for No.&nbsp;{ed.number}, <span class="nb">{dayMonth(ed.date)}</span>, newest first.{/if}</p>
+			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}Other finds from <span class="nb">{dayMonth(ed.date)}</span>, beyond the stories in No.&nbsp;{ed.number}. Each kind is listed {orderWords(data.sections)}.{/if}</p>
 			{#if data.problems}
 				<p class="notice">Today's edition failed its checks, so this is the rest of the last good one: <span class="nb">No. {ed.number}, {dayMonth(ed.date)}</span>.</p>
 				<Problems {...data.problems} />
 			{:else if data.state === 'stale'}
-				<p class="notice">This is the rest of the edition of {longDate(ed.date)}. No newer one has been made since.</p>
+				<p class="notice">This is the rest of the edition of <span class="nb">{longDate(ed.date)}.</span> No newer one has been made since.</p>
 			{/if}
 			<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
 			<p class="notice notice--offline">No connection. Copy kept at <span class="nb">{zonedTime(data.servedAt, zone)}</span>{#if dayMonthOf(data.servedAt, zone) !== dayMonth(ed.date)}{' '}on <span class="nb">{dayMonthOf(data.servedAt, zone)}</span>{/if}.</p>
@@ -85,7 +87,7 @@
 					</ul>
 				</nav>
 			{/if}
-			<SendLink owner={data.owner} />
+			<SendLink owner={data.owner} fold />
 		</div>
 		{#if !data.sections}
 			<div class="rest-none">
@@ -99,7 +101,7 @@
 					{#if s.items.length}
 						<ol class="rest-list">
 							{#each s.items as item (item.id)}
-								<li><RestRow {item} kind={s.kind} edition={ed} inEdition={!item.storyId || data.edition.stories.includes(item.storyId)} /></li>
+								<li><RestItem {item} kind={s.kind} edition={ed} story={storyOf(item.storyId)} /></li>
 							{/each}
 						</ol>
 					{:else if !s.more}

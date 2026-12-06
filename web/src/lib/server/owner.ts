@@ -1,25 +1,39 @@
 // The owner key. Every write (settings, sent links, saved sync) needs it; reading never does.
 //
 // - The key comes from STET_OWNER_KEY in the server's environment. It is never logged,
-//   never echoed, and never stored on the device.
+//   never echoed, and never stored on the device. A key shorter than 24 characters is
+//   refused: writes stay off and Settings says why (review 4, finding 10).
 // - A guess is compared in constant time: both sides are hashed to the same length first,
 //   then compared with timingSafeEqual.
-// - The device keeps a token derived from the key and the time it was given (an HMAC), in
-//   an httpOnly, SameSite=Strict cookie. Changing the key on the server ends every token.
+// - The right key gives the device a random session id (sessions.ts) in an httpOnly,
+//   SameSite=Strict cookie; the server keeps only its hash, so signing out ends it for good.
 // - Wrong keys are rate limited per address, in memory: five a minute, then a wait that
 //   doubles each time, up to an hour.
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Owner } from '../owner.ts';
+import { hasSession } from './sessions.ts';
+import { dataDir } from '../edition/source.server.ts';
 
 export const COOKIE = 'stet_owner';
 /** Not a secret: tells the page's script that this device has the key, so it syncs Saved. */
 export const HINT = 'stet_keyed';
-export const TOKEN_MAX_AGE_MS = 400 * 86_400_000;
+export const SESSION_MAX_AGE_S = 400 * 86_400;
+export const MIN_KEY = 24;
 
-/** The key set on the server, or '' when writes are off. Read on each call, so a test can set it. */
-export function serverKey(env: Record<string, string | undefined> = process.env): string {
-  return typeof env.STET_OWNER_KEY === 'string' ? env.STET_OWNER_KEY.trim() : '';
+type Env = Record<string, string | undefined>;
+const raw = (env: Env) => (typeof env.STET_OWNER_KEY === 'string' ? env.STET_OWNER_KEY.trim() : '');
+
+/** The key set on the server, or '' when writes are off (none set, or one too short to trust). */
+export function serverKey(env: Env = process.env): string {
+  const k = raw(env);
+  return k.length >= MIN_KEY ? k : '';
+}
+
+/** A key is set but shorter than MIN_KEY: writes are refused, and Settings says so. */
+export function keyTooShort(env: Env = process.env): boolean {
+  const k = raw(env);
+  return k.length > 0 && k.length < MIN_KEY;
 }
 
 const digest = (s: string) => createHash('sha256').update(s, 'utf8').digest();
@@ -30,29 +44,13 @@ export function keyMatches(given: unknown, key: string): boolean {
   return timingSafeEqual(digest(given), digest(key));
 }
 
-function mac(key: string, issuedAt: number): string {
-  return createHmac('sha256', key).update(`stet-owner-v1:${issuedAt}`).digest('hex');
-}
-
-/** The cookie's value: the version, when it was given, and an HMAC of both under the key. */
-export function tokenFor(key: string, issuedAt: number): string {
-  return `v1.${issuedAt}.${mac(key, issuedAt)}`;
-}
-
-export function tokenValid(token: string | undefined, key: string, now: number, maxAge = TOKEN_MAX_AGE_MS): boolean {
-  if (!key || typeof token !== 'string') return false;
-  const m = /^v1\.(\d{1,15})\.([0-9a-f]{64})$/.exec(token);
-  if (!m) return false;
-  const issued = Number(m[1]);
-  if (issued > now + 5_000 || now - issued > maxAge) return false;
-  return timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(mac(key, issued), 'hex'));
-}
-
-
-export function ownerOf(cookie: string | undefined, env?: Record<string, string | undefined>, now = Date.now()): Owner {
+/** Where this device stands: no key on the server, not signed in, or signed in. */
+export function ownerOf(cookie: string | undefined, env: Env = process.env, now = new Date()): Owner {
   const key = serverKey(env);
   if (!key) return 'off';
-  return tokenValid(cookie, key, now) ? 'ok' : 'none';
+  const dir = dataDir(env).dir;
+  if (!dir) return 'none';
+  return hasSession({ data: dir }, key, cookie, now) ? 'ok' : 'none';
 }
 
 // ------------------------------------------------------------------ rate limit

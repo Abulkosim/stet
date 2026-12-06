@@ -4,10 +4,19 @@
 // browser takes it, gzip otherwise.
 //
 //   PORT=3000 HOST=0.0.0.0 node server.js
+//
+// Where the reader reaches it (review 4, finding 3): this server speaks plain http. Behind
+// an https proxy, set STET_ORIGIN to the public origin (https://stet.example.org), or
+// PROTOCOL_HEADER (and HOST_HEADER) to the headers the proxy sets. With neither, the
+// adapter would guess https; this server tells it the truth instead: http, as the socket is.
 
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { handler } from './build/handler.js';
+
+if (process.env.STET_ORIGIN && !process.env.ORIGIN) process.env.ORIGIN = new URL(process.env.STET_ORIGIN).origin;
+const PLAIN = !process.env.ORIGIN && !process.env.PROTOCOL_HEADER;
+if (PLAIN) process.env.PROTOCOL_HEADER = 'x-stet-socket-protocol';
+const { handler } = await import('./build/handler.js');
 
 const COMPRESSIBLE = /^(text\/|application\/(json|javascript|manifest\+json|xml)|image\/svg\+xml)/;
 
@@ -76,6 +85,8 @@ function compress(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+	// set here, over anything a client sent under the same name
+	if (PLAIN) req.headers['x-stet-socket-protocol'] = 'http';
 	compress(req, res);
 	handler(req, res, () => {
 		res.statusCode = 404;

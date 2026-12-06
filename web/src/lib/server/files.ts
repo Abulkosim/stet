@@ -1,21 +1,62 @@
-// Files the app writes in the data folder, written whole or not at all. A missing
-// folder is made with mode 700 (only the app's user reads or writes there).
-// - writeAtomic: a temp file in the same folder, written, fsynced, renamed over the old
-//   one, then the folder fsynced, so a reader sees the old file or the new, never half.
-// - appendLine: one line added with O_APPEND in a single write, then fsynced; nothing
-//   that was there is rewritten (the inbox, which the pipeline reads).
-// - serial: changes to one file run one at a time in this process.
+// Files the app writes in the data folder, written whole or not at all, and files it reads,
+// read within a limit. A missing folder is made with mode 700 (only the app's user reads or
+// writes there); a folder or file that is a symbolic link, or not this process's own, is
+// refused, so no write can be led outside data/reader/ (review 4, finding 8).
+// - writeAtomic: a temp file in the same folder (O_EXCL, O_NOFOLLOW), written, fsynced,
+//   renamed over the old one, then the folder fsynced, so a reader sees the old file or the
+//   new, never half.
+// - appendLine: one record added with O_APPEND (O_NOFOLLOW, a regular file only). A partial
+//   last line left by a crash is closed off first, so the new record is a line of its own;
+//   every byte is written (bytesWritten checked) and fsynced before the caller is told.
+// - readBounded / readJsonFile / scanLines: open with O_NOFOLLOW, a regular file only, and
+//   never read more than the limit plus one byte.
+// - serial: changes to one file run one at a time in this process (lock.ts keeps other
+//   processes out of the folder).
 
-import { open, mkdir, rename, unlink } from 'node:fs/promises';
-import { readFileSync, constants } from 'node:fs';
+import { open, mkdir, rename, unlink, lstat, chmod } from 'node:fs/promises';
+import { openSync, readSync, closeSync, fstatSync, constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
+const { O_WRONLY, O_RDONLY, O_RDWR, O_CREAT, O_EXCL, O_APPEND, O_NOFOLLOW } = constants;
+
+/** A folder or file the app will not write through: a link, not a folder, or not its own. */
+export class UnsafePath extends Error {
+  code = 'unsafe-path';
+}
+
+const uid = () => (typeof process.getuid === 'function' ? process.getuid() : -1);
+
+/** Makes `dir` if missing (mode 700) and checks it is a real folder this process owns; closes it to others. */
+export async function privateDir(dir: string): Promise<void> {
+  try {
+    await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
+    await mkdir(dir, { mode: 0o700 });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  }
+  const st = await lstat(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new UnsafePath(`${basename(dir)}: not a real folder`);
+  if (uid() >= 0 && st.uid !== uid()) throw new UnsafePath(`${basename(dir)}: not this process's folder`);
+  if (st.mode & 0o077) await chmod(dir, 0o700);
+}
+
+/** A file about to be replaced or appended to: missing, or a regular file (never a link). */
+async function plainOrMissing(path: string): Promise<void> {
+  try {
+    const st = await lstat(path);
+    if (!st.isFile()) throw new UnsafePath(`${basename(path)}: not a regular file`);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+}
+
 export async function writeAtomic(path: string, text: string): Promise<void> {
   const dir = dirname(path);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await privateDir(dir);
+  await plainOrMissing(path);
   const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
-  const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o644);
+  const fh = await open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
   try {
     await fh.writeFile(text, 'utf8');
     await fh.sync();
@@ -31,7 +72,7 @@ export async function writeAtomic(path: string, text: string): Promise<void> {
     await unlink(tmp).catch(() => {});
     throw e;
   }
-  const d = await open(dir, constants.O_RDONLY);
+  const d = await open(dir, O_RDONLY);
   try {
     await d.sync();
   } finally {
@@ -39,37 +80,121 @@ export async function writeAtomic(path: string, text: string): Promise<void> {
   }
 }
 
-export async function appendLine(path: string, line: string): Promise<void> {
-  if (/[\r\n]/.test(line)) throw new Error('appendLine takes one line');
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const fh = await open(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o644);
+/** Adds one line at the end. Resolves only when the whole record is on disk. */
+export function appendLine(path: string, line: string): Promise<void> {
+  if (/[\r\n]/.test(line)) return Promise.reject(new Error('appendLine takes one line'));
+  return serial(`append:${path}`, async () => {
+    await privateDir(dirname(path));
+    await plainOrMissing(path);
+    const fh = await open(path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600);
+    try {
+      const st = await fh.stat();
+      if (!st.isFile()) throw new UnsafePath(`${basename(path)}: not a regular file`);
+      let lead = '';
+      if (st.size > 0) {
+        const last = Buffer.alloc(1);
+        await fh.read(last, 0, 1, st.size - 1);
+        // a record cut short (a crash, a short write): it stays a damaged line of its own
+        if (last[0] !== 0x0a) lead = '\n';
+      }
+      const buf = Buffer.from(lead + line + '\n', 'utf8');
+      let done = 0;
+      while (done < buf.length) {
+        const { bytesWritten } = await fh.write(buf, done, buf.length - done);
+        if (bytesWritten <= 0) throw new Error('appendLine: nothing written');
+        done += bytesWritten;
+      }
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+  });
+}
+
+export type Bounded = { state: 'missing' } | { state: 'damaged'; problems: string[] } | { state: 'ok'; buf: Buffer; over: boolean };
+
+/**
+ * A regular file's bytes, at most `maxBytes`. With `partial`, a longer file gives its first
+ * maxBytes and `over`; without, it is refused as damaged. Never reads more than maxBytes + 1.
+ */
+export function readBounded(path: string, maxBytes: number, partial = false): Bounded {
+  let fd: number;
   try {
-    // one write call: with O_APPEND the line lands whole at the end
-    await fh.write(Buffer.from(line + '\n', 'utf8'));
-    await fh.sync();
+    fd = openSync(path, O_RDONLY | O_NOFOLLOW);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { state: 'missing' };
+    if (code === 'ELOOP') return { state: 'damaged', problems: [`${basename(path)}: a link, not a file`] };
+    return { state: 'damaged', problems: [`${basename(path)}: could not be read (${code ?? 'error'})`] };
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { state: 'damaged', problems: [`${basename(path)}: not a regular file`] };
+    if (st.size > maxBytes && !partial) return { state: 'damaged', problems: [`${basename(path)}: larger than ${maxBytes} bytes`] };
+    const buf = Buffer.alloc(Math.min(st.size, maxBytes) + 1);
+    let n = 0;
+    while (n < buf.length) {
+      const got = readSync(fd, buf, n, buf.length - n, n);
+      if (!got) break;
+      n += got;
+    }
+    if (n > maxBytes) {
+      if (!partial) return { state: 'damaged', problems: [`${basename(path)}: larger than ${maxBytes} bytes`] };
+      return { state: 'ok', buf: buf.subarray(0, maxBytes), over: true };
+    }
+    return { state: 'ok', buf: buf.subarray(0, n), over: false };
+  } catch (e) {
+    return { state: 'damaged', problems: [`${basename(path)}: could not be read (${(e as NodeJS.ErrnoException).code ?? 'error'})`] };
   } finally {
-    await fh.close();
+    closeSync(fd);
   }
 }
 
-export type FileRead = { state: 'missing' } | { state: 'damaged'; problems: string[] } | { state: 'ok'; value: unknown; text: string };
+export type FileRead = { state: 'missing' } | { state: 'damaged'; problems: string[]; text?: string } | { state: 'ok'; value: unknown; text: string };
 
 /** A JSON file the app reads: missing, damaged (with why), or its value and text. */
 export function readJsonFile(path: string, maxBytes = 8 * 1024 * 1024): FileRead {
-  let text: string;
-  try {
-    const buf = readFileSync(path);
-    if (buf.byteLength > maxBytes) return { state: 'damaged', problems: [`${basename(path)}: larger than ${maxBytes} bytes`] };
-    text = buf.toString('utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'missing' };
-    return { state: 'damaged', problems: [`${basename(path)}: could not be read (${(e as NodeJS.ErrnoException).code ?? 'error'})`] };
-  }
+  const r = readBounded(path, maxBytes);
+  if (r.state !== 'ok') return r;
+  const text = r.buf.toString('utf8');
   try {
     return { state: 'ok', value: JSON.parse(text), text };
   } catch (e) {
-    return { state: 'damaged', problems: [`${basename(path)}: not valid JSON: ${(e as Error).message}`] };
+    return { state: 'damaged', problems: [`${basename(path)}: not valid JSON: ${(e as Error).message}`], text };
   }
+}
+
+export interface Scan {
+  state: 'missing' | 'damaged' | 'ok';
+  /** whole lines, empty ones left out, at most maxLines */
+  lines: string[];
+  /** the file ends with a line that has no newline yet */
+  partialTail: boolean;
+  /** there was more than the limits let through */
+  over: boolean;
+  problems: string[];
+}
+
+/** The complete lines of a JSONL file, within a byte and a line limit. */
+export function scanLines(path: string, o: { maxBytes: number; maxLines: number }): Scan {
+  const r = readBounded(path, o.maxBytes, true);
+  if (r.state === 'missing') return { state: 'missing', lines: [], partialTail: false, over: false, problems: [] };
+  if (r.state === 'damaged') return { state: 'damaged', lines: [], partialTail: false, over: false, problems: r.problems };
+  const text = r.buf.toString('utf8');
+  const end = text.lastIndexOf('\n');
+  const whole = end < 0 ? '' : text.slice(0, end);
+  const partialTail = !r.over && end < text.length - 1;
+  let over = r.over;
+  const lines: string[] = [];
+  for (const line of whole.split('\n')) {
+    if (!line.trim()) continue;
+    if (lines.length >= o.maxLines) {
+      over = true;
+      break;
+    }
+    lines.push(line);
+  }
+  return { state: 'ok', lines, partialTail, over, problems: [] };
 }
 
 const queues = new Map<string, Promise<unknown>>();

@@ -230,7 +230,16 @@ export function tail(text: string): { head: string; last: string } {
   }
   // an unmatched backtick: split as plain words
   if (inCode) at = Math.max(0, text.search(/\S+$/));
-  return { head: text.slice(0, at), last: text.slice(at) };
+  // a long "word" (a title in a script without spaces, a bare address) is not held on one
+  // line, where it would be clipped: only its last two characters go with the mark
+  const last = text.slice(at);
+  if (last.startsWith('`')) return last.length > 24 ? { head: text, last: '' } : { head: text.slice(0, at), last };
+  if (last.length > 16) {
+    const chars = Array.from(last);
+    const keep = chars.slice(-2).join('');
+    return { head: text.slice(0, text.length - keep.length), last: keep };
+  }
+  return { head: text.slice(0, at), last };
 }
 
 /** A story's discussion line, or null when it is missing or not whole. */

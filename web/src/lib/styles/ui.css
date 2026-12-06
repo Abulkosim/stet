@@ -1,0 +1,59 @@
+/* The controls' library (shadcn-svelte, on Bits UI) and the Tailwind CSS it is written in,
+   for the pages that change things: The rest, Settings and Send to Stet. Imported only by
+   the components in src/lib/components/ui, so Today and Saved never load it.
+
+   Kept off the old pages three ways:
+   - no reset: Tailwind's preflight (its base layer) is not imported;
+   - every utility is prefixed `tw:` (tw:flex, never flex), so none can match a class the
+     reading pages use, even when this sheet stays in the document after a navigation;
+   - only the files in src/lib/components/ui are scanned, so no other utility exists.
+   Utilities sit in a cascade layer, so the app's own (unlayered) rules win where they meet.
+
+   The theme is DESIGN.md's and nothing else: the ground, the ink scale, the rules, the
+   pencil (for the reader's mark in a checkbox only), the three faces, the type scale's
+   steps by role, and the one 2px corner. Tailwind's own palette, sizes and shadows are
+   not loaded. */
+
+@layer theme, utilities;
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../components/ui";
+
+@theme inline prefix(tw) {
+  --spacing: 0.25rem;
+
+  --color-ground: var(--ground);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-underline: var(--underline);
+  --color-pencil: var(--pencil);
+  --color-select: var(--select);
+  --color-transparent: transparent;
+
+  --font-serif: var(--serif);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+
+  /* the type scale's steps, by their DESIGN.md roles */
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.4;
+  --text-label-large: 0.875rem;
+  --text-label-large--line-height: 1.45;
+  --text-button: 0.9375rem;
+  --text-button--line-height: 1.3;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.45;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.53;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+
+  --radius-hairline: 2px;
+
+  --breakpoint-tablet: 720px;
+  --breakpoint-wide: 1000px;
+
+  --ease-page: cubic-bezier(0.22, 0.8, 0.3, 1);
+}

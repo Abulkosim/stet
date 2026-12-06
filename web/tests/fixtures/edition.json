@@ -749,7 +749,7 @@
         },
         {
           "id": "x-2128344768203927826",
-          "title": "After a week of running three coding agents side by side on the same repository, the one that asks the fewest questions is not the one that ships the fewest bugs. Notes on why",
+          "title": "After a week running three coding agents side by side on one repository, the one that asks the fewest questions is not the one that ships the fewest bugs.",
           "source": "Theo",
           "kind": "post",
           "url": "https://x.com/theo/status/2128344768203927826",
@@ -1157,7 +1157,9 @@
           "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.338",
           "published": "2026-12-05T21:30:00Z",
           "count": 3,
-          "storyId": "claude-code-2-1-337"
+          "storyId": "claude-code-2-1-337",
+          "versions": "2.1.336 to 2.1.338",
+          "summary": "claude -p and SDK runs now end with is_error: true and exit 1 when auto mode could not check an action."
         },
         {
           "id": "cl-codex-cli",
@@ -1167,7 +1169,9 @@
           "url": "https://github.com/openai/codex/releases/tag/rust-v0.174.0",
           "published": "2026-12-05T18:02:00Z",
           "count": 2,
-          "storyId": "codex-cli-0-174-0"
+          "storyId": "codex-cli-0-174-0",
+          "versions": "0.173.0 to 0.174.0",
+          "summary": "Start a Cloud chat with codex --cloud and pick it up later with codex resume --cloud."
         },
         {
           "id": "cl-ai-sdk",
@@ -1177,7 +1181,9 @@
           "url": "https://github.com/vercel/ai/releases/tag/ai%407.1.4",
           "published": "2026-12-05T16:44:00Z",
           "count": 6,
-          "storyId": "ai-sdk-7-1"
+          "storyId": "ai-sdk-7-1",
+          "versions": "7.1.0 to 7.1.4",
+          "summary": "Fix: tool call streaming no longer stalls when a provider sends an empty delta."
         },
         {
           "id": "cl-gemini-api",
@@ -1205,7 +1211,9 @@
           "kind": "release",
           "url": "https://github.com/ollama/ollama/releases/tag/v0.14.2",
           "published": "2026-12-05T11:00:00Z",
-          "count": 4
+          "count": 4,
+          "versions": "0.14.0 to 0.14.2",
+          "summary": "New: ollama launch codex starts Codex against a local model."
         },
         {
           "id": "cl-uv",
@@ -1223,7 +1231,8 @@
           "kind": "release",
           "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b7342",
           "published": "2026-12-05T08:00:00Z",
-          "count": 31
+          "count": 31,
+          "versions": "b7312 to b7342"
         },
         {
           "id": "cl-openai-api",
@@ -1250,7 +1259,8 @@
           "kind": "release",
           "url": "https://github.com/google-gemini/gemini-cli/releases/tag/v0.24.0",
           "published": "2026-12-04T18:00:00Z",
-          "count": 9
+          "count": 9,
+          "versions": "0.23.0 to 0.24.0"
         },
         {
           "id": "cl-openai-agents-python",
@@ -1320,7 +1330,9 @@
           "url": "https://github.com/anthropics/claude-code",
           "published": "2026-12-05T21:30:00Z",
           "count": 6,
-          "storyId": "claude-code-2-1-337"
+          "storyId": "claude-code-2-1-337",
+          "versions": "2.1.336 to 2.1.338",
+          "summary": "claude -p and SDK runs now end with is_error: true and exit 1 when auto mode could not check an action."
         },
         {
           "id": "repo-anthropics-claude-agent-sdk-typescript",
@@ -1339,7 +1351,9 @@
           "url": "https://github.com/openai/codex",
           "published": "2026-12-05T18:02:00Z",
           "count": 4,
-          "storyId": "codex-cli-0-174-0"
+          "storyId": "codex-cli-0-174-0",
+          "versions": "0.173.0 to 0.174.0",
+          "summary": "Start a Cloud chat with codex --cloud and pick it up later with codex resume --cloud."
         },
         {
           "id": "repo-qwenlm-qwen4",
@@ -1386,7 +1400,9 @@
           "url": "https://github.com/vercel/ai",
           "published": "2026-12-05T16:44:00Z",
           "count": 2,
-          "storyId": "ai-sdk-7-1"
+          "storyId": "ai-sdk-7-1",
+          "versions": "7.1.0 to 7.1.4",
+          "summary": "Fix: tool call streaming no longer stalls when a provider sends an empty delta."
         }
       ],
       "more": 3

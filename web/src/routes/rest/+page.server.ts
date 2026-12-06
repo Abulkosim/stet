@@ -15,7 +15,7 @@ export const load: PageServerLoad = ({ setHeaders, cookies }) => {
 		state: view.state,
 		servedAt: view.servedAt,
 		problems: view.state === 'invalid' ? { problems: view.problems, file: view.file } : null,
-		edition: edition && { number: edition.number, date: edition.date, timezone: edition.timezone, window: edition.window, stories: edition.stories.map((s) => s.id) },
+		edition: edition && { number: edition.number, date: edition.date, timezone: edition.timezone, window: edition.window, stories: edition.stories.map((s) => ({ id: s.id, headline: s.headline })) },
 		sections: edition ? restSections(edition) : null,
 		owner: ownerOf(cookies.get(COOKIE)),
 	};

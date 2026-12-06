@@ -739,6 +739,11 @@ html:not([data-offline]) .notice--offline { display: none; }
 .account { margin-top: 2px; font-size: 1rem; line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .trims { margin-top: 12px; }
 .trims > li:not(.trim-group), .trim-group li { padding: 12px 0; }
+/* a cut item reached by a link (a sent link's place, in Settings): marked for a moment in
+   a wash of ink, then let go */
+.trims li { transition: background-color 600ms var(--ease); }
+.trims li.found { background: color-mix(in srgb, var(--ink) 8%, transparent); transition: none; }
+@media (prefers-reduced-motion: reduce) { .trims li { transition: none; } }
 /* rows that share a reason: the reason once, as the list's own heading, then the titles */
 .trim-group { padding: 20px 0 4px; }
 .trim-group + li:not(.trim-group) { margin-top: 8px; }

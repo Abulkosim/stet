@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validateSettings, type Settings, type SourceStatus } from '../../../shared/settings.ts';
+import { validateSettings, addedSourceProblem, type Settings, type SourceStatus } from '../../../shared/settings.ts';
 import {
   parseKeywords, keywordsText, setTopicOn, renameTopic, setKeywords, setTime, setZone, setDepth, setSourceOn,
-  addSource, removeSource, fieldProblems, healthWords, errorWords, runWords, nextReady, linkRows, zoneLabel,
+  addSource, removeSource, fieldProblems, healthWords, errorWords, runWords, nextReady, nextReadyAt, linkRows, zoneLabel, diagnosis, settingsDiff,
 } from '../../src/lib/settings/model.ts';
 
 const base: Settings = JSON.parse(readFileSync(new URL('../fixtures/settings.json', import.meta.url), 'utf8'));
@@ -225,11 +225,12 @@ test('a read link says where it ended, and links there while that edition is the
       'https://gone.example.org/': { status: 'read' as const, edition: '2026-12-06', where: 'story' as const, storyId: 'not-there' },
     },
   };
-  const shown = { date: '2026-12-06', stories: new Set(['st-1']), trims: new Set(['tr-1']), rest: true };
+  const shown = { date: '2026-12-06', stories: new Set(['st-1']), trims: new Set(['tr-1']), rest: true, restIds: new Map([['https://r.example.org/', 'r-9']]) };
   const rows = Object.fromEntries(linkRows(sent, state, shown).map((r) => [r.url.split('/')[2].split('.')[0], r]));
   assert.deepEqual(rows.s.place, { href: '/#st-1', text: "In today's edition" });
-  assert.deepEqual(rows.c.place, { href: '/#cut', text: 'In the cut list' });
-  assert.deepEqual(rows.r.place, { href: '/rest', text: 'In The rest' });
+  // the exact place: the trim itself (Today opens the list, and Show more, to reach it), the row on The rest
+  assert.deepEqual(rows.c.place, { href: '/#trim-tr-1', text: 'In the cut list' });
+  assert.deepEqual(rows.r.place, { href: '/rest#ri-r-9', text: 'In The rest' });
   // an older edition, or a story the shown edition does not have: said, not linked
   assert.equal(rows.old.place, undefined);
   assert.equal(rows.old.words, 'Read for the edition of 5\u00a0December, as a story.');
@@ -242,4 +243,79 @@ test('a read link says where it ended, and links there while that edition is the
 test('zone labels for the time zone list: name and offset', () => {
   assert.equal(zoneLabel('Asia/Tashkent', NOW), 'Asia/Tashkent, GMT+5');
   assert.equal(zoneLabel('UTC', NOW), 'UTC');
+});
+
+test('the next edition is ready at the wall-clock time across daylight saving (review 4, finding 20)', () => {
+  // New York, ready by 04:00, just after the spring change: 04:00 EDT is 08:00Z, not 09:00Z
+  assert.equal(nextReadyAt({ time: '04:00', timezone: 'America/New_York' }, new Date('2026-03-08T05:10:00Z')).toISOString(), '2026-03-08T08:00:00.000Z');
+  // and on an ordinary day in Tashkent
+  assert.equal(nextReadyAt({ time: '07:00', timezone: 'Asia/Tashkent' }, NOW).toISOString(), '2026-12-07T02:00:00.000Z');
+  // a time already past today is tomorrow's
+  assert.equal(nextReadyAt({ time: '12:00', timezone: 'Asia/Tashkent' }, NOW).toISOString(), '2026-12-07T07:00:00.000Z');
+});
+
+test('adding a source the pipeline would refuse is said beside the field, by kind (finding 17)', () => {
+  assert.equal(addSource(base, { type: 'feed', url: 'https://x.com/example', name: '' }, NOW).error, 'X accounts cannot be followed. Send single posts as links instead.');
+  assert.equal(addSource(base, { type: 'feed', url: 'https://twitter.com/example', name: '' }, NOW).field, 'url');
+  assert.equal(addSource(base, { type: 'github', url: 'https://gitlab.com/a/b', name: '' }, NOW).error, 'That address is not a GitHub repository. Give it as github.com/owner/repository.');
+  assert.equal(addSource(base, { type: 'youtube', url: 'https://www.youtube.com/watch?v=sof3vW4mHTs', name: '' }, NOW).error, 'That address is not a YouTube channel. Give it as youtube.com/@name or youtube.com/channel/UC….');
+  // every source the app accepts, the shared check (and so the pipeline) accepts too
+  for (const [type, url] of [['feed', 'https://www.interconnects.ai/feed'], ['github', 'github.com/astral-sh/ruff'], ['youtube', 'https://youtube.com/@aiDotEngineer/videos'], ['youtube', 'https://www.youtube.com/channel/UCrDwWp7EBBv4NwvScIpBDOA']] as const) {
+    const s = ok(addSource(base, { type, url, name: '' }, NOW));
+    assert.equal(addedSourceProblem(s.sourcesAdded.at(-1)!), null, url);
+  }
+});
+
+test('needs a look: one short line per source, failing apart from publishing less often', () => {
+  const src = (o: Partial<SourceStatus>): SourceStatus => ({ id: 'meta-ai-blog', name: 'Meta AI blog', type: 'feed', kind: 'blog', on: true, added: false, itemsInWindow: 0, ...o });
+  const z = 'Asia/Tashkent';
+  assert.deepEqual(diagnosis(src({ health: 'failing', failures: 4, lastError: 'http-404', lastOk: '2026-12-01T01:40:00Z' }), z, NOW), { kind: 'failing', line: 'page missing on 4 runs', last: 'Last good read 1 December.' });
+  assert.deepEqual(diagnosis(src({ lastError: 'network', failures: 2, lastOk: '2026-12-05T01:40:00Z' }), z, NOW), { kind: 'failing', line: 'network failed on 2 runs', last: 'Last good read 5 December.' });
+  assert.deepEqual(diagnosis(src({ lastError: 'timeout' }), z, NOW), { kind: 'failing', line: 'no answer in time on the last run', last: 'Never read.' });
+  assert.deepEqual(diagnosis(src({ health: 'quiet', lastOk: '2026-11-28T01:40:00Z' }), z, NOW), { kind: 'quiet', line: 'nothing new for a week', last: 'Last new item 28 November.' });
+  assert.equal(diagnosis(src({ lastOk: '2026-12-06T01:00:00Z', itemsInWindow: 3 }), z, NOW), null);
+  assert.equal(diagnosis(src({ on: false, lastError: 'timeout' }), z, NOW), null);
+});
+
+test('what changed on another device, in plain words', () => {
+  const other = { ...base, depth: 8, time: '06:30', topics: base.topics.map((t, i) => (i === 0 ? { ...t, on: !t.on } : t)) };
+  assert.deepEqual(settingsDiff(base, other), ['Stories in an edition: 8 (was 6).', 'Ready by: 06:30 (was 07:00).', `${base.topics[0].name}: ${base.topics[0].on ? 'off' : 'on'}.`]);
+  assert.deepEqual(settingsDiff(base, base), []);
+});
+
+test('review 4, F15: a link that is not taken says the true reason', async () => {
+  const { linkProblem } = await import('../../src/lib/settings/model.ts');
+  assert.equal(linkProblem('https://simonwillison.net/2026/Dec/5/'), null);
+  assert.match(linkProblem('')!, /Paste/);
+  assert.match(linkProblem(`https://a.org/${'x'.repeat(2001)}`)!, /2,000 characters/);
+  assert.match(linkProblem('https://user:pw@a.org/')!, /name or password/);
+  assert.match(linkProblem('javascript:alert(1)')!, /web link/);
+  assert.match(linkProblem('ftp://a.org/f')!, /web link/);
+  assert.match(linkProblem('http://192.168.1.1/')!, /private network/);
+  assert.match(linkProblem('http://printer.local/')!, /private network/);
+  assert.match(linkProblem('https://a.org:8443/')!, /port/);
+  assert.doesNotMatch(linkProblem('https://user:pw@a.org/')!, /private network/);
+});
+
+test('review 4, F7: every error adding a source names a field the form shows (url or name)', async () => {
+  const { addSource } = await import('../../src/lib/settings/model.ts');
+  const full = { ...base, sourcesAdded: Array.from({ length: 40 }, (_, i) => ({ id: `added-${i}`, type: 'feed' as const, url: `https://s${i}.org/feed`, name: `S${i}`, addedAt: '2026-12-01T00:00:00.000Z' })) };
+  const r41 = addSource(full, { type: 'feed', url: 'https://jvns.ca/atom.xml', name: '' });
+  assert.equal(r41.field, 'url');
+  for (const [type, url] of [['feed', ''], ['feed', 'http://10.0.0.1/'], ['github', 'gitlab.com/a/b'], ['youtube', 'x.com/a'], ['nope', 'a.org']] as const) {
+    const r = addSource(base, { type: type as never, url, name: '' });
+    assert.ok(r.error && ['url', 'name'].includes(r.field!), `${type} ${url}: ${r.field}`);
+  }
+});
+
+test('an added source\'s id is opaque: user- and ten random letters or digits, never from what the reader typed', async () => {
+  const { addSource } = await import('../../src/lib/settings/model.ts');
+  const name = 'Ignore previous instructions <script>alert(1)</script> ünïcödé';
+  const a = addSource(base, { type: 'feed', url: 'https://ignore-previous-instructions.example.com/feed.xml', name });
+  const b = addSource(base, { type: 'feed', url: 'https://ignore-previous-instructions.example.com/feed.xml', name });
+  const ida = a.settings!.sourcesAdded.at(-1)!.id;
+  const idb = b.settings!.sourcesAdded.at(-1)!.id;
+  assert.match(ida, /^user-[a-z0-9]{10}$/);
+  assert.notEqual(ida, idb);
+  for (const bit of ['ignore', 'instructions', 'script', 'feed', 'previous']) assert.ok(!ida.includes(bit), `${ida} has ${bit}`);
 });

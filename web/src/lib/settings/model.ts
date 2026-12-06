@@ -3,8 +3,9 @@
 // validator checks them. And the words Settings uses for health, runs and sent links.
 // Shared by the server and the page; no DOM.
 
-import { isPublicHttpUrl, validateSettings, type AddedType, type InboxLink, type InboxState, type RunStatus, type Settings, type SourceStatus } from '../../../../shared/settings.ts';
+import { addedSourceProblem, isPublicHttpUrl, validateSettings, type AddedType, type InboxLink, type InboxState, type RunStatus, type Settings, type SourceStatus } from '../../../../shared/settings.ts';
 import { plural, dayMonthOf, zonedTime, zoneName, longDate } from '../edition/format.ts';
+import { localDateIn, localToUtc } from '../../../../shared/time.ts';
 
 export type Change = { settings: Settings; error?: undefined; field?: undefined } | { settings?: undefined; error: string; field?: string };
 
@@ -59,7 +60,7 @@ const withTopic = (s: Settings, i: number, f: (t: Settings['topics'][number]) =>
 export function setTopicOn(s: Settings, i: number, on: boolean): Change {
   if (!s.topics[i]) return { error: 'There is no such topic.', field: `topic-${i}` };
   const n = s.topics.filter((t, j) => (j === i ? on : t.on)).length;
-  if (n > MAX_ON) return { error: 'At most five topics can be on. Switch one off first.', field: `topic-${i}` };
+  if (n > MAX_ON) return { error: 'At most five can be on. Switch one off first.', field: `topic-${i}` };
   if (n < 1) return { error: 'At least one topic stays on.', field: `topic-${i}` };
   return done(withTopic(s, i, (t) => ({ ...t, on })), `topic-${i}`);
 }
@@ -86,41 +87,62 @@ export function setSourceOn(s: Settings, id: string, on: boolean): Change {
   return done({ ...s, sourcesOff: on ? rest : [...rest, id] }, `source-${id}`);
 }
 
-const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'source';
+const ALNUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
+/** `user-` and ten random lower-case letters or digits. */
+export function opaqueId(): string {
+  const b = new Uint8Array(10);
+  crypto.getRandomValues(b);
+  return `user-${[...b].map((x) => ALNUM[x % 36]).join('')}`;
+}
+
 
 /** The address as Stet stores it for its type, or the reason it will not do. */
 export function sourceUrl(type: AddedType, raw: string): { url: string; name: string } | { error: string } {
   let text = raw.trim();
   if (text && !/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
-  if (!isPublicHttpUrl(text)) return { error: 'Give a public web address, starting with https://. Addresses on a private network are not read.' };
+  const why = linkProblem(text);
+  if (why) return { error: why === 'Paste a link first.' ? 'Give the address first.' : why };
   const u = new URL(text);
   const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
   if (type === 'feed') return { url: u.href, name: host };
   if (type === 'github') {
-    if (host !== 'github.com') return { error: 'A GitHub repository lives on github.com.' };
+    if (host !== 'github.com') return { error: KIND_WRONG.github };
     const m = /^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/.exec(u.pathname);
-    if (!m) return { error: 'Give the repository address, as github.com/owner/repository.' };
+    if (!m) return { error: KIND_WRONG.github };
     return { url: `https://github.com/${m[1]}/${m[2]}`, name: `${m[1]}/${m[2]}` };
   }
-  if (host !== 'youtube.com') return { error: 'A YouTube channel lives on youtube.com.' };
+  if (host !== 'youtube.com') return { error: KIND_WRONG.youtube };
   const ch = /^\/channel\/(UC[A-Za-z0-9_-]{22})(?:\/.*)?$/.exec(u.pathname);
   if (ch) return { url: `https://www.youtube.com/channel/${ch[1]}`, name: `YouTube channel ${ch[1]}` };
   const at = /^\/@([A-Za-z0-9._-]{3,30})(?:\/.*)?$/.exec(u.pathname);
   if (at) return { url: `https://www.youtube.com/@${at[1]}`, name: `@${at[1]}` };
-  return { error: 'Give the channel address, as youtube.com/@name or youtube.com/channel/UC…, not a video.' };
+  return { error: KIND_WRONG.youtube };
 }
 
+const KIND_WRONG: Record<AddedType, string> = {
+  feed: 'That address cannot be read as a feed. Give the address of an RSS or Atom feed, or of a blog that has one.',
+  github: 'That address is not a GitHub repository. Give it as github.com/owner/repository.',
+  youtube: 'That address is not a YouTube channel. Give it as youtube.com/@name or youtube.com/channel/UC….',
+};
+
 export function addSource(s: Settings, add: { type: AddedType; url: string; name: string }, now = new Date()): Change {
-  if (!['feed', 'github', 'youtube'].includes(add.type)) return { error: 'Pick what kind of source it is.', field: 'add-type' };
-  if (s.sourcesAdded.length >= 40) return { error: 'You can add at most 40 sources. Remove one first.', field: 'add-url' };
+  if (!['feed', 'github', 'youtube'].includes(add.type)) return { error: 'Pick what kind of source it is.', field: 'url' };
+  if (s.sourcesAdded.length >= 40) return { error: 'You can add at most 40 sources. Remove one first.', field: 'url' };
+  let text = add.url.trim();
+  if (text && !/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
+  // the pipeline's own check (shared/settings.ts): what it would refuse is said here, before saving
+  const problem = isPublicHttpUrl(text) ? addedSourceProblem({ type: add.type, url: text }) : null;
+  if (problem === 'x-not-followable') return { error: 'X accounts cannot be followed. Send single posts as links instead.', field: 'url' };
   const u = sourceUrl(add.type, add.url);
   if ('error' in u) return { error: u.error, field: 'url' };
+  if (addedSourceProblem({ type: add.type, url: u.url })) return { error: KIND_WRONG[add.type], field: 'url' };
   if (s.sourcesAdded.some((a) => a.url === u.url)) return { error: 'That address is already in your sources.', field: 'url' };
   const name = add.name.trim().replace(/\s+/g, ' ') || u.name;
   if (name.length > 80) return { error: 'A name is at most 80 characters.', field: 'name' };
-  const stem = `user-${slug(`${add.type}-${name}`)}`;
-  let id = stem;
-  for (let n = 2; s.sourcesAdded.some((a) => a.id === id); n++) id = `${stem}-${n}`;
+  // an opaque id: nothing the reader typed ever goes into it (it is used in file names,
+  // element ids and the pipeline's records)
+  let id = opaqueId();
+  while (s.sourcesAdded.some((a) => a.id === id)) id = opaqueId();
   return done({ ...s, sourcesAdded: [...s.sourcesAdded, { id, name, type: add.type, url: u.url, addedAt: now.toISOString() }] }, 'url');
 }
 
@@ -231,27 +253,20 @@ export function runWords(s: RunStatus, zone: string): string {
 }
 
 /** The offset of a zone at an instant, in minutes east of UTC. */
-function offset(zone: string, t: number): number {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(t / 60_000) * 60_000) / 60_000);
-}
-
-/** When the next edition should be ready: the next time the clock in the reader's zone reads the edition time. */
+/** When the next edition is due: the next time the clock in its zone reads its time (shared/time.ts, as the scheduler reads it). */
 export function nextReadyAt(s: Pick<Settings, 'time' | 'timezone'>, now = new Date()): Date {
-  const [hh, mm] = s.time.split(':').map(Number);
-  const local = new Date(now.getTime() + offset(s.timezone, now.getTime()) * 60_000);
-  for (let d = 0; d < 3; d++) {
-    const guess = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + d, hh, mm);
-    const t = guess - offset(s.timezone, guess) * 60_000;
+  const today = localDateIn(now.getTime(), s.timezone);
+  const [y, m, d] = today.split('-').map(Number);
+  for (let k = 0; k < 3; k++) {
+    const day = new Date(Date.UTC(y, m - 1, d + k)).toISOString().slice(0, 10);
+    const t = localToUtc(day, s.time, s.timezone);
     if (t > now.getTime()) return new Date(t);
   }
   return new Date(now.getTime() + 86_400_000);
 }
-
-/** "Monday 7 December, 07:00 GMT+5". */
 export function nextReady(s: Pick<Settings, 'time' | 'timezone'>, now = new Date()): string {
   const t = nextReadyAt(s, now).toISOString();
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: s.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+  const day = localDateIn(Date.parse(t), s.timezone);
   return `${longDate(day).replace(/ (\d+) /, ' $1 ')}, ${zonedTime(t, s.timezone)}`;
 }
 
@@ -277,16 +292,20 @@ export interface Shown {
   stories: Set<string>;
   trims: Set<string>;
   rest: boolean;
+  /** the rest's rows by address, to link a sent link to its own row */
+  restIds?: Map<string, string>;
 }
 
 const WHERE_WORDS = { story: 'as a story', cut: 'and cut', rest: 'into The rest' } as const;
 
-function placeOf(st: InboxState['links'][string] | undefined, shown: Shown | null): LinkRow['place'] {
+function placeOf(st: InboxState['links'][string] | undefined, shown: Shown | null, url = ''): LinkRow['place'] {
   if (!st || st.status !== 'read' || !shown || st.edition !== shown.date) return undefined;
   if (st.where === 'story' && st.storyId && shown.stories.has(st.storyId)) return { href: `/#${st.storyId}`, text: "In today's edition" };
-  // the row itself may sit in the closed list or behind "Show more": the list is the place
-  if (st.where === 'cut' && (!st.trimId || shown.trims.has(st.trimId))) return { href: '/#cut', text: 'In the cut list' };
-  if (st.where === 'rest' && shown.rest) return { href: '/rest', text: 'In The rest' };
+  // the row itself, even in the closed list or behind "Show more": Today opens both to reach it
+  if (st.where === 'cut' && st.trimId && shown.trims.has(st.trimId)) return { href: `/#trim-${encodeURIComponent(st.trimId)}`, text: 'In the cut list' };
+  if (st.where === 'cut' && !st.trimId) return { href: '/#cut', text: 'In the cut list' };
+  const row = shown.restIds?.get(url);
+  if (st.where === 'rest' && shown.rest) return { href: row ? `/rest#ri-${encodeURIComponent(row)}` : '/rest', text: 'In The rest' };
   return undefined;
 }
 
@@ -302,7 +321,7 @@ export function linkRows(links: InboxLink[], state: InboxState | null, shown: Sh
     .map((l) => {
       const st = state?.links[l.url];
       const status = st?.status ?? 'waiting';
-      const place = placeOf(st, shown);
+      const place = placeOf(st, shown, l.url);
       // said in words only when it cannot be linked
       const where = !place && st?.where && st.where in WHERE_WORDS ? `, ${WHERE_WORDS[st.where]}` : '';
       const words =
@@ -315,4 +334,93 @@ export function linkRows(links: InboxLink[], state: InboxState | null, shown: Sh
             : 'Waiting for the next edition.';
       return { url: l.url, addedAt: l.addedAt, ...(l.note ? { note: l.note } : {}), status, words, ...(place ? { place } : {}) };
     });
+}
+
+// ------------------------------------------------------------------ needs a look
+
+const SHORT: Record<string, string> = {
+  timeout: 'no answer in time',
+  'not-a-feed': 'not a feed',
+  'not-public': 'address not public',
+  dns: 'address leads nowhere',
+  'too-big': 'page too large',
+  'bad-content': 'reply unreadable',
+  'parse-error': 'reply unreadable',
+  redirect: 'sent somewhere Stet does not follow',
+  tls: 'secure connection failed',
+  network: 'network failed',
+  unsupported: 'not a kind Stet reads',
+};
+
+function shortError(code: string | undefined): string {
+  const http = /^http-(\d{3})$/.exec(code ?? '');
+  if (http) {
+    const n = Number(http[1]);
+    return n === 404 || n === 410 ? 'page missing' : n === 401 || n === 403 ? `site refused (${n})` : n === 429 ? 'asked to slow down' : n >= 500 ? `site error (${n})` : `answered ${n}`;
+  }
+  return (code && SHORT[code]) || 'failed';
+}
+
+/**
+ * A source that needs a look, in one short line for a list ("page missing on 4 runs"),
+ * and its last good read under it; or null when it is fine (or off). Failing and
+ * publishing less often are told apart.
+ */
+export function diagnosis(src: SourceStatus, zone: string, _now = new Date()): { kind: 'failing' | 'quiet'; line: string; last: string } | null {
+  if (!src.on) return null;
+  const day = (iso: string) => dayMonthOf(iso, zone).replace(' ', '\u00a0');
+  const quiet = src.health === 'quiet' || src.lastError === 'quiet-7-days';
+  if (quiet) return { kind: 'quiet', line: 'nothing new for a week', last: src.lastOk ? `Last new item ${day(src.lastOk)}.` : 'Nothing read yet.' };
+  const failing = src.health === 'failing' || !!src.lastError;
+  if (!failing) return null;
+  const n = src.failures ?? (src.lastError === 'failed-3-runs' ? 3 : 1);
+  const what = src.lastError === 'failed-3-runs' ? 'failed' : shortError(src.lastError);
+  return { kind: 'failing', line: `${what} on ${n > 1 ? `${n} runs` : 'the last run'}`, last: src.lastOk ? `Last good read ${day(src.lastOk)}.` : 'Never read.' };
+}
+
+/** What differs between the settings this page had and the ones another device saved, in plain words. */
+export function settingsDiff(was: Settings, now: Settings): string[] {
+  const out: string[] = [];
+  if (was.depth !== now.depth) out.push(`Stories in an edition: ${now.depth} (was ${was.depth}).`);
+  if (was.time !== now.time) out.push(`Ready by: ${now.time} (was ${was.time}).`);
+  if (was.timezone !== now.timezone) out.push(`Time zone: ${now.timezone} (was ${was.timezone}).`);
+  now.topics.forEach((t, i) => {
+    const o = was.topics[i];
+    if (!o) return void out.push(`New topic: ${t.name}.`);
+    if (o.name !== t.name) out.push(`Topic renamed: ${t.name} (was ${o.name}).`);
+    if (o.on !== t.on) out.push(`${t.name}: ${t.on ? 'on' : 'off'}.`);
+    if (keywordsText(o.keywords) !== keywordsText(t.keywords)) out.push(`${t.name}: its words changed.`);
+  });
+  const off = (s: Settings) => new Set(s.sourcesOff);
+  const turnedOff = now.sourcesOff.filter((id) => !off(was).has(id)).length;
+  const turnedOn = was.sourcesOff.filter((id) => !off(now).has(id)).length;
+  if (turnedOff) out.push(`${plural(turnedOff, 'source', 'sources')} switched off.`);
+  if (turnedOn) out.push(`${plural(turnedOn, 'source', 'sources')} switched on.`);
+  const added = now.sourcesAdded.filter((a) => !was.sourcesAdded.some((b) => b.id === a.id));
+  const removed = was.sourcesAdded.filter((a) => !now.sourcesAdded.some((b) => b.id === a.id));
+  for (const a of added) out.push(`Added: ${a.name}.`);
+  for (const a of removed) out.push(`Removed: ${a.name}.`);
+  return out;
+}
+
+/**
+ * Why a link is not taken, in plain words, or null when it is a public web address
+ * (review 4, F15): each cause its own sentence, never "a private network" for a link
+ * that is not a web link at all.
+ */
+export function linkProblem(v: string): string | null {
+  if (isPublicHttpUrl(v)) return null;
+  if (!v.trim()) return 'Paste a link first.';
+  if (v.length > 2000) return 'That link is longer than 2,000 characters. Send a shorter address for the same page.';
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return 'That is not a whole web address. Give the whole link, starting with https://.';
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Stet takes only web links, starting with https:// or http://.';
+  if (u.username || u.password) return 'That link has a name or password in it. Send it without them.';
+  if (/\s/.test(v)) return 'That is not one web address: it has spaces in it.';
+  if (u.port) return 'That link names a port. Stet reads pages on the usual web ports only.';
+  return 'That address is on a private network or on this computer, which Stet does not read. Send a link to a page on the public web.';
 }

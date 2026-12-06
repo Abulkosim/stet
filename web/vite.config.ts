@@ -1,4 +1,5 @@
 import { sveltekit } from '@sveltejs/kit/vite';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,7 +28,8 @@ function stetBoot(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [stetBoot(), sveltekit()],
+  // Tailwind only compiles sheets that import it: src/lib/styles/ui.css (see there)
+  plugins: [stetBoot(), tailwindcss(), sveltekit()],
   server: { fs: { allow: ['..'] } },
   build: { target: 'es2022', reportCompressedSize: false },
 });

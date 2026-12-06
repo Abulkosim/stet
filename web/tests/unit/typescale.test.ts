@@ -2,7 +2,7 @@
 // frontmatter (typography.*.fontSize). A new size needs a named role there first.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { allCss } from './stylesheets.ts';
 
 const css = allCss();
@@ -46,3 +46,26 @@ test(
     assert.deepEqual(missing.map(([s, n]) => `${s} (${n}x)`), [], 'sizes missing from DESIGN.md');
   },
 );
+
+// The controls' library (src/lib/components/ui) sets sizes through Tailwind: the theme in
+// src/lib/styles/ui.css names each one, and a class may use only those names.
+test('the controls\' Tailwind theme has only steps of the type scale, and the controls use only its names', () => {
+  const ui = readFileSync(new URL('../../src/lib/styles/ui.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const steps = new Map([...ui.matchAll(/--text-([a-z-]+):\s*([^;]+);/g)].filter((m) => !m[1].endsWith('-line-height')).map((m) => [m[1], norm(m[2])]));
+  assert.ok(steps.size >= 4);
+  assert.deepEqual([...steps].filter(([, v]) => !scale(design).has(v)), [], 'theme sizes missing from DESIGN.md');
+  const used: string[] = [];
+  const walk = (dir: URL) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const u = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+      if (e.isDirectory()) walk(u);
+      else for (const m of readFileSync(u, 'utf8').matchAll(/tw:(?:[a-z-]+:)*text-([\w[\].()/-]+)/g)) used.push(m[1]);
+    }
+  };
+  walk(new URL('../../src/lib/components/ui/', import.meta.url));
+  const colours = new Set(['ground', 'ink', 'ink-2', 'ink-3', 'rule', 'pencil', 'left', 'right', 'center', 'current']);
+  const bad = used.filter((u) => !steps.has(u) && !colours.has(u.replace(/\/\d+$/, '')));
+  assert.deepEqual([...new Set(bad)], [], 'sizes in the controls that are not named steps');
+  // and Tailwind's default palette and sizes are not loaded
+  assert.doesNotMatch(ui, /@import\s+["']tailwindcss["']|tailwindcss\/theme\.css|tailwindcss\/preflight/);
+});

@@ -40,6 +40,12 @@ export interface SettingsView {
 	zones: { id: string; label: string }[];
 	origin: string;
 	now: string;
+	/** the devices signed in with the owner key (shown to a signed-in device only) */
+	devices?: { id: string; firstUsed: string; lastUsed: string; current: boolean }[];
+	/** STET_OWNER_KEY is set but shorter than 24 characters: writes are off */
+	keyTooShort?: boolean;
+	/** another live Stet process writes to this data folder: this one only reads */
+	readOnlyLock?: boolean;
 }
 
 const GROUPS: [string, string, string[]][] = [

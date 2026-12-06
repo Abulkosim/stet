@@ -1027,7 +1027,7 @@ async function swReady(page: Page) {
 }
 
 async function hasKeptToday(page: Page) {
-  return page.evaluate(async () => !!(await (await caches.open('stet-pages-1')).match('/')));
+  return page.evaluate(async () => !!(await (await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })()).match('/')));
 }
 
 const visibleBottom = (page: Page) =>
@@ -1927,13 +1927,13 @@ try {
           await p.waitForTimeout(150);
           const after = await p.evaluate(() => ({ n: document.querySelectorAll('.saved-item').length, head: document.querySelector('.saved-head p')?.textContent ?? '' }));
           claim('saved: an unsaved item stays listed until the reader leaves', after.n === 2, where);
-          claim('saved: the header count matches the list after an unsave', /^1 item, newest first; 1 just removed/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
+          claim('saved: the header count matches the list after an unsave', /^1 item, newest first; 1 removed since this page opened/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
           await shot(p, `saved-unsaved-${tag}`);
           // both removed: the header says so in words that fit nothing
           await p.locator('.saved-item').nth(1).locator('.save').click();
           await p.waitForTimeout(150);
           const none = (await p.locator('.saved-head p').textContent())?.replace(/\u00A0/g, ' ') ?? '';
-          claim('saved: with everything removed, the header says so plainly', none === 'Nothing is saved now; 2 just removed, still listed until you leave this page.', where, none);
+          claim('saved: with everything removed, the header says so plainly', none.replace(/\u00A0/g, ' ') === 'Nothing is saved now; 2 removed since this page opened, listed until you leave it.', where, none);
           // a slip undone: save both again (a story and a cut item), and they are kept for good
           const kinds = await p.evaluate(() => [...document.querySelectorAll('.saved-item')].map((li) => (li.querySelector('.story') ? 'story' : li.querySelector('.trim') ? 'trim' : '?')).sort().join(','));
           for (const k of [0, 1]) {
@@ -2068,7 +2068,7 @@ try {
         // the service worker is there, but holds no edition
         await visit(w, s, '/saved', `offline-empty ${tag}`, async (p, ctx) => {
           await swReady(p);
-          await p.evaluate(async () => (await caches.open('stet-pages-1')).delete('/'));
+          await p.evaluate(async () => (await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })()).delete('/'));
           await ctx.setOffline(true);
           await p.goto(`${BASE}/`, { waitUntil: 'load' });
           await p.waitForTimeout(300);
@@ -2192,7 +2192,7 @@ try {
         await visit(w, 'light', '/saved', `text-200 error ${w}`, async (p, ctx) => {
           await swReady(p);
           await p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             await c.delete('/');
             await c.delete('/__data.json');
           });
@@ -2254,7 +2254,7 @@ try {
           const where = `offnav ${tag}`;
           await swReady(p);
           const kept = async () => p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             return !!(await c.match('/')) && !!(await c.match('/__data.json'));
           });
           for (let i = 0; i < 60 && !(await kept()); i++) await p.waitForTimeout(100);
@@ -2306,7 +2306,7 @@ try {
       await visit(390, 'light', '/saved', 'offnav none', async (p, ctx) => {
         await swReady(p);
         await p.evaluate(async () => {
-          const c = await caches.open('stet-pages-1');
+          const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
           await c.delete('/');
           await c.delete('/__data.json');
         });
@@ -2352,7 +2352,7 @@ try {
           await swReady(p);
           await p.waitForTimeout(500);
           await p.evaluate(async () => {
-            const c = await caches.open('stet-pages-1');
+            const c = await (async () => { const ns = (await caches.keys()).filter((n) => n.startsWith('stet-pages-')); const cs = await Promise.all(ns.map((n) => caches.open(n))); return { match: async (k: string) => (await Promise.all(cs.map((c) => c.match(k)))).find(Boolean), delete: async (k: string) => (await Promise.all(cs.map((c) => c.delete(k)))).some(Boolean) }; })();
             await c.delete('/');
             await c.delete('/__data.json');
           });

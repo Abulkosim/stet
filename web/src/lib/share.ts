@@ -1,17 +1,15 @@
-// The link in what another app hands to /share: the url parameter if it is a public web
-// address, or the first such address in the text or title (Android puts it in the text).
+// The link in what another app hands to /share. The `url` parameter, when given, is read
+// as one address: a public web address or nothing. Only when there is no `url` is the
+// `text` used (Android puts the link there), and only when it is, whole, one public web
+// address. Nothing is searched for an address inside other text (review 4, F2): a link
+// pulled out of junk is a link nobody chose.
 
 import { isPublicHttpUrl } from '../../../shared/settings.ts';
 
-const FIRST_URL = /https?:\/\/[^\s<>"']+/i;
-
 export function linkFrom(params: URLSearchParams): { url: string | null; given: string } {
-	const raw = [params.get('url'), params.get('text'), params.get('title')].map((v) => (v ?? '').trim()).filter(Boolean);
-	for (const v of raw) {
-		if (isPublicHttpUrl(v)) return { url: v, given: v };
-		const m = FIRST_URL.exec(v)?.[0]?.replace(/[).,;:!?]+$/, '');
-		if (m && isPublicHttpUrl(m)) return { url: m, given: v };
-	}
-	return { url: null, given: raw[0] ?? '' };
+	const url = (params.get('url') ?? '').trim();
+	const text = (params.get('text') ?? '').trim();
+	const given = url || text || (params.get('title') ?? '').trim();
+	const v = url || text;
+	return { url: v && isPublicHttpUrl(v) ? v : null, given };
 }
-

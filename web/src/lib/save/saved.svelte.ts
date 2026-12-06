@@ -6,6 +6,7 @@
 // it otherwise. Without the key, Saved stays on this device, as before.
 
 import { createStore, pickBackend, upgrade, IDS_KEY, type SavedItem, type SaveStore } from './store.ts';
+import { markPending } from './pending.ts';
 import type { Edition } from '$shared/edition.ts';
 
 let store: SaveStore | null = null;
@@ -14,8 +15,14 @@ let starting: Promise<void> | null = null;
 // as they are; the store copies whatever it is handed to plain data as well (store.ts)
 let items = $state.raw<SavedItem[]>([]);
 let ready = $state(false);
-/** Where Saved stands with the other devices: not synced (no key), syncing, synced at, or why not. */
-let synced = $state<{ state: 'off' | 'syncing' | 'ok' | 'offline' | 'failed'; at?: string }>({ state: 'off' });
+/**
+ * Where Saved stands with the other devices: not synced (no key), syncing, synced at, or
+ * why not. `reason`, when a sync failed, is the server's word: 'clock' (this device's clock
+ * is more than a day ahead), 'full' (the list on the server is at its limit), 'damaged'
+ * (the server's file could not be read; it was left as it is), 'read-only' (another Stet
+ * writes to the data folder), or 'error'.
+ */
+let synced = $state<{ state: 'off' | 'syncing' | 'ok' | 'offline' | 'failed'; at?: string; reason?: 'clock' | 'full' | 'damaged' | 'read-only' | 'error' }>({ state: 'off' });
 
 function local(): Storage | undefined {
 	try {
@@ -48,7 +55,7 @@ async function syncNow(): Promise<void> {
 			synced = { ...synced, state: 'syncing' };
 			const r = await pushPull(store!);
 			items = store!.list();
-			synced = r === 'ok' ? { state: 'ok', at: new Date().toISOString() } : { state: r === 'no-key' ? 'off' : r };
+			synced = r.pushed === 'ok' ? { state: 'ok', at: new Date().toISOString() } : r.pushed === 'failed' ? { state: 'failed', reason: r.why } : { state: r.pushed === 'no-key' ? 'off' : r.pushed };
 		} while (again);
 	})().finally(() => {
 		running = null;
@@ -107,6 +114,8 @@ export const saved = {
 		await this.start();
 		const p = store!.toggle(item);
 		items = store!.list();
+		// it goes up at the next sync, even one after this page is closed
+		if (keyed()) markPending(local(), item.id);
 		try {
 			return await p;
 		} finally {

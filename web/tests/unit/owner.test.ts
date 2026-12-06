@@ -1,7 +1,11 @@
 // The owner key: checked in constant time, never kept in the cookie, wrong guesses slowed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyMatches, tokenFor, tokenValid, Limiter, TOKEN_MAX_AGE_MS } from '../../src/lib/server/owner.ts';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { keyMatches, Limiter, serverKey, keyTooShort, ownerOf } from '../../src/lib/server/owner.ts';
+import { newSession, endSession, endAllSessions, endDevice, listSessions } from '../../src/lib/server/sessions.ts';
 
 // a made-up key, for tests only
 const KEY = 'test-owner-key-not-a-secret-7f3a';
@@ -22,25 +26,73 @@ test('no key on the server: nothing matches, not even an empty string', () => {
   assert.equal(keyMatches('x', ''), false);
 });
 
-test('the cookie holds a token derived from the key, never the key itself', () => {
-  const t = tokenFor(KEY, 1_000);
-  assert.ok(!t.includes(KEY));
-  assert.ok(!t.includes(Buffer.from(KEY).toString('base64')));
-  assert.match(t, /^v1\.\d+\.[0-9a-f]{64}$/);
-  assert.equal(tokenValid(t, KEY, 2_000), true);
+const folder = () => {
+  const data = mkdtempSync(join(tmpdir(), 'stet-owner-'));
+  return { data, config: resolve(import.meta.dirname, '../../../config') };
+};
+const envFor = (p: { data: string }, key = KEY) => ({ STET_OWNER_KEY: key, STET_DATA_DIR: p.data });
+
+test('review 4, finding 10: a key shorter than 24 characters turns every write off', () => {
+  assert.equal(serverKey({ STET_OWNER_KEY: 'x' }), '');
+  assert.equal(keyTooShort({ STET_OWNER_KEY: 'x' }), true);
+  assert.equal(keyTooShort({ STET_OWNER_KEY: 'a'.repeat(23) }), true);
+  assert.equal(serverKey({ STET_OWNER_KEY: 'a'.repeat(24) }), 'a'.repeat(24));
+  assert.equal(keyTooShort({ STET_OWNER_KEY: 'a'.repeat(24) }), false);
+  assert.equal(keyTooShort({}), false, 'no key at all is "off", not "too short"');
+  const p = folder();
+  assert.equal(ownerOf('anything', { STET_OWNER_KEY: 'short', STET_DATA_DIR: p.data }), 'off');
+  rmSync(p.data, { recursive: true });
 });
 
-test('a token stops working when the key changes, when tampered with, or when too old', () => {
-  const t = tokenFor(KEY, 1_000);
-  assert.equal(tokenValid(t, KEY + '-rotated', 2_000), false);
-  assert.equal(tokenValid(t.replace(/.$/, (c) => (c === '0' ? '1' : '0')), KEY, 2_000), false);
-  assert.equal(tokenValid(t.replace('v1.1000.', 'v1.9999.'), KEY, 20_000), false);
-  assert.equal(tokenValid(t, KEY, 1_000 + TOKEN_MAX_AGE_MS + 1), false);
-  assert.equal(tokenValid(tokenFor(KEY, 50_000), KEY, 1_000), false, 'issued in the future');
-  assert.equal(tokenValid(undefined, KEY, 2_000), false);
-  assert.equal(tokenValid('', KEY, 2_000), false);
-  assert.equal(tokenValid('garbage', KEY, 2_000), false);
-  assert.equal(tokenValid(t, '', 2_000), false, 'no key on the server');
+test('review 4, finding 10: the cookie holds a random session id; only its hash is stored', async () => {
+  const p = folder();
+  const id = await newSession(p, KEY, new Date('2026-12-06T08:00:00Z'));
+  assert.match(id, /^[A-Za-z0-9_-]{43}$/, '256 random bits');
+  const file = readFileSync(join(p.data, 'reader/sessions.json'), 'utf8');
+  assert.ok(!file.includes(id), 'the id is not on disk');
+  assert.ok(!file.includes(KEY), 'nor the key');
+  assert.equal(ownerOf(id, envFor(p)), 'ok');
+  assert.equal(ownerOf(id.slice(0, -1) + (id.endsWith('A') ? 'B' : 'A'), envFor(p)), 'none');
+  assert.equal(ownerOf(undefined, envFor(p)), 'none');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 10: a token issued before sign out fails after it', async () => {
+  const p = folder();
+  const id = await newSession(p, KEY);
+  const other = await newSession(p, KEY);
+  assert.equal(ownerOf(id, envFor(p)), 'ok');
+  await endSession(p, id);
+  assert.equal(ownerOf(id, envFor(p)), 'none', 'a copied cookie stops working');
+  assert.equal(ownerOf(other, envFor(p)), 'ok', 'the other device stays signed in');
+  await endAllSessions(p);
+  assert.equal(ownerOf(other, envFor(p)), 'none');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 10: the old HMAC token of 0103da9 is not a session', async () => {
+  const p = folder();
+  const { createHmac } = await import('node:crypto');
+  const old = `v1.${Date.now()}.${createHmac('sha256', KEY).update(`stet-owner-v1:${Date.now()}`).digest('hex')}`;
+  assert.equal(ownerOf(old, envFor(p)), 'none');
+  rmSync(p.data, { recursive: true });
+});
+
+test('review 4, finding 10: at most 20 devices, the one used longest ago goes first; a new key ends them all', async () => {
+  const p = folder();
+  const t0 = Date.parse('2026-12-01T00:00:00Z');
+  const ids: string[] = [];
+  for (let i = 0; i < 21; i++) ids.push(await newSession(p, KEY, new Date(t0 + i * 60_000)));
+  const list = listSessions(p, KEY, ids[20]);
+  assert.equal(list.length, 20);
+  assert.equal(ownerOf(ids[0], envFor(p)), 'none', 'the oldest was dropped');
+  assert.equal(ownerOf(ids[1], envFor(p)), 'ok');
+  assert.equal(list.filter((d) => d.current).length, 1);
+  assert.ok(list.every((d) => /^[0-9a-f]{12}$/.test(d.id) && !ids.includes(d.id)), 'a short public handle, not the id or its hash');
+  await endDevice(p, list.find((d) => !d.current)!.id);
+  assert.equal(listSessions(p, KEY, ids[20]).length, 19);
+  assert.equal(ownerOf(ids[20], envFor(p, KEY + '-rotated')), 'none', 'a new key on the server ends every session');
+  rmSync(p.data, { recursive: true });
 });
 
 test('rate limit: five wrong keys a minute, then a wait that grows', () => {

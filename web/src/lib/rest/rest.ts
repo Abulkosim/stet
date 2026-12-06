@@ -75,15 +75,30 @@ export function rowMeta(item: RestItem, kind: RestKind, zone: string, editionDat
       : kind === 'repos'
         ? `Linked by ${plural(item.count, 'item', 'items')}`
         : kind === 'changelogs'
-          ? plural(item.count, 'release', 'releases')
+          ? `${plural(item.count, 'release', 'releases')}${item.versions?.trim() ? `, ${item.versions.trim()}` : ''}`
           : '';
+  // a changelog whose title already names it ("Gemini API changelog, 5 December") is not named twice
+  const named = kind === 'changelogs' && !by && item.title.toLowerCase().includes(name.toLowerCase());
   return {
     what: kind === 'threads' ? (item.kind === 'thread' ? 'Thread' : 'Post') : '',
-    who,
+    who: named ? '' : who,
     when: when(item.published, zone, editionDate),
     count,
     note: item.note?.trim() ?? '',
   };
+}
+
+/**
+ * How the sections are ordered, in words that are true of this edition: newest first when
+ * every section runs from the newest down, else in the order the run ranked them.
+ */
+export function orderWords(sections: { items: RestItem[] }[]): string {
+  const t = (i: RestItem) => (i.published ? Date.parse(i.published) : NaN);
+  const newest = sections.every((s) => s.items.every((it, i) => i === 0 || !(t(it) > t(s.items[i - 1]))));
+  if (newest) return 'newest first';
+  // rows already in today's edition come last in every section that has any
+  const linkedLast = sections.some((s) => s.items.some((i) => i.storyId)) && sections.every((s) => s.items.every((it, i) => !s.items[i - 1]?.storyId || !!it.storyId));
+  return linkedLast ? "in the order the run ranked them, with those already in today's edition last" : 'in the order the run ranked them';
 }
 
 /** What an empty section says. */
@@ -98,7 +113,8 @@ export function emptyLine(kind: RestKind, hours: number): string {
 /** The line under a section that lists fewer than it saw. */
 export function moreLine(s: { more: number }): string {
   if (s.more <= 0) return '';
-  return `${plural(s.more, 'more', 'more')} ${s.more === 1 ? 'was' : 'were'} seen and ${s.more === 1 ? 'is' : 'are'} not listed.`;
+  // why they are not here, and no further: the run lists at most 40 of each kind (docs/widen.md)
+  return `${plural(s.more, 'more', 'more')} ${s.more === 1 ? 'was' : 'were'} seen. The rest lists the first 40 of each kind.`;
 }
 
 /** A row of the rest as a saved item, whole: it reads on Saved after newer editions. */
