@@ -130,7 +130,8 @@ function runOnce(bin: string, args: string[], prompt: string, timeoutSec: number
       try {
         if (timedOut) return finish({ ok: false, code: 'timeout' })
         const r = interpret(exit, out, schema)
-        if (!r.ok && process.env.STET_DEBUG) console.error(`writer ${r.code}: ${err.slice(0, 300)}`)
+        // the CLI's own text can carry home paths and account details: only its size is shown
+        if (!r.ok && process.env.STET_DEBUG) console.error(`writer ${r.code} (stderr ${err.length} bytes, not shown)`)
         finish(r.ok ? { ok: true, json: r.json } : { ok: false, code: r.code })
       } catch {
         finish({ ok: false, code: 'bad-envelope' })

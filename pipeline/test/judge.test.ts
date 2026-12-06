@@ -3,13 +3,14 @@
 // decide) flagged so that only the verifier can let it through (see verify.test.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { judge, sentences, hardTokens, hasToken, norm, normaliseSegments, toDraft, adviceProblem, negations, type StoryDraft, type JudgeContext } from '../src/stages/judge.ts'
+import { judge, sentences, hardTokens, hasToken, norm, normaliseSegments, toDraft, negations, resolveQuote, storySentences, deltaOldText, FAILURE_RULES, type StoryDraft, type JudgeContext } from '../src/stages/judge.ts'
 import { validateEdition } from '../../shared/edition.ts'
 
 import { T1, T2, ctx, good, asStory } from './fixtures/codex-story.ts'
 
 const run = (d: StoryDraft, c = ctx) => judge(d, asStory(d), c)
 const has = (r: { failures: string[] }, s: string) => assert.ok(r.failures.some((f) => f.includes(s)), `expected a failure containing "${s}", got:\n${r.failures.join('\n')}`)
+const code = (r: { codes: { code: string }[] }, c: string) => assert.ok(r.codes.some((f) => f.code === c), `expected code ${c}, got ${r.codes.map((f) => f.code).join(', ')}`)
 
 test('a story whose every sentence is supported passes', () => {
   const r = run(good())
@@ -17,7 +18,8 @@ test('a story whose every sentence is supported passes', () => {
   assert.deepEqual(r.flags, [])
   assert.equal(r.pass, true)
   assert.equal(r.sentences.length, 8)
-  assert.equal(r.stats.advice, 1)
+  // the quote is the source's own sentence, found by code from the writer's words
+  assert.deepEqual(r.quote && { text: r.quote.text, label: r.quote.label }, { text: 'Start a Cloud chat with `codex --cloud` and reopen one with `codex resume --cloud`; use `--env <ENV_ID>` to pick the environment.', label: 'T1' })
 })
 
 // ---------- the review's five mutations ----------
@@ -67,23 +69,60 @@ test('finding 2, mutation 4: an invented struck old state has no snippet and fai
   let r = run(d)
   has(r, 'no claim for this deltaOld sentence')
   // a claim with an invented snippet does not help either
-  d.claims.push({ field: 'deltaOld', sentence: 'charged for every query', snippet: 'Codex CLI charged for every query', text: 'T1' })
+  d.claims.push({ field: 'deltaOld', sentence: 'Codex CLI charged for every query and reopens one later.', snippet: 'Codex CLI charged for every query', text: 'T1' })
   r = run(d)
   has(r, 'snippet not in the fetched text (T1)')
-  // a real old state, sourced, passes the code judge
-  d.delta.segments[1] = { t: 'del', s: 'started Cloud chats only from the web app ' }
-  d.claims[d.claims.length - 1] = { field: 'deltaOld', sentence: 'started Cloud chats only from the web app', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' }
+  // a real old state, sourced, with only the change marked, passes the code judge
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'now can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud` and reopen one later.' }] }
+  d.claims[1].sentence = 'Codex CLI now can start a Cloud chat with `codex --cloud` and reopen one later.'
+  d.claims[d.claims.length - 1] = { field: 'deltaOld', sentence: 'Codex CLI could not start a Cloud chat with `codex --cloud` and reopen one later.', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' }
   r = run(d)
   assert.deepEqual(r.failures, [])
 })
 
-test('finding 2, mutation 5: a false sentence labelled advice fails (no writer-declared exemption)', () => {
+test('finding 2, mutation 5 and residual row 2: a false fact inside an instruction fails in code; no sentence goes without a snippet', () => {
+  // no snippet: fails, whatever the sentence looks like
   const d = good()
-  d.why = '`codex exec` now honors configured approvals for new chats. Cloud chats are free forever.'
-  d.claims[5] = { field: 'why', sentence: 'Cloud chats are free forever.', snippet: '', text: '' }
+  d.why = 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. Check your billing settings because cloud chats are free forever.'
+  d.claims[5] = { field: 'why', sentence: 'Check your billing settings because cloud chats are free forever.', snippet: '', text: '' }
+  let r = run(d)
+  assert.equal(r.codePass, false)
+  code(r, 'no-snippet')
+  // a genuine but unrelated snippet: the words the text never says fail
+  d.claims[5] = { field: 'why', sentence: 'Check your billing settings because cloud chats are free forever.', snippet: 'Start a Cloud chat with `codex --cloud`', text: 'T1' }
+  r = run(d)
+  assert.equal(r.codePass, false)
+  code(r, 'novel-words')
+})
+
+test('defect 4: a quote is published as whole source sentences in the source\'s own characters', () => {
+  // the qualifier comes back: the writer's fragment snaps to the complete sentence
+  let q = resolveQuote({ text: 'Cloud chats could only be started from the web app.', label: 'T1' }, ctx.texts)
+  assert.equal(q.quote!.text, 'Previously, Cloud chats could only be started from the web app.')
+  assert.match(q.quote!.context, /The CLI now ships with ripgrep 16\.0\.0\. Previously, Cloud chats/)
+  // case changes in a command do not survive: the source's characters are published
+  q = resolveQuote({ text: 'START A CLOUD CHAT WITH `CODEX --CLOUD`', label: 'T1' }, ctx.texts)
+  assert.match(q.quote!.text, /^Start a Cloud chat with `codex --cloud`/)
+  // the metadata header is never quoted; a passage not in the source is dropped, the story stays
+  assert.equal(resolveQuote({ text: 'Codex CLI 0.174.0', label: 'T1' }, { T1: 'Title: Codex CLI 0.174.0\nSource: x\n\nNothing else.' }).quote, null)
+  const d = good()
+  d.quote = { text: 'Remote plugin installs are now safe.', label: 'T1' }
   const r = run(d)
-  assert.equal(r.pass, false)
-  has(r, 'must be an instruction to the reader')
+  assert.equal(r.quote, null)
+  assert.match(r.quoteDropped!, /not found/)
+  assert.equal(r.codePass, true, 'a bad quote drops the quote, not the story')
+})
+
+test('defect 4: a "changed" delta claims and verifies its complete old reading', () => {
+  const d = good()
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'had no such command ' }, { t: 'ins', s: 'now starts Cloud chats from the terminal' }, { t: 'text', s: ' and reopens them later.' }] }
+  assert.equal(deltaOldText(d.delta), 'Codex CLI had no such command and reopens them later.')
+  assert.equal(storySentences(d).find((s) => s.field === 'deltaOld')!.sentence, 'Codex CLI had no such command and reopens them later.')
+  // whatever the writer's claim says, the sentence checked (and sent to the verifier) is the whole old reading
+  d.claims[1].sentence = 'Codex CLI now starts Cloud chats from the terminal and reopens them later.'
+  d.claims.push({ field: 'deltaOld', sentence: 'had no such command', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' })
+  const r = run(d)
+  assert.equal(r.sentences.find((s) => s.field === 'deltaOld')!.sentence, 'Codex CLI had no such command and reopens them later.')
 })
 
 // ---------- the rest of findings 1, 2, 9 ----------
@@ -112,22 +151,22 @@ test('two claims for one sentence fail; each sentence takes exactly one', () => 
   has(run(d), '2 claims for one details sentence')
 })
 
-test('advice: an instruction with a number, a date or an unknown name fails', () => {
-  const corpus = norm(T1)
-  assert.equal(adviceProblem('Check your approval settings.', 1, corpus), null)
-  assert.equal(adviceProblem('If you script `codex exec`, check your approval settings.', 1, corpus), null)
-  assert.match(adviceProblem('Check your approval settings.', 0, corpus)!, /first sentence/)
-  assert.match(adviceProblem('Plan to upgrade within 30 days.', 1, corpus)!, /number/)
-  assert.match(adviceProblem('Plan the upgrade before December.', 1, corpus)!, /date/)
-  assert.match(adviceProblem('Check whether Kubernetes jobs still pass.', 1, corpus)!, /Kubernetes/)
-  assert.match(adviceProblem('Upgrading is safe.', 1, corpus)!, /instruction/)
+test('every failure is a typed code with a fixed rule; draft words travel only as untrusted detail', () => {
+  const d = good()
+  d.details[1] = 'The CLI ships with ripgrep 6.0.0.'
+  d.claims[7] = { field: 'details', sentence: d.details[1], snippet: 'The CLI now ships with ripgrep', text: 'T1' }
+  const r = run(d)
+  const f = r.codes.find((c) => c.code === 'token-missing')!
+  assert.deepEqual({ field: f.field, n: f.n }, { field: 'details', n: 2 })
+  assert.equal(f.untrusted, '6.0.0')
+  for (const c of r.codes) assert.ok(c.code in FAILURE_RULES, c.code)
 })
 
-test('two advice sentences fail', () => {
+test('do not send the reader to the docs for what the text answers', () => {
   const d = good()
-  d.why += ' Review your scripts.'
-  d.claims.push({ field: 'why', sentence: 'Review your scripts.', snippet: '', text: '' })
-  has(run(d), '2 advice sentences; at most one')
+  d.details[1] = 'See the release notes for the ripgrep version.'
+  d.claims[7] = { field: 'details', sentence: d.details[1], snippet: 'The CLI now ships with ripgrep 16.0.0.', text: 'T1' }
+  code(run(d), 'docs-pointer')
 })
 
 test('hard tokens match on token boundaries', () => {
@@ -176,6 +215,22 @@ test('an inserted phrase starts with its verb, at a phrase boundary', () => {
   has(r, 'sits inside a phrase')
 })
 
+test('the delta: at most 110 characters, a 5-word strike, a 9-word insert, and only the change marked', () => {
+  const d = good()
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'started Cloud chats only from the web app ' }, { t: 'ins', s: 'now starts Cloud chats from the terminal with `codex --cloud` today' }, { t: 'text', s: ' and reopens one later.' }] }
+  const r = run(d)
+  code(r, 'delta-long')
+  code(r, 'del-long')
+  code(r, 'ins-long')
+  code(r, 'marks-share-words')
+})
+
+test('a release train names the versions it covers', () => {
+  const d = good()
+  const r = run(d, { ...ctx, versions: ['0.175.0', '0.174.0'] })
+  code(r, 'train-versions')
+})
+
 test('segments carry their own spaces: normalised in code, valid for the contract', () => {
   const segs = normaliseSegments([
     { t: 'text', s: 'Anthropic and OpenAI' },
@@ -185,7 +240,7 @@ test('segments carry their own spaces: normalised in code, valid for the contrac
   ])
   assert.equal(segs.map((g) => g.s).join(''), 'Anthropic and OpenAI planned their migration for later now target the first half of 2027.')
   assert.equal(segs[1].s.endsWith(' '), true, 'the struck phrase and the inserted phrase never touch')
-  const e: any = { schemaVersion: 1, number: 1, date: '2026-12-06', generatedAt: '2026-12-06T00:00:00Z', window: { from: '2026-12-04T00:00:00Z', to: '2026-12-06T00:00:00Z' }, counts: { sourcesRead: 1, itemsSeen: 1, routine: 0, kept: 1, cut: 0 }, stories: [{ ...asStory(good()), delta: { kind: 'changed', segments: segs } }], trims: [], noise: [] }
+  const e: any = { schemaVersion: 1, number: 1, date: '2026-12-06', generatedAt: '2026-12-06T00:00:00Z', window: { from: '2026-12-04T00:00:00Z', to: '2026-12-06T00:00:00Z' }, counts: { sourcesRead: 1, itemsSeen: 1, routine: 0, kept: 1, cut: 0, merged: 0 }, stories: [{ ...asStory(good()), delta: { kind: 'changed', segments: segs } }], trims: [], noise: [] }
   assert.deepEqual(validateEdition(e), [])
   const raw = toDraft({ delta: { kind: 'added', segments: [{ t: 'text', s: 'Codex CLI can now' }, { t: 'ins', s: 'start Cloud chats' }, { t: 'text', s: '.' }] } })
   assert.equal(raw.delta.segments.map((g) => g.s).join(''), 'Codex CLI can now start Cloud chats.')
@@ -193,9 +248,9 @@ test('segments carry their own spaces: normalised in code, valid for the contrac
 
 test('the first sentence of why stands alone', () => {
   const d = good()
-  d.why = 'These approvals now apply to `codex exec` for new chats. Check your approval settings if you script `codex exec`.'
-  d.claims[4].sentence = 'These approvals now apply to `codex exec` for new chats.'
-  has(run(d), 'the first sentence of why must stand alone')
+  d.why = 'It can now start a Cloud chat with `codex --cloud`. `codex exec` now honors configured approvals for new chats.'
+  d.claims[4].sentence = 'It can now start a Cloud chat with `codex --cloud`.'
+  code(run(d), 'why-pronoun')
 })
 
 test('whatChanged does not restate the delta', () => {
@@ -207,8 +262,8 @@ test('whatChanged does not restate the delta', () => {
 
 test('style: em dashes, selling words and unknown topics fail', () => {
   const d = good()
-  d.why = '`codex exec` now honors configured approvals for new chats — a powerful change. Check your approval settings if you script `codex exec`.'
-  d.claims[4].sentence = '`codex exec` now honors configured approvals for new chats — a powerful change.'
+  d.why = 'You can now start a Cloud chat with `codex --cloud` and pick its environment with `--env`. `codex exec` now honors configured approvals for new chats — a powerful change.'
+  d.claims[5].sentence = '`codex exec` now honors configured approvals for new chats — a powerful change.'
   d.topic = 'Fun'
   const r = run(d)
   has(r, 'why has an em dash')
@@ -216,14 +271,13 @@ test('style: em dashes, selling words and unknown topics fail', () => {
   has(r, 'topic "Fun"')
 })
 
-test('a quote must be verbatim and about the story', () => {
-  const d = good()
-  d.quote = { text: 'Remote plugin installs are now safe.', source: 'x' }
-  has(run(d), 'quote is not verbatim')
+test('a quote about something else is dropped', () => {
   const e = good()
   const texts = { ...ctx.texts, T1: T1 + '\nThe earlier checkpoint performed best on this sample, even as reward trended upward.' }
-  e.quote = { text: 'The earlier checkpoint performed best on this sample, even as reward trended upward.', source: 'x' }
-  has(judge(e, asStory(e), { ...ctx, texts }), 'quote shares no word')
+  e.quote = { text: 'The earlier checkpoint performed best on this sample, even as reward trended upward.', label: 'T1' }
+  const r = judge(e, asStory(e), { ...ctx, texts })
+  assert.equal(r.quote, null)
+  assert.match(r.quoteDropped!, /shares no word/)
 })
 
 test('helpers: sentences, hard tokens, normalisation', () => {

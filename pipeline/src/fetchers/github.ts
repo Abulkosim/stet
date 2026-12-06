@@ -1,5 +1,5 @@
 import type { Item, Source } from '../types.ts'
-import { canonicalUrl, extractLinks, isHttpUrl, permalink, sha1 } from '../util.ts'
+import { canonicalUrl, extractLinks, isHttpUrl, isReleaseId, permalink, sha1 } from '../util.ts'
 import { noiseRule } from '../stages/noise.ts'
 
 export function normaliseTag(tag: string, mainPackage?: string): { pkg?: string; version: string } {
@@ -25,11 +25,18 @@ export function parseGithubApi(json: string, source: Source): Item[] & { invalid
   let invalid = 0
   const out: Item[] = []
   for (const r of arr) {
-    if (!r || typeof r !== 'object' || r.id == null || typeof r.tag_name !== 'string' || !r.tag_name) {
+    // a release identifier reaches prompts and pages: it must be a plain tag, nothing else
+    if (!r || typeof r !== 'object' || !(Number.isInteger(r.id) || (typeof r.id === 'string' && /^\w+$/.test(r.id))) || !isReleaseId(r.tag_name)) {
       invalid++
       continue
     }
     const { pkg, version } = normaliseTag(r.tag_name, source.mainPackage)
+    if (!isReleaseId(version)) {
+      invalid++
+      continue
+    }
+    const when = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null)
+    const published = when(r.published_at) ?? when(r.created_at)
     const url = isHttpUrl(r.html_url) ? permalink(r.html_url) : null
     if (r.draft) {
       out.push({
@@ -38,8 +45,8 @@ export function parseGithubApi(json: string, source: Source): Item[] & { invalid
         title: r.tag_name,
         url: url ?? `https://github.com/${source.repo}/releases`,
         canonicalUrl: canonicalUrl(url ?? `https://github.com/${source.repo}/releases`) + `#draft-${r.id}`,
-        published: r.created_at ?? null,
-        datePrecision: r.created_at ? 'time' : null,
+        published: when(r.created_at),
+        datePrecision: when(r.created_at) ? 'time' : null,
         links: [],
         guid: r.tag_name,
         product: source.product,
@@ -60,16 +67,16 @@ export function parseGithubApi(json: string, source: Source): Item[] & { invalid
       title: (typeof r.name === 'string' && r.name.trim()) || r.tag_name,
       url,
       canonicalUrl: canonicalUrl(url),
-      published: r.published_at ?? r.created_at ?? null,
-      datePrecision: r.published_at ?? r.created_at ? 'time' : null,
+      published,
+      datePrecision: published ? 'time' : null,
       contentText: body,
       inlineIsPrimary: true,
       links: extractLinks(body, url).slice(0, 200),
       guid: r.tag_name,
       product: source.product,
       version,
-      prerelease: !!r.prerelease,
-      noise: noiseRule({ prerelease: r.prerelease, title: r.name ?? '', tag: r.tag_name, pkg }, source),
+      prerelease: r.prerelease === true,
+      noise: noiseRule({ prerelease: r.prerelease === true, title: typeof r.name === 'string' ? r.name : '', tag: r.tag_name, version, pkg }, source),
       contentHash: sha1(body).slice(0, 12),
     })
   }
@@ -77,16 +84,31 @@ export function parseGithubApi(json: string, source: Source): Item[] & { invalid
   return Object.assign(out, { invalid })
 }
 
+/**
+ * What may be kept on disk of an authenticated releases response: a draft is reduced to the
+ * metadata the noise count needs, so its unpublished notes are never written to the HTTP cache.
+ */
+export function cacheableReleases(raw: string): string | null {
+  try {
+    const arr = JSON.parse(raw)
+    const list = Array.isArray(arr) ? arr : [arr]
+    const out = list.map((r: any) => (r && typeof r === 'object' && r.draft ? { id: r.id, tag_name: r.tag_name, draft: true, created_at: r.created_at, html_url: r.html_url } : r))
+    return JSON.stringify(Array.isArray(arr) ? out : out[0])
+  } catch {
+    return null // not JSON: not cached
+  }
+}
+
 // releases.atom: no auth, but only the 10 newest, no prerelease flag, ids are tag URLs.
 export function annotateAtomItems(items: Item[], source: Source): Item[] {
   for (const it of items) {
     const tag = decodeURIComponent(it.url.split('/releases/tag/')[1] ?? it.title)
     const { pkg, version } = normaliseTag(tag, source.mainPackage)
-    it.version = version
+    it.version = isReleaseId(version) ? version : undefined
     it.product = source.product
     it.guid = tag
     it.inlineIsPrimary = true
-    it.noise = noiseRule({ title: it.title, tag, pkg }, source)
+    it.noise = noiseRule({ title: it.title, tag, version, pkg }, source)
   }
   return items
 }

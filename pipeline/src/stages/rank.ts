@@ -36,7 +36,8 @@ export interface Candidate {
 export interface RankOut {
   clusters: number
   trains: number
-  candidates: Candidate[]
+  candidates: Candidate[] // the top ones, which the editor sees
+  rest: Candidate[] // every other cluster: each becomes a trim the editor never saw
   hnLookups: number
 }
 
@@ -175,6 +176,6 @@ export async function rankStage(ctx: RunCtx) {
   )
   for (const c of top) c.score = score(c)
   cands.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
-  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: cands.slice(0, ctx.cfg.candidates), hnLookups }
+  const out: RankOut = { clusters: merge.clusters.length, trains, candidates: cands.slice(0, ctx.cfg.candidates), rest: cands.slice(ctx.cfg.candidates), hnLookups }
   return { out, line: `${cands.length} candidates after ${trains} release trains, ${hnLookups} Hacker News lookups, kept top ${out.candidates.length} (scores ${out.candidates[0]?.score.toFixed(1)} to ${out.candidates.at(-1)?.score.toFixed(1)})` }
 }

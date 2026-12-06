@@ -1,10 +1,11 @@
 import type { Item, Source, SourceResult } from './types.ts'
-import { blockedReason, fetchText, githubCredentials, probeConditional, SOURCE_MAX_BYTES } from './http.ts'
+import { blockedReason, fetchText, githubCredentials, latestReleaseUrl, probeConditional, SOURCE_MAX_BYTES } from './http.ts'
 import { parseFeedItems } from './fetchers/feed.ts'
 import { parseHtmlList, parseSitemap } from './fetchers/htmlList.ts'
 import { parseMarkdown } from './fetchers/markdown.ts'
-import { annotateAtomItems, parseGithubApi } from './fetchers/github.ts'
+import { annotateAtomItems, parseGithubApi, cacheableReleases } from './fetchers/github.ts'
 import { classifyNoise } from './stages/noise.ts'
+import { itemProblem } from './itemCheck.ts'
 
 // Lifted from spikes/feeds/src/fetchSource.ts. Changes: the noise rule runs on every item,
 // and a GitHub repo whose first page has no stable release also asks /releases/latest.
@@ -23,8 +24,10 @@ export async function fetchSource(source: Source, opts: { probe?: boolean } = {}
   const t0 = performance.now()
   const base: SourceResult = { id: source.id, type: source.type, method: source.method, ok: false, itemCount: 0, newestDate: null, ms: 0, items: [] }
   // GitHub credentials go only with a configured GitHub releases source, never with anything else
-  const credentials = source.method === 'github-api' ? githubCredentials(source.url) : undefined
-  const http = await fetchText(source.url, { conditional: true, accept: ACCEPT[source.method], maxBytes: SOURCE_MAX_BYTES, credentials })
+  const gh = source.method === 'github-api'
+  const auth = gh ? githubCredentials(source.url) : undefined
+  // an authenticated releases answer can hold drafts: only their metadata may reach the cache
+  const http = await fetchText(source.url, { conditional: true, accept: ACCEPT[source.method], maxBytes: SOURCE_MAX_BYTES, auth, cacheBody: gh ? cacheableReleases : undefined })
   const { body, ...info } = http
   base.http = info
   const blocked = info.status === 304 && !info.notModified ? null : blockedReason(info.status, body, info.error)
@@ -59,8 +62,8 @@ export async function fetchSource(source: Source, opts: { probe?: boolean } = {}
         if (parsed.invalid) extra.invalid = parsed.invalid
         extra.movedTo = info.finalUrl.includes('/repositories/') ? info.finalUrl : undefined
         if (items.length && !items.some((i) => !i.noise)) {
-          const latestUrl = source.url.replace(/\/releases(\?.*)?$/, '/releases/latest')
-          const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'], credentials: githubCredentials(latestUrl) })
+          const latestUrl = latestReleaseUrl(source.url)
+          const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'], auth: githubCredentials(latestUrl), cacheBody: cacheableReleases })
           if (r.status === 200 || r.notModified) {
             const extraItems = parseGithubApi(`[${r.body}]`, source).filter((x) => !items.some((i) => i.id === x.id))
             items.push(...extraItems)
@@ -73,15 +76,20 @@ export async function fetchSource(source: Source, opts: { probe?: boolean } = {}
   } catch (e: any) {
     return { ...base, error: 'parse: ' + String(e?.message ?? e).replace(/\s+/g, ' ').slice(0, 120), ms: Math.round(performance.now() - t0) }
   }
+  // every value below is derived from valid items only: a malformed one is dropped and counted
+  const parsedCount = items.length
+  items = items.filter((it) => !itemProblem(it))
+  const invalid = parsedCount - items.length
+  if (invalid) extra.invalid = ((extra.invalid as number) ?? 0) + invalid
   for (const it of items) it.noise = classifyNoise(it, source)
   // newest first; stable for equal dates so file order wins
   items = items.map((it, i) => [it, i] as const).sort((a, b) => (b[0].published ?? '').localeCompare(a[0].published ?? '') || a[1] - b[1]).map(([it]) => it)
-  const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method], credentials) : 'skipped'
+  const condProbe = opts.probe ? await probeConditional(source.url, info, ACCEPT[source.method], auth) : 'skipped'
   const dated = items.map((i) => i.published).filter(Boolean) as string[]
   return {
     ...base,
     ok: items.length > 0,
-    error: items.length ? undefined : 'parsed 0 items',
+    error: items.length ? undefined : parsedCount ? `no valid items (${invalid} invalid)` : 'parsed 0 items',
     condProbe,
     itemCount: items.length,
     keptCount: items.filter((i) => !i.noise).length,

@@ -6,7 +6,9 @@
 import { cachedComplete } from '../modelCache.ts'
 import { WRITER_SYSTEM, writerPrompt, retryPrompt, writerSchema } from '../prompts.ts'
 import { buildTexts, subjectsForCandidate, assembleStory, BindingError, type BoundCandidate, type StoryText } from '../story.ts'
-import { judge, toDraft, type JudgeContext, type StoryDraft } from './judge.ts'
+import { judge, toDraft, type JudgeContext, type StoryDraft, type TypedFailure } from './judge.ts'
+import type { Evidence } from '../modelCache.ts'
+import { isReleaseId } from '../util.ts'
 import { loadStage, type RunCtx } from '../run.ts'
 import { getItem } from '../items.ts'
 import type { FullTextOut } from './fulltext.ts'
@@ -15,6 +17,8 @@ import type { EditOut } from './edit.ts'
 export interface Attempt {
   draft: StoryDraft | null
   failures: string[]
+  codes?: TypedFailure[] // the failures as a retry sees them
+  evidence?: Evidence // the exact system prompt and message the writer saw
   flags: number
   cached: boolean
   model: string | null
@@ -49,7 +53,8 @@ export function storyInputs(c: BoundCandidate, ctx: RunCtx): StoryInputs {
     train: c.versions.length > 1 ? { product: src.productName ?? primary.product ?? src.name, versions: c.versions } : undefined,
     texts: texts.map((t) => ({ label: t.label, role: t.role, body: t.body, truncated: t.truncated })),
   })
-  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), subjects, topics } }
+  const versions = c.versions.length > 1 ? c.versions.filter(isReleaseId) : []
+  return { texts, subjects, base, schema: writerSchema(topics), jctx: { texts: Object.fromEntries(texts.map((t) => [t.label, t.body])), subjects, topics, ...(versions.length > 1 ? { versions } : {}) } }
 }
 
 /** One writer call and its code verdict. Throws only for a writer failure (with a code). */
@@ -58,7 +63,7 @@ export async function writeOnce(ctx: RunCtx, c: BoundCandidate, inp: StoryInputs
   const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, inp.schema, label, ctx.cfg.model)
   const draft = toDraft(r.output)
   const res = judge(structuredClone(draft), assembleStory(draft, c, inp.texts, ctx), inp.jctx)
-  return { attempt: { draft, failures: res.failures, flags: res.flags.length, cached: r.cached, model: r.model, ms: Math.round(performance.now() - t0) }, raw: r.output, cached: r.cached }
+  return { attempt: { draft, failures: res.failures, codes: res.codes, flags: res.flags.length, cached: r.cached, model: r.model, ms: Math.round(performance.now() - t0), evidence: r.evidence }, raw: r.output, cached: r.cached }
 }
 
 export async function writeStage(ctx: RunCtx) {
@@ -84,7 +89,7 @@ export async function writeStage(ctx: RunCtx) {
         else out.calls++
         attempts.push(w.attempt)
         if (!w.attempt.failures.length) break
-        prompt = retryPrompt(inp.base, w.raw, w.attempt.failures)
+        prompt = retryPrompt(inp.base, w.raw, w.attempt.codes ?? [])
       } catch (e: any) {
         out.calls++
         attempts.push({ draft: null, failures: [`writer failed: ${e?.code ?? 'error'}`], flags: 0, cached: false, model: null, ms: Math.round(performance.now() - t0), error: `writer-${e?.code ?? 'error'}` })

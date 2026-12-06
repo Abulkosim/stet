@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
 import type { FullText, Item, Source } from './types.ts'
 import { ARTICLE_MAX_BYTES, blockedReason, fetchText } from './http.ts'
-import { decodeEntities, extractLinks, stripHtml, toIso } from './util.ts'
+import { decodeEntities, extractLinks, permalink, stripHtml, toIso } from './util.ts'
 
 // Lifted from spikes/feeds/src/fullText.ts. Changes: the text itself is returned (the spike kept
 // only its length), and paragraph breaks survive so the writer sees structure.
@@ -25,8 +25,10 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
     const text = item.contentText ?? ''
     return done({ ok: text.length > 0, method: source.method === 'github-api' ? 'github-api-body' : 'source-body', evidence: 'full', textLen: text.length, text, reason: text.length ? undefined : 'empty body' })
   }
-  // 2. A fragment link back to the source's own changelog page, on the same origin: the feed entry
-  //    is the entry's primary text. Its full content counts as full; a summary only as listing.
+  // 2. A configured entry source (its feed entries are fragments of one changelog page) whose
+  //    item links to a fragment of that same page: the feed entry is the entry's primary text.
+  //    Same page means same origin, path and identity query: ?id=1 and ?id=2 are two pages.
+  //    Its full content counts as full; a summary only as listing.
   let u: URL, listing: URL
   try {
     u = new URL(item.url)
@@ -34,7 +36,7 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   } catch {
     return done({ ok: false, method: 'none', reason: 'bad url', textLen: 0 })
   }
-  const samePage = u.origin === listing.origin && u.pathname.replace(/\/$/, '') === listing.pathname.replace(/\/$/, '').replace(/\/rss\.xml$/, '')
+  const samePage = !!source.entryPage && pageIdentity(u) === pageIdentity(listing)
   if (u.hash && samePage) {
     if ((item.contentText ?? '').length >= 40) return done({ ok: true, method: 'feed-content (fragment link)', evidence: 'full', textLen: item.contentText!.length, text: item.contentText })
     const sum = item.summaryText ?? ''
@@ -73,6 +75,15 @@ export async function fetchFullText(item: Item, source: Source): Promise<FullTex
   const inline = item.contentText ?? ''
   if (inline.length >= MIN_OK) return done({ ok: true, method: 'feed-content (fallback)', evidence: 'partial', status: r.status, reason, textLen: inline.length, text: inline })
   return done({ ok: false, method: 'readability', status: r.status, reason, textLen: text.length, text })
+}
+
+/** A page's identity: origin, path without a trailing slash or rss.xml, and its identity query. */
+export function pageIdentity(u: URL | string): string {
+  const p = new URL(permalink(u.toString()) ?? u.toString())
+  p.hash = ''
+  p.searchParams.sort()
+  const path = p.pathname.replace(/\/rss\.xml$/, '').replace(/\/+$/, '')
+  return `${p.origin}${path}${p.search}`
 }
 
 // og:title, publish date and canonical from the page head / JSON-LD.

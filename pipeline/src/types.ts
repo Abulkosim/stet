@@ -38,6 +38,7 @@ export interface Source {
   // md-dated / md-changelog
   split?: { type: 'heading'; level: number } | { type: 'regex'; pattern: string }
   htmlUrl?: string // human page to link to for md sources
+  entryPage?: boolean // feed entries link to fragments of this one page (htmlUrl): the feed entry is the entry's text
   // product + version extraction for merge keys
   product?: string
   titleVersion?: string // regex with one capture group for the version, applied to titles

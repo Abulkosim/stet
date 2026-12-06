@@ -41,7 +41,7 @@ export const jaccard = (a: Set<string>, b: Set<string>) => {
   return i / (a.size + b.size - i || 1)
 }
 const ENTITY = /\b((?:claude|gpt|gemini|grok|llama|mistral|qwen|deepseek|muse spark|codex|ollama|kimi|glm|phi|gemma|ergo|step)(?:[ -](?:opus|sonnet|haiku|fable|mythos|live|pro|flash|nano|mini|astra|sol|terra|cli|coder|large|small|spark))?)[ -]?v?(\d+(?:\.\d+)*)\b/gi
-const entities = (s: string) => new Set([...s.matchAll(ENTITY)].map((m) => `${m[1].toLowerCase().replace(/[ -]+/g, '-')}-${m[2]}`))
+export const titleEntities = (s: string) => new Set([...s.matchAll(ENTITY)].map((m) => `${m[1].toLowerCase().replace(/[ -]+/g, '-')}-${m[2]}`))
 const BORING = /^https:\/\/(twitter\.com|x\.com|linkedin\.com|youtube\.com|discord\.(gg|com)|news\.ycombinator\.com|bsky\.app|threads\.net|mastodon\.social)|^https:\/\/github\.com\/[^/]+\/?$|^https:\/\/[^/]+\/?$/
 const ASSET = /\.(svg|png|jpe?g|gif|webp|ico|css|js|woff2?|mp4|webm)(\?|#|$)/i
 export const ROUNDUP = /\b(roundup|recap|weekly|the latest .* news|what we announced|news we announced)\b/i
@@ -83,7 +83,7 @@ export function buildEdges(corpus: MergeItem[]): Edge[] {
     for (const l of directLinks[i]) for (const j of byCanon.get(l) ?? []) if (j !== i && corpus[j].sourceId !== A.sourceId) edges.push({ a: i, b: j, key: 'links-to', detail: l, strong: true })
     const la = sharedLinks[i]
     const ta = titleTokens(A.title)
-    const ea = entities(A.title)
+    const ea = titleEntities(A.title)
     for (let j = i + 1; j < corpus.length; j++) {
       const B = corpus[j]
       if (B.sourceId === A.sourceId) continue // never merge inside one source
@@ -98,7 +98,7 @@ export function buildEdges(corpus: MergeItem[]): Edge[] {
       const titleCanJoin = !bareVersionTitle(A.title) && !bareVersionTitle(B.title) && !(A.product && B.product && A.product !== B.product)
       if (veryClose && js >= 0.8 && titleCanJoin) edges.push({ a: i, b: j, key: 'near-identical-title', detail: js.toFixed(2), strong: true })
       else if (close && js >= 0.5) edges.push({ a: i, b: j, key: 'title-similarity', detail: js.toFixed(2), strong: false })
-      const ent = [...ea].filter((e) => entities(B.title).has(e))
+      const ent = [...ea].filter((e) => titleEntities(B.title).has(e))
       if (ent.length && (A.t && B.t ? Math.abs(A.t - B.t) <= 7 * DAY : true)) edges.push({ a: i, b: j, key: 'entity-in-title', detail: ent[0], strong: false })
     }
   }
@@ -149,8 +149,9 @@ export function cluster(corpus: MergeItem[], edges = buildEdges(corpus)): Cluste
     attachedSomewhere.add(agg)
   }
   // An aggregator item that corroborates nothing is a candidate on its own.
+  // (an undated attach-only entry never becomes a candidate of its own, even when it reads like a roundup)
   corpus.forEach((it, i) => {
-    if (it.aggregator && !attachedSomewhere.has(i)) clusters.push({ members: [i], attached: [], keys: [] })
+    if (it.aggregator && !it.attachOnly && !attachedSomewhere.has(i)) clusters.push({ members: [i], attached: [], keys: [] })
   })
   return clusters
 }
@@ -162,9 +163,10 @@ export function multiSource(corpus: MergeItem[], clusters: Cluster[]): Cluster[]
 
 // ---------- the stage ----------
 import { openDb } from '../db.ts'
-import { windowItems, type ItemRow } from '../items.ts'
+import { getItem, type ItemRow } from '../items.ts'
 import { ensureText } from '../texts.ts'
-import type { RunCtx } from '../run.ts'
+import { loadStage, type RunCtx } from '../run.ts'
+import type { NoiseOut } from './noise.ts'
 
 export interface StoredCluster {
   members: string[] // item ids
@@ -181,7 +183,10 @@ export interface MergeOut {
 
 export async function mergeStage(ctx: RunCtx) {
   const db = openDb()
-  const inWin = windowItems(ctx).filter((r) => !r.noise)
+  // the window is the run's snapshot (noise stage), not a new query of the item rows
+  const noise = loadStage<NoiseOut>(ctx, 'noise')
+  const inWin = noise.window.filter((w) => !w.noise).map((w) => getItem(w.id)).filter((r): r is ItemRow => !!r)
+  if (inWin.length !== noise.window.filter((w) => !w.noise).length) throw new Error('an item of the window snapshot is gone from the database; rerun from fetch')
   // Undated entries (a repo CHANGELOG.md has no dates) may join a dated cluster by product and
   // version, but never seed one: the newest three of each such source come along.
   const ids = new Set(inWin.map((r) => r.id))

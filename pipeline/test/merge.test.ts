@@ -171,3 +171,12 @@ test('finding 14: an undated entry joins the cluster with its product and versio
   assert.equal(cl.length, 1)
   assert.deepEqual(cl[0].members.sort(), [0, 1, 2])
 })
+
+test('row 14: an undated attach-only roundup that attaches nowhere is not a candidate of its own', () => {
+  const c = [
+    item({ sourceId: 's1', title: 'Story X about caching', canonicalUrl: 'https://x.example/x' }),
+    item({ sourceId: 'agg', title: 'Weekly roundup', canonicalUrl: 'https://agg.example/w', t: null, attachOnly: true, aggregator: true }),
+  ]
+  const cl = cluster(c)
+  assert.ok(!cl.some((k) => k.members.includes(1)))
+})

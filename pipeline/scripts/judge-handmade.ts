@@ -64,11 +64,11 @@ for (const s of stories) {
       claims.push({ field: fieldName as Claim['field'], sentence: f.claim, snippet: f.snippet, text: f.text })
     }
   }
-  const d: StoryDraft = { topic: topics.includes(s.topic) ? s.topic : topics[0], headline: s.headline, delta: toDelta(s.delta), whatChanged: s.whatChanged, why: s.whyItMatters, details: s.details, quote: s.quote, claims }
+  const d: StoryDraft = { topic: topics.includes(s.topic) ? s.topic : topics[0], headline: s.headline, delta: toDelta(s.delta), whatChanged: s.whatChanged, why: s.whyItMatters, details: s.details, quote: s.quote ? { text: s.quote.text, label: s.quote.source } : null, claims }
   const members = [s.primary, ...s.alsoIn].map((x: any) => ({ source: sourceFor(x.url) })).filter((m: any) => m.source)
   const subjects = subjectsFor(members as any)
   const ctx = { texts, subjects, topics }
-  const r: JudgeResult = { pass: false, codePass: false, failures: [], flags: [], sentences: [], stats: { claims: claims.length, sentences: 0, snippetsFound: 0, advice: 0, flagged: 0 } }
+  const r: JudgeResult = { pass: false, codePass: false, failures: [], codes: [], flags: [], sentences: [], quote: null, stats: { claims: claims.length, sentences: 0, snippetsFound: 0, flagged: 0 } }
   let checked = 0
   for (const c of claims) {
     checked++
@@ -83,7 +83,7 @@ for (const s of stories) {
   checkDelta(d, ctx, r)
   checkLengths(d, r)
   checkStyle(d, ctx, r)
-  const story: Story = { id: s.id, topic: d.topic, headline: d.headline, delta: d.delta, why: d.why, whatChanged: d.whatChanged, details: d.details, quote: d.quote ?? undefined, primary: s.primary, alsoIn: s.alsoIn, evidence: s.evidence, readMinutes: 1 }
+  const story: Story = { id: s.id, topic: d.topic, headline: d.headline, delta: d.delta, why: d.why, whatChanged: d.whatChanged, details: d.details, quote: s.quote ?? undefined, primary: s.primary, alsoIn: s.alsoIn, evidence: s.evidence, readMinutes: 1 }
   checkContract(story, r)
   const fails = r.failures.filter((f) => !f.startsWith('snippet shares no word')) // claims here are paraphrases, not sentences
   if (fails.length) failedStories++

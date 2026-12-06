@@ -3,14 +3,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { mkdtempSync, writeFileSync, readdirSync, readFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readdirSync, readFileSync, mkdirSync, rmSync } from "node:fs"
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from "node:child_process"
 
 const DATA = mkdtempSync(join(tmpdir(), 'stet-boundary-'))
 process.env.STET_DATA_DIR = DATA
-const { isPublicAddress, safeGet, safeLookup, testHooks, NetError } = await import('../src/net.ts')
+const { isPublicAddress, safeGet, safeLookup, testHooks, NetError, credentialsAllowed } = await import('../src/net.ts')
 const { githubCredentials, fetchText } = await import('../src/http.ts')
 const { fetchFullText } = await import('../src/fullText.ts')
 const { permalink } = await import('../src/util.ts')
@@ -95,12 +95,15 @@ test('finding 3 and 17: the byte cap is counted while streaming, after decompres
   }
 })
 
-test('finding 3: GitHub credentials only for https://api.github.com, never on article fetches', async () => {
+test('finding 3: GitHub credentials only for an exact configured endpoint, never on article fetches', async () => {
   process.env.GH_TOKEN = 'tok-test-123'
-  assert.ok(githubCredentials('https://api.github.com/repos/o/r/releases')?.authorization)
-  assert.equal(githubCredentials('http://api.github.com/repos/o/r/releases'), undefined)
-  assert.equal(githubCredentials('https://api.github.com.evil.example/x'), undefined)
-  assert.equal(githubCredentials('https://github.com/o/r'), undefined)
+  const eps = ['https://api.github.com/repos/o/r/releases?per_page=30', 'https://api.github.com/repos/o/r/releases/latest']
+  assert.ok(githubCredentials('https://api.github.com/repos/o/r/releases?per_page=30', eps)?.credentials.authorization)
+  assert.equal(githubCredentials('https://api.github.com/repos/o/other/releases', eps), undefined, 'same origin, not configured')
+  assert.equal(githubCredentials('https://api.github.com/user', eps), undefined)
+  assert.equal(githubCredentials('http://api.github.com/repos/o/r/releases?per_page=30', eps), undefined)
+  assert.equal(githubCredentials('https://api.github.com.evil.example/x', eps), undefined)
+  assert.equal(githubCredentials('https://github.com/o/r', eps), undefined)
   testHooks.allowLoopback = true
   const s = await serve((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(article('Plain public article text. ')))
   try {
@@ -108,9 +111,87 @@ test('finding 3: GitHub credentials only for https://api.github.com, never on ar
     const ft = await fetchFullText({ id: 'a', sourceId: 'blog', title: 't', url: `${s.url}/article`, canonicalUrl: '', published: null, links: [] } as any, src)
     assert.equal(ft.ok, true)
     assert.equal(s.seen[0].headers.authorization, undefined)
-    // credentials handed to a non-https request are not sent either
-    await fetchText(`${s.url}/x`, { credentials: { authorization: 'Bearer tok-test-123' } })
+    // credentials handed to a URL that is not one of their endpoints are not sent
+    await fetchText(`${s.url}/x`, { auth: { credentials: { authorization: 'Bearer tok-test-123' }, credentialUrls: ['https://api.github.com/repos/o/r/releases'] } })
     assert.equal(s.seen[1].headers.authorization, undefined)
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections(); s.server.close()
+  }
+})
+
+// ---------- round 2, defect 3: classification by bytes against the special registries ----------
+test('defect 3: special-purpose IPv6 and IPv4 space is refused by bytes, whatever the spelling', () => {
+  const deny = [
+    '64:ff9b::a00:1', '64:ff9b::808:808', '64:ff9b:1::1', '2001::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:2::1', '2001:10::1', '2001:20::1',
+    '2001:1ff:ffff::1', '2001:db8::1', '2001:0db8:0000::0001', '3fff::1', '3fff:fff::1', '5f00::1', '2002::1', '2002:c0a8:101::1', 'fc00::1', 'fd12::1',
+    'fe80::1', 'febf::1', 'ff02::1', '::', '::1', '0:0:0:0:0:0:0:1', '::ffff:10.0.0.1', '::ffff:a00:1', '::ffff:169.254.169.254', '::ffff:0:a00:1',
+    '::10.0.0.1', '::8.8.8.8', '100::1', '2620:4f:8000::1', '192.0.0.9', '192.31.196.1', '192.52.193.1', '192.175.48.1', '255.255.255.255', 'fe80::1%eth0', 'not-an-ip',
+  ]
+  for (const ip of deny) assert.equal(isPublicAddress(ip), false, ip)
+  for (const ip of ['8.8.8.8', '2606:4700::1111', '2001:4860:4860::8888', '2a00:1450:4001::1', '::ffff:8.8.8.8', '::ffff:808:808']) assert.equal(isPublicAddress(ip), true, ip)
+})
+
+test('defect 3: credentials do not follow a same-origin redirect to a URL that is not a configured endpoint', async () => {
+  testHooks.allowLoopback = true
+  const s = await serve((req, res) => {
+    if (req.url === '/releases') return res.writeHead(302, { location: '/user/private' }).end()
+    res.end('ok')
+  })
+  try {
+    const ep = `${s.url}/releases`
+    // https is required for credentials, so the scope check is exercised on the parsed URL set
+    await safeGet(ep, { credentials: { authorization: 'Bearer t' }, credentialUrls: [ep] })
+    assert.equal(s.seen[0].headers.authorization, undefined, 'plain http never gets credentials')
+    assert.equal(s.seen[1].headers.authorization, undefined)
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections(); s.server.close()
+  }
+  // the per-hop rule safeGet applies: exact configured URL, https, nothing else
+  const allowed = new Set(['https://api.github.com/repos/o/r/releases?per_page=30'])
+  assert.equal(credentialsAllowed(new URL('https://api.github.com/repos/o/r/releases?per_page=30'), allowed), true)
+  assert.equal(credentialsAllowed(new URL('https://api.github.com/repositories/1/releases?per_page=30'), allowed), false, 'a rename redirect on the same origin')
+  assert.equal(credentialsAllowed(new URL('https://api.github.com/user'), allowed), false)
+  assert.equal(credentialsAllowed(new URL('http://api.github.com/repos/o/r/releases?per_page=30'), allowed), false)
+})
+
+// ---------- round 2, defect 6: redirect bodies inside the budget ----------
+test('defect 6: a redirect response is destroyed once its headers are read; one deadline covers the chain', async () => {
+  testHooks.allowLoopback = true
+  let redirectSocketClosedAt = 0
+  let nextHopAt = 0
+  const s = await serve((req, res) => {
+    if (req.url === '/slow-redirect') {
+      res.writeHead(302, { location: '/next', 'content-type': 'text/plain' })
+      res.write(Buffer.alloc(64 * 1024, 0x61))
+      const t = setInterval(() => res.write(Buffer.alloc(64 * 1024, 0x61)), 20)
+      res.on('close', () => {
+        clearInterval(t)
+        redirectSocketClosedAt = Date.now()
+      })
+      return
+    }
+    if (req.url === '/next') {
+      nextHopAt = Date.now()
+      return res.end('done')
+    }
+    // each hop takes 400 ms; three hops cannot fit in one second
+    if (req.url?.startsWith('/hop')) {
+      const n = Number(req.url.slice(4))
+      return setTimeout(() => res.writeHead(302, { location: `/hop${n + 1}` }).end(), 400)
+    }
+    res.end('x')
+  })
+  try {
+    const r = await safeGet(`${s.url}/slow-redirect`, { maxBytes: 100_000 })
+    assert.equal(r.body.toString(), 'done')
+    await new Promise((x) => setTimeout(x, 100))
+    assert.ok(redirectSocketClosedAt > 0, 'the redirect response was closed')
+    assert.ok(redirectSocketClosedAt <= nextHopAt + 50, 'it was closed before the next hop, not drained alongside it')
+    const t0 = Date.now()
+    await assert.rejects(safeGet(`${s.url}/hop0`, { timeoutMs: 1000, maxRedirects: 10 }), (e: any) => e.code === 'timeout')
+    assert.ok(Date.now() - t0 < 1500, 'one deadline for the whole chain')
   } finally {
     testHooks.allowLoopback = false
     s.server.closeAllConnections(); s.server.close()
@@ -142,13 +223,37 @@ test('finding 5: the fragment shortcut needs the same origin; a summary is listi
   testHooks.allowLoopback = true
   const s = await serve((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(article('The real page text, read in full. ')))
   try {
-    const src: any = { id: 'cl', name: 'Changelog', method: 'rss', url: 'https://changes.example/changelog/rss.xml', htmlUrl: 'https://changes.example/changelog', kind: 'changelog', org: 'C' }
+    const src: any = { id: 'cl', name: 'Changelog', method: 'rss', url: 'https://changes.example/changelog/rss.xml', htmlUrl: 'https://changes.example/changelog', entryPage: true, kind: 'changelog', org: 'C' }
     const other = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: `${s.url}/changelog#x`, canonicalUrl: '', published: null, summaryText: 's'.repeat(200), links: [] } as any, src)
     assert.equal(other.method, 'readability', 'another origin is fetched, not taken from the feed')
     const sum = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, summaryText: 'A summary of the entry, two sentences long. Nothing more.', links: [] } as any, src)
     assert.equal(sum.evidence, 'listing')
     const full = await fetchFullText({ id: 'c', sourceId: 'cl', title: 't', url: 'https://changes.example/changelog#x', canonicalUrl: '', published: null, contentText: 'The whole entry as the feed carries it. '.repeat(3), links: [] } as any, src)
     assert.equal(full.evidence, 'full')
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections(); s.server.close()
+  }
+})
+
+test('row 5: the shortcut is for configured entry pages only, and an identity query is part of the page', async () => {
+  const { pageIdentity } = await import('../src/fullText.ts')
+  // two resources told apart by ?id= are two pages; tracking parameters are not identity
+  assert.notEqual(pageIdentity('https://n.example/item?id=1#a'), pageIdentity('https://n.example/item?id=2'))
+  assert.equal(pageIdentity('https://n.example/changelog/?utm_source=x#e'), pageIdentity('https://n.example/changelog'))
+  testHooks.allowLoopback = true
+  let hits = 0
+  const s = await serve((_q, res) => { hits++; res.writeHead(200, { 'content-type': 'text/html' }).end(article('The page itself. ')) })
+  try {
+    const listing = `${s.url}/item?id=1`
+    const entry = { id: 'c', sourceId: 'n', title: 't', url: `${s.url}/item?id=2#x`, canonicalUrl: '', published: null, contentText: 'The feed body of the entry. '.repeat(4), links: [] } as any
+    // same origin and path, a different ?id=: fetched, not taken from the feed
+    const a = await fetchFullText(entry, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, entryPage: true, kind: 'news', org: 'N' } as any)
+    assert.equal(a.method, 'readability')
+    // a source not configured as an entry page: fetched, even for the listing page itself
+    const b = await fetchFullText({ ...entry, url: `${listing}#x` }, { id: 'n', name: 'N', method: 'rss', url: `${s.url}/rss`, htmlUrl: listing, kind: 'news', org: 'N' } as any)
+    assert.equal(b.method, 'readability')
+    assert.equal(hits, 2)
   } finally {
     testHooks.allowLoopback = false
     s.server.closeAllConnections(); s.server.close()
@@ -206,4 +311,30 @@ test('finding 17: a damaged http-meta.json is a cache miss, not a crash; the cac
   assert.equal(out, '{}')
   assert.deepEqual(JSON.parse(readFileSync(join(d, 'cache', 'http-meta.json'), 'utf8')), {})
   assert.deepEqual(readdirSync(join(d, 'cache')).filter((f) => f.includes('.tmp')), [])
+})
+
+test('row 10: stored URLs are migrated to permalinks, and the Hacker News lookup uses the permalink', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stet-migrate-db-'))
+  const run = (code: string) => {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, STET_DATA_DIR: dir }, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  const db = JSON.stringify(new URL('../src/db.ts', import.meta.url).href)
+  const hn = JSON.stringify(new URL('../src/hn.ts', import.meta.url).href)
+  // a database written before the permalink policy: user_version 1, a subscriber token in the URL
+  run(`const { openDb } = await import(${db}); const d = openDb();
+    d.prepare("INSERT INTO items (id, source_id, title, url, canonical_url, first_seen, last_seen, inline_is_primary, links, prerelease, position) VALUES ('i', 's', 't', 'https://n.example/post?id=7&subscriber=SECRET123', 'https://n.example/post?id=7&subscriber=SECRET123', 'x', 'x', 0, '[]', 0, 0)").run();
+    d.prepare("INSERT INTO hn (url, hn_id, points, comments, checked_at) VALUES ('https://n.example/post?id=7&subscriber=SECRET123', '1', 5, 0, '2026-12-05T00:00:00Z')").run();
+    d.exec('PRAGMA user_version = 1')`)
+  const out = run(`const { openDb } = await import(${db}); const d = openDb();
+    d.prepare("INSERT INTO hn (url, hn_id, points, comments, checked_at) VALUES ('https://n.example/post?id=7', '9', 42, 3, ?)").run(new Date().toISOString());
+    const { hnFor } = await import(${hn});
+    const h = await hnFor('https://n.example/post?id=7&subscriber=SECRET123', new Date());
+    console.log(JSON.stringify({ item: d.prepare("SELECT url FROM items WHERE id = 'i'").get().url, hn: d.prepare('SELECT url FROM hn').all().map((r) => r.url), points: h.points }))`)
+  const o = JSON.parse(out)
+  assert.equal(o.item, 'https://n.example/post?id=7')
+  assert.deepEqual(o.hn, ['https://n.example/post?id=7'])
+  assert.equal(o.points, 42, 'the lookup went to the permalink row, no request with the token')
+  rmSync(dir, { recursive: true })
 })

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { writeFileSync, renameSync, mkdirSync, openSync, fsyncSync, closeSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export const sha1 = (s: string) => createHash('sha1').update(s).digest('hex')
@@ -11,6 +11,40 @@ export function writeAtomic(file: string, content: string) {
   const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
   writeFileSync(tmp, content)
   renameSync(tmp, file)
+}
+
+/**
+ * writeAtomic, and durable: the new bytes are on disk before the rename, and the rename is on
+ * disk before this returns. For files a reader relies on after a crash (the edition, its
+ * provenance, the manifest).
+ */
+export function writeDurable(file: string, content: string | Buffer) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+  const fd = openSync(tmp, 'w')
+  try {
+    writeSync(fd, typeof content === 'string' ? Buffer.from(content) : content)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  renameSync(tmp, file)
+  syncDir(dirname(file))
+}
+export function syncDir(dir: string) {
+  try {
+    const d = openSync(dir, 'r')
+    try {
+      fsyncSync(d)
+    } finally {
+      closeSync(d)
+    }
+  } catch {}
+}
+
+/** A release identifier as it may reach a prompt or a page: a version or tag, nothing else. */
+export function isReleaseId(v: unknown): v is string {
+  return typeof v === 'string' && /^@?[0-9A-Za-z][0-9A-Za-z._+@\/-]{0,79}$/.test(v) && !/\.\./.test(v)
 }
 
 export function isHttpUrl(v: unknown): v is string {

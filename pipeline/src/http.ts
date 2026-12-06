@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HttpInfo } from './types.ts'
 import { Limiter, sha1, sleep, writeAtomic } from './util.ts'
-import { paths } from './config.ts'
+import { paths, loadSources } from './config.ts'
 import { safeGet, NetError } from './net.ts'
 
 // Lifted from spikes/feeds/src/http.ts. Generic UA, no personal details. Every request goes
@@ -44,14 +44,35 @@ export interface Fetched extends HttpInfo {
 export const SOURCE_MAX_BYTES = 16_000_000 // a whole changelog feed (the Codex one is about 5 MB)
 export const ARTICLE_MAX_BYTES = 6_000_000
 
+/** The exact URLs a GitHub token may go to: each configured releases endpoint and its /latest. */
+export function releaseEndpoints(): string[] {
+  const out: string[] = []
+  try {
+    for (const s of loadSources()) {
+      if (s.method !== 'github-api') continue
+      out.push(new URL(s.url).toString(), new URL(latestReleaseUrl(s.url)).toString())
+    }
+  } catch {}
+  return out
+}
+export const latestReleaseUrl = (u: string) => u.replace(/\/releases(\?.*)?$/, '/releases/latest')
+
 /**
- * GitHub credentials, only for a configured GitHub releases source: https://api.github.com,
- * from the environment, never logged or stored. Article fetches never call this.
+ * GitHub credentials, only for an exact configured release endpoint on https://api.github.com,
+ * from the environment, never logged or stored. Article fetches never call this. net.ts keeps
+ * them off every redirect hop that is not one of those endpoints.
  */
-export function githubCredentials(url: string): Record<string, string> | undefined {
-  const u = new URL(url)
+export function githubCredentials(url: string, endpoints: string[] = releaseEndpoints()): { credentials: Record<string, string>; credentialUrls: string[] } | undefined {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return undefined
+  }
   if (u.protocol !== 'https:' || u.hostname !== 'api.github.com' || !process.env.GH_TOKEN) return undefined
-  return { authorization: `Bearer ${process.env.GH_TOKEN}`, 'x-github-api-version': '2022-11-28' }
+  const allowed = endpoints.filter((e) => e.startsWith('https://api.github.com/'))
+  if (!allowed.includes(u.toString())) return undefined
+  return { credentials: { authorization: `Bearer ${process.env.GH_TOKEN}`, 'x-github-api-version': '2022-11-28' }, credentialUrls: allowed }
 }
 
 export async function fetchText(
@@ -61,8 +82,9 @@ export async function fetchText(
     accept?: string
     timeoutMs?: number
     maxBytes?: number
-    credentials?: Record<string, string>
+    auth?: { credentials: Record<string, string>; credentialUrls: string[] }
     validators?: { etag?: string | null; lastModified?: string | null }
+    cacheBody?: (body: string) => string | null // what of the body may be written to the cache (null: nothing)
   } = {},
 ): Promise<Fetched> {
   let host = ''
@@ -91,7 +113,7 @@ export async function fetchText(
       attempts++
       try {
         httpStats.requests++
-        const res = await safeGet(url, { headers, credentials: opts.credentials, timeoutMs: opts.timeoutMs ?? 30000, maxBytes: opts.maxBytes ?? ARTICLE_MAX_BYTES })
+        const res = await safeGet(url, { headers, credentials: opts.auth?.credentials, credentialUrls: opts.auth?.credentialUrls, timeoutMs: opts.timeoutMs ?? 30000, maxBytes: opts.maxBytes ?? ARTICLE_MAX_BYTES })
         if (res.status === 304) httpStats.notModified++
         const hd = res.headers
         const info: HttpInfo = {
@@ -118,6 +140,15 @@ export async function fetchText(
           let body = ''
           try {
             body = readFileSync(bodyFile, 'utf8')
+            // a body cached before the cache filter existed is filtered now
+            if (opts.cacheBody) {
+              const keep = opts.cacheBody(body)
+              if (keep !== body) {
+                if (keep === null) throw new Error('not cacheable')
+                writeAtomic(bodyFile, keep)
+                body = keep
+              }
+            }
           } catch {
             // cached body gone: a miss; ask again without validators
             delete m[url]
@@ -130,8 +161,9 @@ export async function fetchText(
         }
         const body = res.body.toString('utf8')
         if (opts.conditional && res.status >= 200 && res.status < 300 && !opts.validators) {
-          if (info.etag || info.lastModified) {
-            writeAtomic(bodyFile, body)
+          const keep = info.etag || info.lastModified ? (opts.cacheBody ? opts.cacheBody(body) : body) : null
+          if (keep !== null) {
+            writeAtomic(bodyFile, keep)
             m[url] = { etag: info.etag, lastModified: info.lastModified, savedAt: new Date().toISOString() }
           }
         }
@@ -149,10 +181,10 @@ export async function fetchText(
 }
 
 // Immediately re-request with the validators we just got: does the server answer 304?
-export async function probeConditional(url: string, first: HttpInfo, accept?: string, credentials?: Record<string, string>): Promise<'not-modified-304' | 'full-200' | 'no-validators' | 'error'> {
+export async function probeConditional(url: string, first: HttpInfo, accept?: string, auth?: { credentials: Record<string, string>; credentialUrls: string[] }): Promise<'not-modified-304' | 'full-200' | 'no-validators' | 'error'> {
   if (first.notModified) return 'not-modified-304'
   if (!first.etag && !first.lastModified) return 'no-validators'
-  const r = await fetchText(url, { accept, credentials, validators: { etag: first.etag, lastModified: first.lastModified } })
+  const r = await fetchText(url, { accept, auth, validators: { etag: first.etag, lastModified: first.lastModified } })
   if (r.status === 304) return 'not-modified-304'
   if (r.status >= 200 && r.status < 300) return 'full-200'
   return 'error'

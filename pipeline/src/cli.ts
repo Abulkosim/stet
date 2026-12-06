@@ -3,9 +3,11 @@
 // pnpm edition --from=<name>       from that stage to the end, same rule
 // pnpm edition --dry               everything except model calls (a fake writer and verifier);
 //                                  output under data/runs/<date>/dry/<run id>/, nothing published
-// One run at a time (data/run.lock). One line per stage with counts and time.
+// One run at a time (an OS-held lock on data/run.lock.db), held until after publication.
+// One line per stage with counts and time. Running a stage first removes its old output and
+// every output downstream of it.
 import { execFileSync } from 'node:child_process'
-import { makeCtx, saveStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
+import { makeCtx, saveStage, beginStage, fmtMs, acquireLock, recordRun, findRun, newRunId, type RunCtx } from './run.ts'
 import { loadEditionConfig, localDate } from './config.ts'
 import { openDb } from './db.ts'
 import { ClaudeCliWriter } from './writer/claudeCli.ts'
@@ -20,7 +22,7 @@ import { editStage } from './stages/edit.ts'
 import { writeStage } from './stages/write.ts'
 import { judgeStage } from './stages/judgeStage.ts'
 import { verifyStage } from './stages/verify.ts'
-import { publishStage, materialise } from './stages/publish.ts'
+import { publishStage, recoverPublication, loadManifest } from './stages/publish.ts'
 
 type StageFn = (ctx: RunCtx) => Promise<{ out: unknown; line: string }> | { out: unknown; line: string }
 const STAGES: [string, StageFn][] = [
@@ -84,14 +86,15 @@ const writer = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cf
 const verifier = dry ? new FakeWriter(cfg.depth) : new ClaudeCliWriter({ model: cfg.verifierModel, timeoutSec: cfg.writerTimeoutSec, name: 'claude-cli-verifier' })
 const ctx = makeCtx({ now, dry, writer, verifier, runId })
 if (startIdx <= 1) recordRun(ctx)
-if (!dry) {
-  // a previous run that stopped after switching the manifest left the app's copies behind
-  try {
-    const fixed = materialise()
-    if (fixed.length) console.log(`repaired ${fixed.join(', ')} from data/editions/manifest.json`)
-  } catch (e: any) {
-    console.error(`manifest check failed: ${e.message}`)
-  }
+// Recovery before anything else: a damaged manifest stops the run with its message; an old
+// layout is migrated; SQLite is reconciled from the committed manifest. A dry run only checks.
+try {
+  if (dry) loadManifest()
+  else for (const line of recoverPublication()) console.log(`recovery ${line}`)
+} catch (e: any) {
+  console.error(`recovery failed: ${e.message}`)
+  release!()
+  process.exit(4)
 }
 
 const selected = only ? STAGES.filter(([n]) => n === only) : STAGES.slice(startIdx)
@@ -102,6 +105,7 @@ let failed = false
 for (const [name, fn] of selected) {
   const ts = performance.now()
   try {
+    beginStage(ctx, name)
     const { out, line } = await fn(ctx)
     saveStage(ctx, name, out)
     const ms = Math.round(performance.now() - ts)

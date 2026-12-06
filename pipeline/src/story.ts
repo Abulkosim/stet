@@ -4,7 +4,7 @@ import { getText, readText, readByDigest, withHeader, publishedForEdition, type 
 import { subjectsFor } from './subjects.ts'
 import type { RunCtx } from './run.ts'
 import type { Candidate } from './stages/rank.ts'
-import { norm, type StoryDraft } from './stages/judge.ts'
+import { storyQuote, type StoryDraft } from './stages/judge.ts'
 import type { SourceRef, Story, SourceKind } from '../../shared/edition.ts'
 
 export const PRIMARY_CAP = 24000
@@ -138,13 +138,11 @@ export function assembleStory(d: StoryDraft, c: BoundCandidate, texts: StoryText
     if (sid === primary.source_id && !first.version) continue
     alsoIn.push(sourceRef(first, ctx, note))
   }
-  // the quote's source is the text it was found in
-  const quote = d.quote?.text ? { ...d.quote } : undefined
-  if (quote) {
-    const q = norm(quote.text)
-    const t = texts.find((x) => norm(x.body).includes(q))
-    if (t) quote.source = ctx.sourceById.get(getItem(t.itemId)!.source_id)!.name
-  }
+  // the quote: whole source sentences in the source's own characters, from the text code found
+  // them in; dropped when code cannot find them (never the story)
+  const rq = storyQuote(d, Object.fromEntries(texts.map((t) => [t.label, t.body]))).quote
+  const qt = rq ? texts.find((t) => t.label === rq.label) : undefined
+  const quote = rq && qt ? { text: rq.text, source: ctx.sourceById.get(getItem(qt.itemId)!.source_id)!.name } : undefined
   const s = c.signals
   return {
     id: c.storyId,

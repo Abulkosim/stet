@@ -2,7 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { validateEdition, deltaText, type Edition } from '../../shared/edition.ts'
+import { validateManifest, MANIFEST_SCHEMA } from '../../shared/manifest.ts'
 
 const story = (id: string, topic = 'Models') => ({
   id,
@@ -23,7 +25,7 @@ const edition = (): any => ({
   date: '2026-12-06',
   generatedAt: '2026-12-05T23:00:00.000Z',
   window: { from: '2026-12-03T23:00:00.000Z', to: '2026-12-05T23:00:00.000Z' },
-  counts: { sourcesRead: 50, itemsSeen: 200, routine: 30, kept: 1, cut: 31 },
+  counts: { sourcesRead: 50, itemsSeen: 200, routine: 30, kept: 1, cut: 31, merged: 168 },
   stories: [story('a')],
   trims: [{ id: 't1', title: 'T', source: 'S', kind: 'blog', url: 'https://x.com/t', why: 'not today' }],
   noise: [{ label: 'x alphas', count: 30 }],
@@ -57,6 +59,7 @@ test('ids are unique across stories and trims, topics at most five', () => {
   const f = edition()
   f.stories = ['A', 'B', 'C', 'D', 'E', 'F'].map((t, i) => story(`s${i}`, t))
   f.counts.kept = 6
+  f.counts.merged = 163
   assert.ok(validateEdition(f).includes('stories: more than five topics'))
 })
 
@@ -64,9 +67,22 @@ test('deltaText reads the sentence without the strike', () => {
   assert.equal(deltaText({ kind: 'changed', segments: [{ t: 'text', s: 'Labs moved it from ' }, { t: 'del', s: 'years out' }, { t: 'text', s: ' ' }, { t: 'ins', s: '2027' }, { t: 'text', s: '.' }] }), 'Labs moved it from 2027.')
 })
 
-test('the latest real edition, when there is one, is valid', (t) => {
-  const f = join(import.meta.dirname, '..', '..', 'data', 'editions', 'latest.json')
-  if (!existsSync(f)) return t.skip('no data/editions/latest.json yet')
-  const e: Edition = JSON.parse(readFileSync(f, 'utf8'))
+test('every item seen is kept, cut or merged', () => {
+  const e = edition()
+  e.counts.merged = 100
+  assert.ok(validateEdition(e).some((p) => p.startsWith('counts.itemsSeen')))
+})
+
+test('the published edition, when there is one, is valid and is what the manifest names', (t) => {
+  const dir = join(import.meta.dirname, '..', '..', 'data', 'editions')
+  const f = join(dir, 'manifest.json')
+  if (!existsSync(f)) return t.skip('no data/editions/manifest.json yet')
+  const m = JSON.parse(readFileSync(f, 'utf8'))
+  if (m.schema !== MANIFEST_SCHEMA) return t.skip('manifest not migrated yet (the next run migrates it)')
+  assert.deepEqual(validateManifest(m), [])
+  const b = readFileSync(join(dir, m.edition.file))
+  assert.equal(createHash('sha256').update(b).digest('hex'), m.edition.sha256)
+  const e: Edition = JSON.parse(b.toString('utf8'))
   assert.deepEqual(validateEdition(e), [])
+  assert.equal(e.number, m.number)
 })

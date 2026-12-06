@@ -1,13 +1,20 @@
 // The one way the pipeline talks to the network. Every request and every redirect hop:
 // - http or https only
-// - public addresses only: the host is resolved and loopback, private, link-local, unique-local,
-//   carrier-grade NAT, documentation, multicast and cloud-metadata ranges are refused, for IPv4
-//   and IPv6. The check runs inside the socket's own DNS lookup, so the address that is checked
-//   is the address that is connected to (no second resolution in between).
-// - a redirect limit, followed by hand so each hop is checked
-// - a byte cap counted while the body streams in, after decompression and before any decoding
-// Credentials are never added here; a caller passes them for the first hop only, and they are
-// kept on a redirect only when it stays on the same https origin.
+// - global unicast addresses only. The host is resolved and every address is classified from its
+//   parsed bytes against the IANA special-purpose registries for IPv4 and IPv6: loopback,
+//   private, shared, link-local, unique-local, documentation (192.0.2/24, 2001:db8::/32,
+//   3fff::/20), benchmarking, translation (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16),
+//   Teredo and the rest of 2001::/23, SRv6 SIDs (5f00::/16), multicast and reserved space are
+//   refused. An IPv4-mapped address (::ffff:a.b.c.d) is judged as its IPv4 address; every other
+//   form that embeds an IPv4 address is outside global unicast and refused. The check runs inside
+//   the socket's own DNS lookup, so the address that is checked is the address connected to.
+// - a redirect limit, followed by hand so each hop is checked; a redirect response is destroyed
+//   as soon as its headers are read
+// - one deadline and one byte budget for the whole chain; bytes are counted while the body
+//   streams in, after decompression and before any decoding
+// Credentials are never added here. A caller passes them with the exact URLs they may go to;
+// they go with a hop only when that hop's URL is one of them, and once a hop is not, they are
+// dropped for the rest of the chain.
 import http from 'node:http'
 import https from 'node:https'
 import dns from 'node:dns'
@@ -22,32 +29,69 @@ export class NetError extends Error {
   }
 }
 
-const blocked = new net.BlockList()
-for (const [a, p] of [
-  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
-  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
-  ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
-] as const) blocked.addSubnet(a, p, 'ipv4')
-for (const [a, p] of [
-  ['::', 128], ['::1', 128], ['100::', 64], ['2001:db8::', 32], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
-] as const) blocked.addSubnet(a, p, 'ipv6')
+// ---------- address classification, by bytes ----------
+
+/** The bytes of an IP address (4 or 16), or null when it is not one. A zone id is refused. */
+export function ipBytes(ip: string): Uint8Array | null {
+  const fam = net.isIP(ip)
+  if (fam === 4) return Uint8Array.from(ip.split('.').map(Number))
+  if (fam !== 6 || ip.includes('%')) return null
+  let s = ip.toLowerCase()
+  let tail: number[] = []
+  const v4 = s.match(/:(\d+\.\d+\.\d+\.\d+)$/)
+  if (v4) {
+    tail = v4[1].split('.').map(Number)
+    s = s.slice(0, -v4[1].length) + '0:0' // two placeholder groups, replaced below
+  }
+  const [head, rest] = s.split('::') as [string, string | undefined]
+  const hs = head ? head.split(':') : []
+  const rs = rest !== undefined && rest !== '' ? rest.split(':') : []
+  const fill = rest === undefined ? 0 : 8 - hs.length - rs.length
+  const groups = [...hs, ...Array(Math.max(0, fill)).fill('0'), ...rs]
+  if (groups.length !== 8) return null
+  const out = new Uint8Array(16)
+  groups.forEach((g, i) => {
+    const n = parseInt(g || '0', 16)
+    out[i * 2] = n >> 8
+    out[i * 2 + 1] = n & 255
+  })
+  if (tail.length) out.set(tail, 12)
+  return out
+}
+
+type Range = [Uint8Array, number]
+const range = (cidr: string): Range => {
+  const [a, p] = cidr.split('/')
+  return [ipBytes(a)!, Number(p)]
+}
+function inRange(b: Uint8Array, [base, bits]: Range): boolean {
+  if (b.length !== base.length) return false
+  for (let i = 0; i < bits; i++) {
+    const m = 0x80 >> (i % 8)
+    if ((b[i >> 3] & m) !== (base[i >> 3] & m)) return false
+  }
+  return true
+}
+
+// IANA IPv4 Special-Purpose Address Registry, plus multicast and the reserved block.
+const V4_DENY = [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+  '192.0.0.0/24', '192.0.2.0/24', '192.31.196.0/24', '192.52.193.0/24', '192.88.99.0/24', '192.168.0.0/16',
+  '192.175.48.0/24', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4',
+  '255.255.255.255/32',
+].map(range)
+// IPv6: only global unicast (2000::/3) is allowed, minus the special-purpose blocks inside it.
+const V6_GLOBAL = range('2000::/3')
+const V6_DENY = ['2001::/23', '2001:db8::/32', '2002::/16', '2620:4f:8000::/48', '3fff::/20'].map(range)
+const V6_MAPPED = range('::ffff:0:0/96')
 
 /** Is this IP address one the pipeline may connect to? */
 export function isPublicAddress(ip: string): boolean {
-  const fam = net.isIP(ip)
-  if (fam === 4) return !blocked.check(ip, 'ipv4')
-  if (fam !== 6) return false
-  const v6 = ip.toLowerCase()
-  // IPv4 inside IPv6: mapped (::ffff:a.b.c.d), NAT64 (64:ff9b::a.b.c.d), compatible (::a.b.c.d)
-  const embedded = v6.match(/^(?:::ffff:|64:ff9b::|::)(\d+\.\d+\.\d+\.\d+)$/)?.[1] ?? hexEmbedded(v6)
-  if (embedded) return isPublicAddress(embedded)
-  return !blocked.check(v6, 'ipv6')
-}
-function hexEmbedded(v6: string): string | null {
-  const m = v6.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
-  if (!m) return null
-  const a = parseInt(m[1], 16), b = parseInt(m[2], 16)
-  return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`
+  const b = ipBytes(ip)
+  if (!b) return false
+  if (b.length === 4) return !V4_DENY.some((r) => inRange(b, r))
+  if (inRange(b, V6_MAPPED)) return isPublicAddress(Array.from(b.slice(12)).join('.'))
+  return inRange(b, V6_GLOBAL) && !V6_DENY.some((r) => inRange(b, r))
 }
 
 // Tests may point the pipeline at a server on 127.0.0.1. Nothing outside test code sets this.
@@ -68,7 +112,8 @@ export function safeLookup(hostname: string, options: any, cb: any) {
 
 export interface GetOptions {
   headers?: Record<string, string>
-  credentials?: Record<string, string> // first hop only; kept across same-origin https redirects
+  credentials?: Record<string, string> // sent only to a hop whose URL is in credentialUrls
+  credentialUrls?: string[] // the exact https URLs the credentials may go to
   timeoutMs?: number
   maxBytes?: number
   maxRedirects?: number
@@ -97,12 +142,12 @@ export function checkUrl(raw: string): URL {
   return u
 }
 
-function once(u: URL, headers: Record<string, string>, deadline: number, maxBytes: number): Promise<{ status: number; headers: Record<string, string>; body: Buffer | null; location: string | null }> {
+function once(u: URL, headers: Record<string, string>, deadline: number, budget: number): Promise<{ status: number; headers: Record<string, string>; body: Buffer | null; location: string | null }> {
   return new Promise((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http
     const left = deadline - Date.now()
     if (left <= 0) return reject(new NetError('timeout'))
-    const req = mod.request(u, { method: 'GET', headers: { 'accept-encoding': 'gzip, deflate, br', ...headers }, lookup: safeLookup as any, timeout: left })
+    const req = mod.request(u, { method: 'GET', headers: { 'accept-encoding': 'gzip, deflate, br', ...headers }, lookup: safeLookup as any, timeout: left, agent: false })
     let settled = false
     const timer = setTimeout(() => {
       fail(new NetError('timeout'))
@@ -130,7 +175,10 @@ function once(u: URL, headers: Record<string, string>, deadline: number, maxByte
       for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) h[k] = Array.isArray(v) ? v.join(', ') : String(v)
       const status = res.statusCode ?? 0
       if (status >= 300 && status < 400 && status !== 304 && h.location) {
-        res.resume()
+        // the redirect's body is never read: the response and its socket go now, before the
+        // next hop starts, so nothing of it keeps arriving outside the deadline and the budget
+        res.destroy()
+        req.destroy()
         return done({ status, headers: h, body: null, location: h.location })
       }
       const enc = (h['content-encoding'] ?? '').toLowerCase().trim()
@@ -142,8 +190,8 @@ function once(u: URL, headers: Record<string, string>, deadline: number, maxByte
       let n = 0
       stream.on('data', (c: Buffer) => {
         n += c.length
-        if (n > maxBytes) {
-          fail(new NetError('too-large', `body over ${maxBytes} bytes`))
+        if (n > budget) {
+          fail(new NetError('too-large', `body over the byte budget`))
           ;(stream as any).destroy?.()
           res.destroy()
           req.destroy()
@@ -155,7 +203,7 @@ function once(u: URL, headers: Record<string, string>, deadline: number, maxByte
       res.on('error', fail)
       res.on('aborted', () => fail(new NetError('network', 'response aborted')))
       stream.on('end', () => {
-        if (n > maxBytes) return fail(new NetError('too-large', `body over ${maxBytes} bytes`))
+        if (n > budget) return fail(new NetError('too-large', `body over the byte budget`))
         done({ status, headers: h, body: Buffer.concat(chunks), location: null })
       })
     })
@@ -163,17 +211,25 @@ function once(u: URL, headers: Record<string, string>, deadline: number, maxByte
   })
 }
 
+/** Do credentials go with this hop? Only to an exact allowed https URL. */
+export function credentialsAllowed(hop: URL, allowed: Set<string>): boolean {
+  return hop.protocol === 'https:' && allowed.has(hop.toString())
+}
+
 /** GET a URL under the rules above. Throws NetError with a fixed code. */
 export async function safeGet(url: string, o: GetOptions = {}): Promise<GetResult> {
   const deadline = Date.now() + (o.timeoutMs ?? 30000)
-  const maxBytes = o.maxBytes ?? 6_000_000
+  let budget = o.maxBytes ?? 6_000_000
   const maxRedirects = o.maxRedirects ?? 5
   let u = checkUrl(url)
-  const origin0 = u.origin
-  let creds = o.credentials && u.protocol === 'https:' ? o.credentials : undefined
+  const allowed = new Set((o.credentialUrls ?? []).map((x) => new URL(x).toString()))
+  let creds = o.credentials
   for (let hop = 0; ; hop++) {
-    const r = await once(u, { ...(o.headers ?? {}), ...(creds ?? {}) }, deadline, maxBytes)
+    // credentials only to an exact configured https endpoint; once a hop is not one, never again
+    if (creds && !credentialsAllowed(u, allowed)) creds = undefined
+    const r = await once(u, { ...(o.headers ?? {}), ...(creds ?? {}) }, deadline, budget)
     if (r.location === null) return { status: r.status, headers: r.headers, finalUrl: u.toString(), body: r.body ?? Buffer.alloc(0), redirects: hop }
+    budget -= r.body?.length ?? 0
     if (hop >= maxRedirects) throw new NetError('too-many-redirects')
     let next: URL
     try {
@@ -182,6 +238,5 @@ export async function safeGet(url: string, o: GetOptions = {}): Promise<GetResul
       throw new NetError('bad-redirect')
     }
     u = checkUrl(next.toString())
-    if (creds && !(u.protocol === 'https:' && u.origin === origin0)) creds = undefined
   }
 }

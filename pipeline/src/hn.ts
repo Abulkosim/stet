@@ -2,7 +2,7 @@
 // Exact canonical-URL matches only; stored with the time of the lookup, reused for 3 hours.
 import { openDb } from './db.ts'
 import { fetchText } from './http.ts'
-import { canonicalUrl } from './util.ts'
+import { canonicalUrl, permalink } from './util.ts'
 
 export interface Hn {
   url: string
@@ -12,7 +12,9 @@ export interface Hn {
   checked_at: string
 }
 
-export async function hnFor(url: string, now: Date): Promise<Hn> {
+export async function hnFor(rawUrl: string, now: Date): Promise<Hn> {
+  // only the public permalink leaves the machine, whatever an older row stored
+  const url = permalink(rawUrl) ?? rawUrl
   const db = openDb()
   const have = db.prepare('SELECT * FROM hn WHERE url = ?').get(url) as unknown as Hn | undefined
   if (have && Date.parse(have.checked_at) > now.getTime() - 3 * 3600e3) return have

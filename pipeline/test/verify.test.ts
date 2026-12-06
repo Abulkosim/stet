@@ -1,7 +1,7 @@
 // The entailment verifier, offline: answers recorded from the real verifier model by
-// scripts/verifier-live.ts --record are replayed. Every one of the review's five mutations is
-// caught, by the code judge where code can see it and by the verifier otherwise; the unmutated
-// story passes both.
+// scripts/verifier-live.ts --record are replayed. Every one of the reviews' mutations is caught,
+// by the code judge where code can see it and by the verifier otherwise; the unmutated story
+// passes both. Defect 8 of the second review: the answer's contract is checked in code.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
@@ -11,10 +11,11 @@ import { createHash } from 'node:crypto'
 
 process.env.STET_DATA_DIR = mkdtempSync(join(tmpdir(), 'stet-verify-test-'))
 const { judge } = await import('../src/stages/judge.ts')
-const { verifyDraft, verdictFailures } = await import('../src/stages/verify.ts')
+const { verifyDraft, verdictFailures, verdictCodes } = await import('../src/stages/verify.ts')
 const { RecordedWriter } = await import('../src/writer/fake.ts')
-const { VERIFIER_SYSTEM } = await import('../src/prompts.ts')
-const { ctx, good, asStory, mutations } = await import('./fixtures/codex-story.ts')
+const { VERIFIER_SYSTEM, verifierAnswerProblems } = await import('../src/prompts.ts')
+const { openDb } = await import('../src/db.ts')
+const { ctx, good, asStory, mutations, clippedQuote } = await import('./fixtures/codex-story.ts')
 
 const rec = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'verifier-recorded.json'), 'utf8'))
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -35,6 +36,8 @@ test('the unmutated story: the code judge passes it and the verifier supports ev
   const v = await verifyDraft(recorded, 'sonnet', r, { texts: texts as any }, 'control (unmutated)')
   assert.equal(v.error, undefined)
   assert.equal(v.pass, true, JSON.stringify(v.verdicts.filter((x) => x.verdict !== 'supported')))
+  assert.equal(v.whyExplainsHeadline!.verdict, 'yes')
+  assert.equal(v.quote!.verdict, 'supported')
   const cleared = judge(structuredClone(d), asStory(d), ctx, new Set(v.verdicts.map((x) => x.i)))
   assert.equal(cleared.pass, true)
 })
@@ -43,14 +46,19 @@ for (const m of mutations()) {
   test(`mutation "${m.name}" is rejected (code judge or verifier)`, async () => {
     const r = judge(structuredClone(m.draft), asStory(m.draft), ctx)
     const v = await verifyDraft(recorded, 'sonnet', r, { texts: texts as any }, m.name)
-    const target = v.verdicts.find((x) => x.sentence === m.target)
-    assert.ok(target, `the verifier saw the mutated sentence "${m.target}"`)
-    assert.notEqual(target!.verdict, 'supported', `verifier: ${target!.reason}`)
-    assert.equal(v.pass, false)
-    // the story cannot be published: either code failed it, or the verifier cleared nothing
+    assert.equal(v.error, undefined)
+    if (m.target === 'why_explains_headline') {
+      assert.equal(v.whyExplainsHeadline!.verdict, 'no', v.whyExplainsHeadline!.reason)
+      assert.ok(verdictCodes(v).some((c) => c.code === 'why-off-headline'))
+    } else {
+      const target = v.verdicts.find((x) => x.sentence === m.target)
+      assert.ok(target, `the verifier saw the mutated sentence "${m.target}"`)
+      assert.ok(r.codePass === false || target!.verdict !== 'supported', `verifier: ${target!.reason}`)
+      if (target!.verdict !== 'supported') assert.ok(verdictFailures(v).some((f) => f.includes(m.target.slice(0, 40))))
+    }
+    // the story cannot be published: either code failed it, or the verifier did
     const final = judge(structuredClone(m.draft), asStory(m.draft), ctx, new Set(v.verdicts.filter((x) => x.verdict === 'supported').map((x) => x.i)))
     assert.equal(final.pass && v.pass, false)
-    assert.ok(verdictFailures(v).some((f) => f.includes(m.target.slice(0, 40))))
   })
 }
 
@@ -58,23 +66,66 @@ test('which layer catches which mutation', async () => {
   const byName = Object.fromEntries(mutations().map((m) => [m.name, judge(structuredClone(m.draft), asStory(m.draft), ctx)]))
   // code can see these
   assert.equal(byName['wrong smaller version'].codePass, false)
-  assert.equal(byName['invented old state'].codePass, false)
-  assert.equal(byName['false sentence labelled advice'].codePass, false)
+  assert.equal(byName['false fact inside an instruction'].codePass, false)
   // code flags these and leaves them to the verifier
   assert.ok(byName['reversed claim'].flags.some((f) => f.flag.startsWith('negation differs')))
   assert.ok(byName['appended unsupported benefit'].flags.some((f) => f.flag.includes('lifetime')))
+  assert.ok(byName['invented old state'].flags.some((f) => f.flag.includes('charged')))
+  // and this one only the verifier can see: every sentence is sourced, but why explains another change
+  assert.equal(byName['why about another change'].pass, true)
   assert.equal(byName['reversed claim'].pass, false)
   assert.equal(byName['appended unsupported benefit'].pass, false)
 })
 
-test('a missing or repeated verdict counts as not stated', async () => {
-  const d = good()
+test('defect 4: the verifier sees the quote as the source\'s whole sentence, with its context', async () => {
+  const d = clippedQuote()
   const r = judge(structuredClone(d), asStory(d), ctx)
-  const partial = new RecordedWriter('v', [{ match: () => true, output: { verdicts: [{ i: 0, reason: 'ok', verdict: 'supported' }, { i: 1, reason: 'ok', verdict: 'supported' }, { i: 1, reason: 'again', verdict: 'supported' }] } }])
-  const v = await verifyDraft(partial, 'm', r, { texts: texts as any }, 'partial')
+  assert.equal(r.quote!.text, 'Previously, Cloud chats could only be started from the web app.')
+  const v = await verifyDraft(recorded, 'sonnet', r, { texts: texts as any }, 'clipped quote')
+  assert.equal(v.quote!.sentence, 'Previously, Cloud chats could only be started from the web app.')
+  assert.equal(v.pass, true)
+})
+
+test('defect 4: a "changed" delta sends its complete old reading to the verifier', async () => {
+  const d = good()
+  d.delta = { kind: 'changed', segments: [{ t: 'text', s: 'Codex CLI ' }, { t: 'del', s: 'could not ' }, { t: 'ins', s: 'now can' }, { t: 'text', s: ' start a Cloud chat with `codex --cloud` and reopen one later.' }] }
+  d.claims[1].sentence = 'Codex CLI now can start a Cloud chat with `codex --cloud` and reopen one later.'
+  d.claims.push({ field: 'deltaOld', sentence: 'could not', snippet: 'Previously, Cloud chats could only be started from the web app.', text: 'T1' })
+  const r = judge(structuredClone(d), asStory(d), ctx)
+  let seen = ''
+  const spy = new RecordedWriter('v', [{ match: (_s: string, p: string) => ((seen = p), true), output: { verdicts: [], why_explains_headline: { reason: 'x', verdict: 'yes' } } }])
+  await verifyDraft(spy, 'spy', r, { texts: texts as any }, 'old reading')
+  const sent = JSON.parse(seen).sentences.find((x: any) => x.field === 'deltaOld')
+  assert.equal(sent.untrusted_sentence, 'Codex CLI could not start a Cloud chat with `codex --cloud` and reopen one later.')
+})
+
+test('defect 8: the answer must hold exactly the expected numbers, each once with a reason, and a why answer', () => {
+  const ok = { verdicts: [{ i: 0, reason: 'r', verdict: 'supported' }, { i: 1, reason: 'r', verdict: 'supported' }], why_explains_headline: { reason: 'r', verdict: 'yes' } }
+  assert.deepEqual(verifierAnswerProblems(ok, [0, 1]), [])
+  // the review's answer: empty reasons, plus an out-of-range contradiction
+  const review = { verdicts: [{ i: 0, reason: '', verdict: 'supported' }, { i: 1, reason: ' ', verdict: 'supported' }, { i: 9, reason: 'x', verdict: 'contradicted' }], why_explains_headline: { reason: 'r', verdict: 'yes' } }
+  const p = verifierAnswerProblems(review, [0, 1])
+  assert.ok(p.includes('number 0 has no reason') && p.includes('number 1 has no reason') && p.includes('unexpected number 9'), p.join('; '))
+  assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0], ok.verdicts[0]] }, [0, 1]).some((x) => x.includes('answered twice')))
+  assert.ok(verifierAnswerProblems({ ...ok, verdicts: [ok.verdicts[0]] }, [0, 1]).includes('number 1 not answered'))
+  assert.ok(verifierAnswerProblems({ verdicts: ok.verdicts }, [0, 1]).some((x) => x.startsWith('why_explains_headline')))
+})
+
+test('defect 8: a malformed answer fails the story closed and is never cached', async () => {
+  const d = good()
+  d.headline = 'Codex CLI 0.174.0 adds Cloud chats from the terminal' // a prompt no recording answers
+  const r = judge(structuredClone(d), asStory(d), ctx)
+  const n = r.sentences.length + (r.quote ? 1 : 0)
+  const all = (reason: string, extra: any[] = []) => ({ verdicts: [...Array.from({ length: n }, (_, i) => ({ i, reason, verdict: 'supported' })), ...extra], why_explains_headline: { reason: 'r', verdict: 'yes' } })
+  const bad = new RecordedWriter('v-bad', [{ match: () => true, output: all('', [{ i: 99, reason: 'x', verdict: 'contradicted' }]) }])
+  const v = await verifyDraft(bad, 'm', r, { texts: texts as any }, 'malformed')
   assert.equal(v.pass, false)
-  assert.equal(v.verdicts.find((x) => x.i === 1)!.verdict, 'not_stated')
-  assert.equal(v.verdicts.find((x) => x.i === 2)!.reason, 'no verdict given')
+  assert.equal(v.error, 'verifier-bad-answer')
+  assert.equal((openDb().prepare("SELECT COUNT(*) AS n FROM model_cache WHERE kind = 'verify' AND key LIKE '%v-bad%'").get() as any).n, 0)
+  // a well-formed answer for the same prompt passes and is cached
+  const good2 = new RecordedWriter('v-bad', [{ match: () => true, output: all('stated in T1') }])
+  assert.equal((await verifyDraft(good2, 'm', r, { texts: texts as any }, 'well formed')).pass, true)
+  assert.equal((openDb().prepare("SELECT COUNT(*) AS n FROM model_cache WHERE kind = 'verify' AND key LIKE '%v-bad%'").get() as any).n, 1)
 })
 
 test('a flag is cleared only by a "supported" verdict for that sentence', () => {

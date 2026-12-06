@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { openDb } from './db.ts'
 import { paths } from './config.ts'
 import { fetchFullText } from './fullText.ts'
-import { sha256, writeAtomic } from './util.ts'
+import { sha256, writeAtomic, permalink } from './util.ts'
 import type { ItemRow } from './items.ts'
 import type { Item, Source } from './types.ts'
 
@@ -144,6 +144,16 @@ export function dateWords(iso: string | null, precision?: string | null): string
   return null
 }
 
+/** A date for a prompt, in words, with its precision and meaning; never a bare ISO string. */
+export function dateLabel(iso: string | null, precision: string | null): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return 'unknown'
+  const d = new Date(iso)
+  if (precision === 'lastmod') return `unknown (the sitemap says the page was last modified ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}; not a publication date)`
+  if (precision === 'month') return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} (month only, no day given)`
+  if (precision === 'day') return `${dateWords(iso, 'day')} (day only)`
+  return `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
 /** A publication date the edition may carry: only a real time or day, never a month or a sitemap lastmod. */
 export function publishedForEdition(iso: string | null, precision: string | null): string | undefined {
   if (!iso || Number.isNaN(Date.parse(iso))) return undefined
@@ -164,6 +174,7 @@ export function withHeader(r: ItemRow, source: Source, rec: TextRec | undefined,
     if (pub) lines.push(`Published: ${pub}`)
   }
   if (r.version) lines.push(`Version: ${r.version}`)
-  lines.push(`URL: ${r.url}`)
+  // the public permalink only: a stored URL from before the permalink policy never reaches a model
+  lines.push(`URL: ${permalink(r.url) ?? r.url}`)
   return `${lines.join('\n')}\n\n${body}`
 }

@@ -1,67 +1,122 @@
-// Runs and publication: findings 6, 7 and 18 of docs/reviews/2026-12-05-codex-pipeline.md.
+// Runs and publication: findings 6, 7 and 18 of docs/reviews/2026-12-05-codex-pipeline.md, and
+// defects 1 and 2 of docs/reviews/2026-12-06-codex-pipeline-2.md.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const DATA = mkdtempSync(join(tmpdir(), 'stet-publish-'))
 process.env.STET_DATA_DIR = DATA
-const { makeCtx, saveStage, loadStage, acquireLock } = await import('../src/run.ts')
+const { makeCtx, saveStage, loadStage, beginStage, acquireLock } = await import('../src/run.ts')
 const { openDb } = await import('../src/db.ts')
 const { noiseStage } = await import('../src/stages/noise.ts')
-const { publishStage, storedEditions, reserveNumber, materialise, readManifest, shortTitle } = await import('../src/stages/publish.ts')
+const { publishStage, reserveNumber, readManifest, loadManifest, recoverPublication, committedNumbers, shortTitle, RecoveryError } = await import('../src/stages/publish.ts')
 const { validateEdition } = await import('../../shared/edition.ts')
+const { validateManifest } = await import('../../shared/manifest.ts')
 const { FakeWriter } = await import('../src/writer/fake.ts')
 const ED = join(DATA, 'editions')
 const db = openDb()
 const w = new FakeWriter(6)
 const ctxAt = (iso: string, runId?: string) => makeCtx({ now: new Date(iso), dry: false, writer: w, runId })
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 
-// ---------- finding 6 ----------
+/** What the app does (shared/manifest.ts): read the manifest, check the digest, validate. */
+function readerView(dir = ED): { number: number; date: string; headlines: string[] } | { error: string } {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
+    if (validateManifest(m).length) return { error: 'manifest invalid' }
+    const b = readFileSync(join(dir, m.edition.file))
+    if (sha(b) !== m.edition.sha256) return { error: 'digest' }
+    const e = JSON.parse(b.toString('utf8'))
+    if (validateEdition(e).length) return { error: validateEdition(e).join('; ') }
+    return { number: e.number, date: e.date, headlines: e.stories.map((s: any) => s.headline) }
+  } catch (err: any) {
+    return { error: String(err?.message ?? err) }
+  }
+}
+
+// ---------- stage lineage (defect 2) ----------
+test('defect 2: a stage records the digests of its inputs; a stage built from an older predecessor is refused', () => {
+  const c = ctxAt('2026-12-05T10:00:00Z')
+  saveStage(c, 'fulltext', { v: 1 })
+  loadStage(c, 'fulltext')
+  saveStage(c, 'edit', { picks: ['a'] })
+  loadStage(c, 'fulltext')
+  loadStage(c, 'edit')
+  saveStage(c, 'write', { from: 'edit 1' })
+  loadStage(c, 'edit')
+  loadStage(c, 'write')
+  saveStage(c, 'judge', { j: 1 })
+  assert.deepEqual(loadStage(c, 'judge'), { j: 1 })
+  // edit is rerun by hand without the stages after it: judge (through write) is now refused
+  c.reads = {}
+  saveStage(c, 'edit', { picks: ['b'] })
+  assert.throws(() => loadStage(c, 'judge'), /built from an earlier "edit" output/)
+  assert.throws(() => loadStage(c, 'write'), /built from an earlier "edit" output/)
+})
+
+test('defect 2: rerunning a stage removes its output and everything downstream', () => {
+  const c = ctxAt('2026-12-05T10:00:00Z')
+  for (const s of ['fulltext', 'edit', 'write', 'judge', 'verify']) saveStage(c, s, { s })
+  beginStage(c, 'edit')
+  assert.ok(existsSync(join(c.dir, 'fulltext.json')))
+  for (const s of ['edit', 'write', 'judge', 'verify']) assert.ok(!existsSync(join(c.dir, `${s}.json`)), s)
+})
+
 test('finding 6: stage outputs live under the run id; a stage refuses another run\'s input', () => {
   const a = ctxAt('2026-12-05T10:00:00Z')
   const b = ctxAt('2026-12-05T10:00:00Z')
   assert.notEqual(a.runId, b.runId)
-  assert.notEqual(a.dir, b.dir)
   saveStage(a, 'judge', { stories: ['from A'] })
   assert.throws(() => loadStage(b, 'judge'), /no output in run/)
-  copyFileSync(join(a.dir, 'judge.json'), join(b.dir, 'judge.json')) // a morning file left where an afternoon run looks
+  copyFileSync(join(a.dir, 'judge.json'), join(b.dir, 'judge.json'))
   assert.throws(() => loadStage(b, 'judge'), /belongs to run .*refusing to mix runs/)
   assert.deepEqual(loadStage(a, 'judge'), { stories: ['from A'] })
 })
 
-test('finding 6: one run at a time; a lock left by a dead process is taken over', () => {
-  const release = acquireLock('run-1')
-  assert.throws(() => acquireLock('run-2'), /holds .*one run at a time/)
+// ---------- the lock (defect 2) ----------
+const LOCKER = `
+process.env.STET_DATA_DIR = ${JSON.stringify(DATA)}
+const { acquireLock } = await import(${JSON.stringify(new URL('../src/run.ts', import.meta.url).href)})
+try { acquireLock(process.argv[1]); console.log('got'); } catch (e) { console.log('refused: ' + e.message); process.exit(0) }
+setInterval(() => {}, 1000)
+`
+function locker(id: string): Promise<{ child: ReturnType<typeof spawn>; first: string }> {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', LOCKER, id], { stdio: ['ignore', 'pipe', 'inherit'] })
+  return new Promise((r) => child.stdout!.once('data', (d) => r({ child, first: d.toString().trim() })))
+}
+
+test('defect 2: one run at a time across two real processes; a killed holder leaves no lock behind', async () => {
+  const a = await locker('run-a')
+  assert.equal(a.first, 'got')
+  const b = await locker('run-b')
+  assert.match(b.first, /^refused: another run \(run-a, pid \d+\) holds/)
+  assert.throws(() => acquireLock('run-c'), /another run .*one run at a time/)
+  a.child.kill('SIGKILL')
+  await new Promise((r) => a.child.once('exit', r))
+  // no stale-lock guessing: the operating system dropped the lock with the process
+  const c = await locker('run-c')
+  assert.equal(c.first, 'got')
+  c.child.kill('SIGKILL')
+  await new Promise((r) => c.child.once('exit', r))
+  const release = acquireLock('run-d')
   release()
-  const r2 = acquireLock('run-2')
-  r2()
-  // a stale lock (its process is gone) does not block
-  const dead = spawnSync(process.execPath, ['-e', 'console.log(process.pid)']).stdout.toString().trim()
-  writeFileSync(join(DATA, 'run.lock'), JSON.stringify({ pid: Number(dead), runId: 'old' }))
-  acquireLock('run-3')()
 })
 
-// ---------- finding 7 ----------
-test('finding 7: a damaged dated file is reported, and numbers are reserved by date in the database', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'stet-ed7-'))
-  writeFileSync(join(dir, '2026-12-04.json'), JSON.stringify({ date: '2026-12-04', number: 7 }))
-  writeFileSync(join(dir, '2026-12-05.json'), '{"date":"2026-12-05","number":8,"stor')
-  const s = storedEditions(dir)
-  assert.deepEqual(s.damaged, ['2026-12-05.json'])
-  assert.deepEqual(s.editions, [{ date: '2026-12-04', number: 7 }])
-  db.exec('DELETE FROM editions')
-  db.prepare("INSERT INTO editions (date, number, generated_at, file, hash) VALUES ('2026-12-05', 8, 'x', 'f', 'h')").run()
-  // the database still knows No. 8, so the next date gets 9, never 8 again
-  assert.equal(reserveNumber('2026-12-06', 'r1', 7), 9)
-  assert.equal(reserveNumber('2026-12-06', 'r2', 7), 9, 'a retry of the same date reuses its number')
-  assert.equal(reserveNumber('2026-12-07', 'r3', 12), 13, 'a stored file numbered above the database is respected')
-  db.exec('DELETE FROM editions')
+test('defect 2: twenty processes racing for the lock: exactly one gets it', async () => {
+  const all = await Promise.all(Array.from({ length: 20 }, (_, i) => locker(`race-${i}`)))
+  try {
+    assert.equal(all.filter((x) => x.first === 'got').length, 1, all.map((x) => x.first).join('\n'))
+  } finally {
+    for (const x of all) x.child.kill('SIGKILL')
+    await Promise.all(all.map((x) => (x.child.exitCode === null ? new Promise((r) => x.child.once('exit', r)) : null)))
+  }
 })
 
-// ---------- finding 18, and finding 8's URL count ----------
+// ---------- finding 18: counts from the run's snapshot ----------
 const ins = db.prepare(`INSERT OR REPLACE INTO items (id, source_id, title, url, canonical_url, published, date_precision, first_seen, last_seen, content_hash, summary_text, content_text, inline_is_primary, links, product, version, prerelease, noise, position) VALUES (?, ?, ?, ?, ?, ?, 'time', ?, ?, 'h', NULL, ?, 1, '[]', NULL, NULL, 0, ?, 0)`)
 function seed() {
   for (const s of ['openai-news', 'gh-openai-codex', 'github-changelog']) db.prepare('INSERT OR IGNORE INTO sources (id, first_fetched_at) VALUES (?, ?)').run(s, '2026-12-01T00:00:00Z')
@@ -70,100 +125,238 @@ function seed() {
   ins.run('github-changelog:1', 'github-changelog', 'Hundred', 'https://github.blog/changelog/100%', 'https://github.blog/changelog/100%', '2026-12-05T07:00:00Z', '2026-12-05T09:00:00Z', '2026-12-05T09:00:00Z', 'Body three. '.repeat(40), null)
   ins.run('gh:openai/codex:9', 'gh-openai-codex', 'rust-v0.175.0-alpha.1', 'https://github.com/openai/codex/releases/tag/rust-v0.175.0-alpha.1', 'https://github.com/openai/codex/releases/tag/rust-v0.175.0-alpha.1', '2026-12-05T06:00:00Z', '2026-12-05T09:00:00Z', '2026-12-05T09:00:00Z', '', 'prerelease-flag')
 }
+const WINDOW = [
+  { id: 'openai-news:1', source_id: 'openai-news', canonical_url: 'https://openai.com/a?id=1', noise: null },
+  { id: 'openai-news:2', source_id: 'openai-news', canonical_url: 'https://openai.com/a?id=2', noise: null },
+  { id: 'github-changelog:1', source_id: 'github-changelog', canonical_url: 'https://github.blog/changelog/100%', noise: null },
+  { id: 'gh:openai/codex:9', source_id: 'gh-openai-codex', canonical_url: 'https://github.com/openai/codex/releases/tag/rust-v0.175.0-alpha.1', noise: 'prerelease-flag' },
+]
+const fetchOut = (window = WINDOW) => ({ sources: ['openai-news', 'gh-openai-codex', 'github-changelog'].map((id) => ({ id, ok: true, items: 2, newItems: 0, invalid: 0, ms: 1, capped: false })), window, ok: 3, failed: 0, items: 6, newItems: 0, requests: 3, notModified: 0 })
 
-test('finding 18: counts come from this run\'s own fetch log; finding 8: canonical URLs, no URIError', () => {
+test('finding 18: counts come from the run\'s own snapshot; a later fetch cannot change them', () => {
   seed()
   const a = ctxAt('2026-12-05T12:00:00Z')
-  const log = db.prepare('INSERT INTO fetch_log (run_id, source_id, ok, items, capped) VALUES (?, ?, ?, ?, ?)')
-  for (const s of ['openai-news', 'gh-openai-codex', 'github-changelog']) log.run(a.runId, s, 1, 2, 0)
-  // a later dry fetch that failed must not change run A's numbers
-  log.run('20261205T130000Z-ffffff', 'openai-news', 0, 0, 0)
-  const { out } = noiseStage(a)
-  assert.equal(out.sourcesRead, 3)
-  assert.equal(out.itemsSeen, 4, '?id=1 and ?id=2 are two articles; /100% is counted, not thrown on')
-  assert.equal(out.routine, 1)
-  assert.equal(out.noise.reduce((n, x) => n + x.count, 0), out.routine, 'the noise lines add up to routine')
+  saveStage(a, 'fetch', fetchOut())
+  const first = noiseStage(a).out
+  assert.equal(first.sourcesRead, 3)
+  assert.equal(first.itemsSeen, 4)
+  assert.equal(first.distinctUrls, 4, '?id=1 and ?id=2 are two articles; /100% is counted, not thrown on')
+  assert.equal(first.routine, 1)
+  // a later fetch reclassifies an item and adds one to the window: run A's counts do not move
+  db.prepare("UPDATE items SET noise = 'prerelease-tag' WHERE id = 'openai-news:1'").run()
+  ins.run('openai-news:3', 'openai-news', 'Story three', 'https://openai.com/a?id=3', 'https://openai.com/a?id=3', '2026-12-05T09:00:00Z', '2026-12-05T13:00:00Z', '2026-12-05T13:00:00Z', 'Body. '.repeat(40), null)
+  a.reads = {}
+  const again = noiseStage(a).out
+  assert.deepEqual({ ...again }, { ...first })
+  db.prepare("UPDATE items SET noise = NULL WHERE id = 'openai-news:1'").run()
+  db.prepare("DELETE FROM items WHERE id = 'openai-news:3'").run()
   const b = ctxAt('2026-12-05T12:00:00Z')
-  assert.throws(() => noiseStage(b), /no fetch log/)
+  assert.throws(() => noiseStage(b), /no output in run/)
 })
 
 // ---------- publication through the manifest ----------
-function story(id: string) {
+function story(id: string, headline = 'OpenAI ships story one') {
   return {
-    id, topic: 'Models', headline: 'OpenAI ships story one',
+    id, topic: 'Models', headline,
     delta: { kind: 'added', segments: [{ t: 'text', s: 'OpenAI ' }, { t: 'ins', s: 'now ships story one' }, { t: 'text', s: '.' }] },
     why: 'Why one. Why two.', whatChanged: 'What one. What two.', details: ['Detail one.', 'Detail two.'],
     primary: { name: 'OpenAI news', kind: 'blog', url: 'https://openai.com/a?id=1' }, alsoIn: [], evidence: 'full', readMinutes: 1,
   }
 }
-function stagesFor(ctx: any, title = 'Story two, with a title that goes on for a long while about many things that do not fit') {
-  saveStage(ctx, 'noise', { windowItems: 4, itemsSeen: 4, routine: 1, noise: [{ label: 'openai/codex alpha builds', count: 1 }], sourcesRead: 3 })
-  const cand = (storyId: string, primary: string, t: string) => ({ storyId, primary, title: t, members: [primary], attached: [], versions: [], binding: { itemId: primary, url: `https://openai.com/a?id=${primary.slice(-1)}`, method: 'readability', digest: 'd'.repeat(64), file: 'x.txt', evidence: 'full', chars: 400 } })
-  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', title), cand('s-three', 'github-changelog:1', 'Hundred')] })
-  saveStage(ctx, 'edit', { picks: [{ id: 's-one', by: 'editor' }, { id: 's-three', by: 'editor' }], cuts: { 's-two': 'old-news-roundup' }, model: 'm', cached: false, filled: 0 })
-  const judged = (id: string) => ({ storyId: id, codePass: true, attempts: [{ failures: [], flags: 0, cached: false, model: 'opus-x', ms: 1 }], result: null, story: story(id), draft: null, texts: [], subjects: ['OpenAI'] })
-  saveStage(ctx, 'judge', { stories: [judged('s-one'), judged('s-three')] })
-  saveStage(ctx, 'verify', { model: 'sonnet', calls: 2, stories: [
-    { storyId: 's-one', pass: true, reason: 'verified', rounds: [{ verdicts: [{ i: 0, field: 'headline', sentence: 'x', cites: 'T1', verdict: 'supported', reason: 'ok' }], pass: true, model: 'sonnet-x', cached: false, ms: 1 }], rewrite: null, draft: null, story: story('s-one'), result: null },
-    { storyId: 's-three', pass: false, reason: 'could not verify', rounds: [{ verdicts: [{ i: 0, field: 'headline', sentence: 'x', cites: 'T1', verdict: 'not_stated', reason: 'no' }], pass: false, model: 'sonnet-x', cached: false, ms: 1 }], rewrite: null, draft: null, story: story('s-three'), result: null },
+const cand = (storyId: string, primary: string, t: string, extra: string[] = []) => ({ storyId, primary, title: t, members: [primary, ...extra], attached: [], versions: [], keys: [], score: 1, signals: {}, key: primary, eligible: true, binding: { itemId: primary, url: `https://openai.com/a?id=${primary.slice(-1)}`, method: 'readability', digest: 'd'.repeat(64), file: 'x.txt', evidence: 'full', chars: 400 } })
+/** Every stage publish reads, saved in order with lineage, as the CLI would. */
+function stagesFor(ctx: any, o: { headline?: string; title?: string } = {}) {
+  ctx.reads = {}
+  saveStage(ctx, 'fetch', fetchOut())
+  loadStage(ctx, 'fetch')
+  saveStage(ctx, 'noise', { windowItems: 4, itemsSeen: 4, distinctUrls: 4, routine: 1, noise: [{ label: 'openai/codex alpha builds', count: 1 }], sourcesRead: 3, window: WINDOW })
+  loadStage(ctx, 'noise')
+  // story two and story three merged into one cluster would be one candidate; here they are two,
+  // and a fourth cluster ranked below the editor's list becomes a code-assigned trim
+  saveStage(ctx, 'rank', { clusters: 3, trains: 0, candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', o.title ?? 'Story two, with a title that goes on for a long while about many things that do not fit')], rest: [cand('s-three', 'github-changelog:1', 'Hundred')], hnLookups: 0 })
+  loadStage(ctx, 'rank')
+  saveStage(ctx, 'fulltext', { candidates: [cand('s-one', 'openai-news:1', 'Story one'), cand('s-two', 'openai-news:2', 'Story two, with a title that goes on for a long while about many things that do not fit')], fetched: 2, failed: 0 })
+  loadStage(ctx, 'fulltext')
+  saveStage(ctx, 'edit', { picks: [{ id: 's-one', by: 'editor' }], cuts: { 's-two': 'roundup' }, duplicateOf: {}, model: 'm', cached: false, filled: 0 })
+  loadStage(ctx, 'fulltext')
+  loadStage(ctx, 'edit')
+  saveStage(ctx, 'write', { stories: [], calls: 0, cachedCalls: 0 })
+  loadStage(ctx, 'fulltext')
+  loadStage(ctx, 'write')
+  const judged = (id: string) => ({ storyId: id, codePass: true, attempts: [{ failures: [], flags: 0, cached: false, model: 'opus-x', ms: 1 }], result: null, story: story(id, o.headline), draft: null, texts: [], subjects: ['OpenAI'] })
+  saveStage(ctx, 'judge', { stories: [judged('s-one')] })
+  loadStage(ctx, 'fulltext')
+  loadStage(ctx, 'judge')
+  saveStage(ctx, 'verify', { model: 'sonnet', calls: 1, stories: [
+    { storyId: 's-one', pass: true, reason: 'verified', rounds: [{ verdicts: [{ i: 0, field: 'headline', sentence: 'x', cites: 'T1', verdict: 'supported', reason: 'ok' }], quote: null, whyExplainsHeadline: { verdict: 'yes', reason: 'ok' }, pass: true, model: 'sonnet-x', cached: false, ms: 1 }], rewrite: null, draft: null, story: story('s-one', o.headline), result: null },
   ] })
+  ctx.reads = {}
 }
 
-test('publication: number reserved, archive written, manifest switched, then the app\'s copies; provenance matches', () => {
+test('defect 1: publication writes content-addressed files and switches one manifest; no app copies', () => {
   db.exec('DELETE FROM editions')
   const a = ctxAt('2026-12-05T12:00:00Z')
   stagesFor(a)
   const r = publishStage(a)
   const m = readManifest(ED)!
+  assert.deepEqual(validateManifest(m), [])
   assert.equal(m.runId, a.runId)
   assert.equal(m.number, 1)
-  const latest = JSON.parse(readFileSync(join(ED, 'latest.json'), 'utf8'))
-  assert.deepEqual(validateEdition(latest), [])
-  assert.equal(latest.timezone, 'Asia/Tashkent')
-  assert.equal(readFileSync(join(ED, 'latest.json'), 'utf8'), readFileSync(join(ED, m.edition.file), 'utf8'))
-  assert.equal(readFileSync(join(ED, `${a.date}.json`), 'utf8'), readFileSync(join(ED, m.edition.file), 'utf8'))
-  const prov = JSON.parse(readFileSync(join(ED, `${a.date}.provenance.json`), 'utf8'))
+  assert.deepEqual(m.previous, [])
+  const edBytes = readFileSync(join(ED, m.edition.file))
+  const pvBytes = readFileSync(join(ED, m.provenance.file))
+  assert.equal(m.edition.file, `archive/2026-12-05/${sha(edBytes)}.json`, 'named by its own digest')
+  assert.equal(m.provenance.file, `archive/2026-12-05/${sha(pvBytes)}.provenance.json`)
+  for (const f of ['latest.json', '2026-12-05.json', '2026-12-05.provenance.json']) assert.ok(!existsSync(join(ED, f)), `${f} is not written`)
+  const e = JSON.parse(edBytes.toString())
+  assert.deepEqual(validateEdition(e), [])
+  // every cluster is a story or a trim; the one the editor never saw has the code-assigned reason
+  assert.deepEqual(e.stories.map((s: any) => s.id), ['s-one'])
+  assert.deepEqual(e.trims.map((t: any) => [t.id, t.why]), [['trim-s-two', 'roundup of other items'], ['trim-s-three', 'below the cut on substance']])
+  assert.equal(e.counts.itemsSeen, e.counts.kept + e.counts.cut + e.counts.merged)
+  const prov = JSON.parse(pvBytes.toString())
   assert.equal(prov.runId, a.runId)
-  assert.equal(prov.generatedAt, latest.generatedAt)
-  // only the verified story is published; the other is cut with a fixed reason
-  assert.deepEqual(latest.stories.map((s: any) => s.id), ['s-one'])
-  assert.deepEqual(latest.trims.map((t: any) => t.why).sort(), ['could not verify', 'roundup of older news'])
-  assert.ok(latest.trims.every((t: any) => t.title.length <= 80))
-  assert.equal(latest.counts.cut, latest.trims.length + latest.counts.routine)
+  assert.ok(prov.lineage.verify && prov.lineage.edit, 'provenance names the stage outputs by digest')
   assert.ok(r.line.includes('switched manifest.json'))
+  assert.deepEqual(readerView(), { number: 1, date: '2026-12-05', headlines: ['OpenAI ships story one'] })
 })
 
-test('publication: a same-day rerun keeps the number and switches edition and provenance together', () => {
+test('defect 1: a same-day republish keeps the number and replaces the date\'s entry; nothing earlier is rewritten', () => {
+  const first = readManifest(ED)!
+  const firstBytes = readFileSync(join(ED, first.edition.file))
   const b = ctxAt('2026-12-05T14:00:00Z')
-  stagesFor(b)
+  stagesFor(b, { headline: 'OpenAI ships story one, revised' })
   publishStage(b)
-  const latest = JSON.parse(readFileSync(join(ED, 'latest.json'), 'utf8'))
-  const prov = JSON.parse(readFileSync(join(ED, `${b.date}.provenance.json`), 'utf8'))
-  assert.equal(latest.number, 1)
-  assert.equal(latest.generatedAt, '2026-12-05T14:00:00.000Z')
+  const m = readManifest(ED)!
+  assert.equal(m.number, 1)
+  assert.equal(m.runId, b.runId)
+  assert.deepEqual(m.previous, [], 'a republish of the same date does not add itself to previous')
+  assert.notEqual(m.edition.file, first.edition.file)
+  assert.deepEqual(readFileSync(join(ED, first.edition.file)), firstBytes, 'the earlier pair is still on disk, unchanged')
+  const prov = JSON.parse(readFileSync(join(ED, m.provenance.file), 'utf8'))
   assert.equal(prov.runId, b.runId)
+})
+
+test('defect 1: a run that says what the published edition says leaves the manifest unchanged', () => {
+  const before = readFileSync(join(ED, 'manifest.json'))
+  const c = ctxAt('2026-12-05T15:00:00Z')
+  stagesFor(c, { headline: 'OpenAI ships story one, revised' })
+  const r = publishStage(c)
+  assert.match(r.line, /unchanged/)
+  assert.deepEqual(readFileSync(join(ED, 'manifest.json')), before)
 })
 
 test('publication: an older run finishing last does not replace a newer edition', () => {
   const old = ctxAt('2026-12-05T13:00:00Z')
-  stagesFor(old)
+  stagesFor(old, { headline: 'Older' })
   assert.throws(() => publishStage(old), /newer edition is already published/)
-  assert.equal(JSON.parse(readFileSync(join(ED, 'latest.json'), 'utf8')).generatedAt, '2026-12-05T14:00:00.000Z')
 })
 
-test('publication: a stop after the manifest switch is repaired from the manifest', () => {
-  writeFileSync(join(ED, 'latest.json'), '{"truncat')
-  writeFileSync(join(ED, '2026-12-05.provenance.json'), '{}')
-  const fixed = materialise(ED)
-  assert.deepEqual(fixed.sort(), ['2026-12-05.provenance.json', 'latest.json'])
-  assert.deepEqual(validateEdition(JSON.parse(readFileSync(join(ED, 'latest.json'), 'utf8'))), [])
+test('defect 1: a new date moves the current entry to previous: newest first, one per date, at most 30', () => {
+  for (let d = 6; d <= 40; d++) {
+    const date = new Date(Date.UTC(2026, 11, 5) + (d - 5) * 86400e3)
+    const c = ctxAt(date.toISOString().slice(0, 10) + 'T08:00:00Z')
+    stagesFor(c, { headline: `Story of ${c.date}` })
+    publishStage(c)
+  }
+  const m = readManifest(ED)!
+  assert.equal(m.previous.length, 30)
+  assert.equal(new Set(m.previous.map((p) => p.date)).size, 30)
+  assert.ok(m.previous.every((p, i) => i === 0 || m.previous[i - 1].date > p.date), 'newest first')
+  assert.ok(!m.previous.some((p) => p.date === m.date))
+  assert.equal(m.number, 36)
+  assert.equal(m.previous[0].number, 35)
 })
 
-test('publication: a damaged edition of another date stops publication and is named', () => {
-  writeFileSync(join(ED, '2026-12-03.json'), '{"date":"2026-12-03","num')
-  const c = ctxAt('2026-12-05T15:00:00Z')
+test('defect 1 and finding 7: rebuilding SQLite from the files never renumbers', () => {
+  const m = readManifest(ED)!
+  db.exec('DELETE FROM editions') // the database is lost and rebuilt
+  const files = committedNumbers(ED)
+  // the current date keeps its number, an earlier date keeps its number, a new date gets the next
+  assert.equal(reserveNumber(m.date, 'r', files), m.number)
+  assert.equal(reserveNumber(m.previous[3].date, 'r', files), m.previous[3].number)
+  assert.equal(reserveNumber('2027-02-01', 'r', files), m.number + 1)
+  // recovery puts the committed rows back
+  db.exec('DELETE FROM editions')
+  recoverPublication(ED)
+  const row = db.prepare('SELECT number, hash FROM editions WHERE date = ?').get(m.date) as any
+  assert.equal(row.number, m.number)
+  assert.equal(row.hash, m.edition.sha256)
+})
+
+test('defect 1: an interrupted publication (killed between the archive write and the switch) leaves the reader where it was', async () => {
+  const before = readerView()
+  const manifestBefore = readFileSync(join(ED, 'manifest.json'))
+  const c = ctxAt('2027-01-15T08:00:00Z')
+  stagesFor(c, { headline: 'Never switched' })
+  const pause = join(DATA, 'pause')
+  const script = `
+process.env.STET_DATA_DIR = ${JSON.stringify(DATA)}
+const { makeCtx } = await import(${JSON.stringify(new URL('../src/run.ts', import.meta.url).href)})
+const { publishStage } = await import(${JSON.stringify(new URL('../src/stages/publish.ts', import.meta.url).href)})
+const { FakeWriter } = await import(${JSON.stringify(new URL('../src/writer/fake.ts', import.meta.url).href)})
+publishStage(makeCtx({ now: new Date('2027-01-15T08:00:00Z'), dry: false, writer: new FakeWriter(6), runId: ${JSON.stringify(c.runId)} }))
+`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, STET_PAUSE_BEFORE_SWITCH: pause }, stdio: 'inherit' })
+  while (!existsSync(`${pause}.ready`)) await new Promise((r) => setTimeout(r, 50))
+  const archived = readdirSync(join(ED, 'archive', '2027-01-15'))
+  assert.equal(archived.length, 2, 'both archive files were written')
+  child.kill('SIGKILL')
+  await new Promise((r) => child.once('exit', r))
+  assert.deepEqual(readFileSync(join(ED, 'manifest.json')), manifestBefore, 'the manifest was not switched')
+  assert.deepEqual(readerView(), before, 'the reader sees exactly what it saw before')
+  // the next run recovers and publishes; the orphan pair is simply reused
+  recoverPublication(ED)
+  publishStage(c)
+  assert.deepEqual((readerView() as any).headlines, ['Never switched'])
+  assert.equal(readFileSync(join(ED, readManifest(ED)!.edition.file)).length > 0, true)
+})
+
+test('defect 1: a damaged manifest is a recovery error with a clear message, never skipped', () => {
+  const good = readFileSync(join(ED, 'manifest.json'))
+  writeFileSync(join(ED, 'manifest.json'), '{"schema": 2, "date": "2027-01-15", "num')
+  assert.throws(() => recoverPublication(ED), (e: any) => e instanceof RecoveryError && /manifest\.json is damaged \(not JSON\)/.test(e.message))
+  const m = JSON.parse(good.toString())
+  m.edition.sha256 = 'f'.repeat(64)
+  writeFileSync(join(ED, 'manifest.json'), JSON.stringify(m))
+  assert.throws(() => loadManifest(ED), (e: any) => e instanceof RecoveryError && /does not match its digest/.test(e.message))
+  const c = ctxAt('2027-01-16T08:00:00Z')
   stagesFor(c)
-  assert.throws(() => publishStage(c), /damaged edition file in data\/editions: 2026-12-03\.json/)
+  assert.throws(() => publishStage(c), RecoveryError, 'publication stops too')
+  writeFileSync(join(ED, 'manifest.json'), good)
+})
+
+test('defect 1: an old-layout manifest is migrated; the old app copies are removed once archived', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stet-migrate-'))
+  const ed = readFileSync(join(ED, readManifest(ED)!.edition.file), 'utf8')
+  const d2 = join(dir, 'archive', JSON.parse(ed).date)
+  mkdirSync(d2, { recursive: true })
+  const pv = '{"runId":"r"}\n'
+  writeFileSync(join(d2, 'r.json'), ed)
+  writeFileSync(join(d2, 'r.provenance.json'), pv)
+  for (const f of ['latest.json', '2026-12-06.json']) writeFileSync(join(dir, f), ed)
+  writeFileSync(join(dir, '2026-12-06.provenance.json'), pv)
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ schema: 1, date: JSON.parse(ed).date, number: JSON.parse(ed).number, runId: 'r', generatedAt: JSON.parse(ed).generatedAt, edition: { file: `archive/${JSON.parse(ed).date}/r.json`, sha256: sha(ed) }, provenance: { file: `archive/${JSON.parse(ed).date}/r.provenance.json`, sha256: sha(pv) } }))
+  writeFileSync(join(dir, 'manifest.json.tmp-123-abcd'), 'half')
+  const did = recoverPublication(dir)
+  const m = readManifest(dir)!
+  assert.deepEqual(validateManifest(m), [])
+  assert.equal(m.edition.file, `archive/${JSON.parse(ed).date}/${sha(ed)}.json`)
+  assert.deepEqual(readerView(dir).hasOwnProperty('error'), false)
+  assert.deepEqual(readdirSync(dir).sort(), ['archive', 'manifest.json'])
+  assert.ok(did.some((l) => l.startsWith('migrated')))
+  rmSync(dir, { recursive: true })
+})
+
+test('defect 2: publication refuses picks that are not the judged and verified set', () => {
+  const c = ctxAt('2027-01-17T08:00:00Z')
+  stagesFor(c)
+  // a second pick added to edit after write/judge/verify (by hand, without the lineage):
+  const f = join(c.dir, 'edit.json')
+  const s = JSON.parse(readFileSync(f, 'utf8'))
+  s.data.picks.push({ id: 's-two', by: 'editor' })
+  writeFileSync(f, JSON.stringify(s))
+  assert.throws(() => publishStage(c), /built from an earlier "edit" output|not the picks of this edit/)
 })
 
 test('trim titles are shortened at a word boundary, never rewritten', () => {

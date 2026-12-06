@@ -1,4 +1,4 @@
-// The entailment verifier against the review's five mutations, with the real model.
+// The entailment verifier against the reviews' mutations, with the real model.
 // Usage: node scripts/verifier-live.ts [--record]
 // Each mutated story (and the unmutated one, as a control) goes through the code judge and then
 // the verifier (config/edition.json verifierModel). A mutation counts as caught when the code
@@ -17,7 +17,7 @@ const { verifyDraft } = await import('../src/stages/verify.ts')
 const { ClaudeCliWriter } = await import('../src/writer/claudeCli.ts')
 const { loadEditionConfig } = await import('../src/config.ts')
 const { VERIFIER_SYSTEM } = await import('../src/prompts.ts')
-const { ctx, good, asStory, mutations } = await import('../test/fixtures/codex-story.ts')
+const { ctx, good, asStory, mutations, clippedQuote } = await import('../test/fixtures/codex-story.ts')
 
 const cfg = loadEditionConfig()
 const recording: { name: string; promptSha: string; output: object; model: string | null }[] = []
@@ -33,11 +33,12 @@ const verifier = new Recorder({ model: cfg.verifierModel, timeoutSec: cfg.writer
 const texts = Object.entries(ctx.texts).map(([label, body]) => ({ label, role: label === 'T1' ? 'primary source, openai/codex releases (release)' : 'commentary, Simon Willison (post)', body, truncated: false }))
 
 let missed = 0
-const cases = [{ name: 'control (unmutated)', draft: good(), target: '' }, ...mutations()]
+const cases = [{ name: 'control (unmutated)', draft: good(), target: '' }, { name: 'clipped quote (code restores the qualifier)', draft: clippedQuote(), target: '' }, ...mutations()]
 for (const m of cases) {
   const r = judge(structuredClone(m.draft), asStory(m.draft), ctx)
   const v = await verifyDraft(verifier, cfg.verifierModel, r, { texts: texts as any }, m.name)
-  const target = v.verdicts.find((x) => x.sentence === m.target)
+  const w = v.whyExplainsHeadline
+  const target = m.target === 'why_explains_headline' ? (w ? { verdict: w.verdict === 'yes' ? 'supported' : 'not_stated', reason: w.reason } : undefined) : v.verdicts.find((x) => x.sentence === m.target)
   const caughtByCode = !r.codePass
   const caughtByVerifier = !!target && target.verdict !== 'supported'
   const c = verifier.calls.at(-1)
@@ -46,14 +47,15 @@ for (const m of cases) {
     console.log(`${m.name}: code judge ${caughtByCode ? 'REJECTS' : `passes${r.flags.length ? ` (${r.flags.length} flagged)` : ''}`}; verifier says ${target?.verdict ?? v.error ?? 'no verdict'}${target ? ` (${target.reason})` : ''}; ${caughtByCode || caughtByVerifier ? 'caught' : 'MISSED'} [${c?.model}, ${((c?.ms ?? 0) / 1000).toFixed(0)}s, $${(c?.costUsd ?? 0).toFixed(3)}]`)
   } else {
     const bad = v.verdicts.filter((x) => x.verdict !== 'supported')
-    console.log(`${m.name}: code judge ${r.codePass ? 'passes' : 'REJECTS'}; verifier ${v.pass ? 'supports every sentence' : `rejects ${bad.length}: ${bad.map((b) => `"${b.sentence}" ${b.verdict} (${b.reason})`).join('; ')}`} [${c?.model}, ${((c?.ms ?? 0) / 1000).toFixed(0)}s]`)
+    if (!v.pass) missed++
+    console.log(`${m.name}: code judge ${r.codePass ? 'passes' : 'REJECTS'}; verifier ${v.pass ? 'supports every sentence' : `rejects ${bad.length}: ${bad.map((b) => `"${b.sentence}" ${b.verdict} (${b.reason})`).join('; ')}${v.error ? ` ${v.error}` : ''}`}; why ${w?.verdict ?? '?'} (${w?.reason ?? ''}); quote "${r.quote?.text ?? ''}" ${v.quote?.verdict ?? 'none'} (${v.quote?.reason ?? ''}) [${c?.model}, ${((c?.ms ?? 0) / 1000).toFixed(0)}s, $${(c?.costUsd ?? 0).toFixed(3)}]`)
   }
 }
 if (process.argv.includes('--record')) {
   const f = join(import.meta.dirname, '..', 'test', 'fixtures', 'verifier-recorded.json')
-  writeFileSync(f, JSON.stringify({ note: 'Recorded by scripts/verifier-live.ts --record: the verifier model answering for the review fixture and its five mutations. Replayed by test/verify.test.ts.', system: createHash('sha256').update(VERIFIER_SYSTEM).digest('hex'), answers: recording }, null, 1) + '\n')
+  writeFileSync(f, JSON.stringify({ note: 'Recorded by scripts/verifier-live.ts --record: the verifier model answering for the review fixture, its clipped quote and its mutations. Replayed by test/verify.test.ts.', system: createHash('sha256').update(VERIFIER_SYSTEM).digest('hex'), answers: recording }, null, 1) + '\n')
   console.log(`recorded ${recording.length} answers to ${f}`)
 }
 rmSync(scratch, { recursive: true, force: true })
-console.log(missed ? `${missed} mutation(s) missed` : 'all five mutations caught')
+console.log(missed ? `${missed} case(s) not as expected` : 'every mutation caught; the controls pass')
 process.exit(missed ? 1 : 0)

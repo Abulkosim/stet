@@ -3,37 +3,38 @@
 // run goes on. Items are validated before they reach SQLite; each source is stored in its own
 // transaction, so one bad item fails its own source and nothing else.
 // Items are upserted: first_seen never moves; edited content updates the hash.
+// A source's items, its state row and its fetch-log row are written in one transaction; if any
+// of it fails, the transaction rolls back, a fixed failure is recorded for that source on its
+// own, and the loop goes on to the next source.
+// At the end the stage snapshots the run's window (id, source, canonical URL, noise class): the
+// counts of this run are computed from that snapshot, never again from the mutable item rows.
 import { openDb, tx } from '../db.ts'
 import { fetchSource } from '../fetchSource.ts'
 import { httpStats, saveMeta } from '../http.ts'
-import { isHttpUrl } from '../util.ts'
+import { itemProblem } from '../itemCheck.ts'
+import { windowItems } from '../items.ts'
 import type { RunCtx } from '../run.ts'
 import type { Item, SourceResult } from '../types.ts'
 
+export { itemProblem }
+
+/** One item of the run's window as it was counted. */
+export interface WindowSnap {
+  id: string
+  source_id: string
+  canonical_url: string
+  noise: string | null
+}
+
 export interface FetchOut {
   sources: { id: string; ok: boolean; status?: number; notModified?: boolean; error?: string; items: number; newItems: number; invalid: number; ms: number; capped: boolean }[]
+  window: WindowSnap[] // the run's window, snapshotted after the fetch
   ok: number
   failed: number
   items: number
   newItems: number
   requests: number
   notModified: number
-}
-
-const PRECISIONS = new Set(['time', 'day', 'month', 'lastmod'])
-
-/** Why an item cannot be stored, or null. Checked before any value is bound. */
-export function itemProblem(it: Item): string | null {
-  if (!it || typeof it !== 'object') return 'not an object'
-  if (typeof it.id !== 'string' || !it.id) return 'no id'
-  if (typeof it.title !== 'string') return 'no title'
-  if (!isHttpUrl(it.url)) return 'no http(s) url'
-  if (typeof it.canonicalUrl !== 'string' || !it.canonicalUrl) return 'no canonical url'
-  if (it.published != null && (typeof it.published !== 'string' || Number.isNaN(Date.parse(it.published)))) return 'bad published date'
-  if (it.datePrecision != null && !PRECISIONS.has(it.datePrecision)) return 'bad date precision'
-  for (const k of ['summaryText', 'contentText', 'product', 'version', 'noise', 'contentHash'] as const) if (it[k] != null && typeof it[k] !== 'string') return `bad ${k}`
-  if (it.links != null && !Array.isArray(it.links)) return 'bad links'
-  return null
 }
 
 /** Store one source's result in its own transaction. Returns what happened; never throws. */
@@ -61,6 +62,20 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
     error = `no valid items (${invalid} invalid)`
   }
   const capped = src?.method === 'github-api' && r.items.length >= 30
+  // the source summary comes from the valid items, never from the parser's raw values
+  const newest = valid.map((i) => i.published).filter((p): p is string => typeof p === 'string').sort().at(-1) ?? null
+  const status = Number.isInteger(r.http?.status) ? r.http!.status : null
+  const notModified = r.http?.notModified ? 1 : 0
+  const ms = Number.isFinite(r.ms) ? Math.round(r.ms) : null
+  const writeState = (okNow: boolean, err: string | null, count: number, fresh: number) => {
+    db.prepare(
+      `UPDATE sources SET first_fetched_at = COALESCE(first_fetched_at, CASE WHEN ? THEN ? END), last_run_id = ?, last_ok_at = CASE WHEN ? THEN ? ELSE last_ok_at END,
+       last_status = ?, last_error = ?, consecutive_failures = CASE WHEN ? THEN 0 ELSE consecutive_failures + 1 END, item_count = ?, newest = COALESCE(?, newest) WHERE id = ?`,
+    ).run(okNow ? 1 : 0, now, ctx.runId, okNow ? 1 : 0, now, status, err, okNow ? 1 : 0, count, okNow ? newest : null, r.id)
+    db.prepare(`INSERT OR REPLACE INTO fetch_log (run_id, source_id, ok, status, not_modified, error, ms, items, new_items, capped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      ctx.runId, r.id, okNow ? 1 : 0, status, notModified, err, ms, count, fresh, capped ? 1 : 0,
+    )
+  }
   try {
     tx(() => {
       const exists = db.prepare('SELECT 1 FROM items WHERE id = ?')
@@ -69,6 +84,7 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
       const update = db.prepare(`UPDATE items SET title = ?, url = ?, canonical_url = ?, published = COALESCE(?, published), date_precision = COALESCE(?, date_precision), last_seen = ?, content_hash = ?,
         summary_text = ?, content_text = ?, inline_is_primary = ?, links = ?, product = ?, version = ?, prerelease = ?, noise = ?, position = ? WHERE id = ? AND source_id = ?`)
       valid.forEach((it, pos) => {
+        it.id = keepAssignedId(it, r.id, seen)
         const row = [it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos] as const
         if (exists.get(it.id)) update.run(...row, it.id, r.id)
         else {
@@ -76,21 +92,39 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
           insert.run(it.id, r.id, it.title, it.url, it.canonicalUrl, it.published ?? null, it.datePrecision ?? null, now, now, it.contentHash ?? null, it.summaryText ?? null, it.contentText ?? null, it.inlineIsPrimary ? 1 : 0, JSON.stringify(it.links ?? []), it.product ?? null, it.version ?? null, it.prerelease ? 1 : 0, it.noise ?? null, pos)
         }
       })
+      writeState(ok, error ?? null, valid.length, newItems)
     })
   } catch (e: any) {
+    // rolled back: nothing of this source was stored. Record a fixed failure on its own.
     ok = false
     newItems = 0
-    error = `store failed: ${String(e?.code ?? e?.name ?? 'error')}`
+    error = `store failed: ${String(e?.code ?? e?.name ?? 'error').replace(/[^\w-]/g, '').slice(0, 40)}`
+    try {
+      tx(() => writeState(false, error!, 0, 0))
+    } catch {}
   }
-  // the source's state and this run's fetch log, recorded whether the items were stored or not
-  db.prepare(
-    `UPDATE sources SET first_fetched_at = COALESCE(first_fetched_at, CASE WHEN ? THEN ? END), last_run_id = ?, last_ok_at = CASE WHEN ? THEN ? ELSE last_ok_at END,
-     last_status = ?, last_error = ?, consecutive_failures = CASE WHEN ? THEN 0 ELSE consecutive_failures + 1 END, item_count = ?, newest = ? WHERE id = ?`,
-  ).run(ok ? 1 : 0, now, ctx.runId, ok ? 1 : 0, now, r.http?.status ?? null, error ?? null, ok ? 1 : 0, valid.length, r.newestDate, r.id)
-  db.prepare(`INSERT OR REPLACE INTO fetch_log (run_id, source_id, ok, status, not_modified, error, ms, items, new_items, capped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    ctx.runId, r.id, ok ? 1 : 0, r.http?.status ?? null, r.http?.notModified ? 1 : 0, error ?? null, r.ms, valid.length, newItems, capped ? 1 : 0,
-  )
-  return { id: r.id, ok, status: r.http?.status, notModified: r.http?.notModified, error, items: valid.length, newItems, invalid, ms: r.ms, capped }
+  return { id: r.id, ok, status: status ?? undefined, notModified: !!notModified, error, items: ok ? valid.length : 0, newItems, invalid, ms: ms ?? 0, capped }
+}
+
+/**
+ * A markdown entry keeps the id it was first stored under. One with an explicit anchor is found
+ * by its URL (the anchor); one whose id came from its heading text, when only its heading
+ * changed, by its body: same source, same date, same body hash.
+ */
+function keepAssignedId(it: Item & { idFrom?: string }, sourceId: string, batch: Set<string>): string {
+  const from = it.idFrom
+  delete it.idFrom
+  if (from !== 'heading' && from !== 'anchor') return it.id
+  const db = openDb()
+  if (db.prepare('SELECT 1 FROM items WHERE id = ?').get(it.id)) return it.id
+  if (from === 'anchor') {
+    // the anchor is in the URL: an entry stored before anchors were preferred keeps its id
+    const byUrl = db.prepare('SELECT id FROM items WHERE source_id = ? AND url = ? ORDER BY first_seen LIMIT 1').get(sourceId, it.url) as any
+    return byUrl?.id && !batch.has(byUrl.id) ? byUrl.id : it.id
+  }
+  if (!it.contentHash) return it.id
+  const prev = db.prepare('SELECT id FROM items WHERE source_id = ? AND content_hash = ? AND COALESCE(published, \'\') = ? ORDER BY first_seen LIMIT 1').get(sourceId, it.contentHash, it.published ?? '') as any
+  return prev?.id && !batch.has(prev.id) ? prev.id : it.id
 }
 
 export async function fetchStage(ctx: RunCtx) {
@@ -100,19 +134,26 @@ export async function fetchStage(ctx: RunCtx) {
   saveMeta()
   const ins = db.prepare('INSERT INTO sources (id) VALUES (?) ON CONFLICT(id) DO NOTHING')
   for (const s of ctx.sources) ins.run(s.id)
-  const out: FetchOut = { sources: [], ok: 0, failed: 0, items: 0, newItems: 0, requests: httpStats.requests - before.requests, notModified: httpStats.notModified - before.notModified }
+  const out: FetchOut = { sources: [], window: [], ok: 0, failed: 0, items: 0, newItems: 0, requests: httpStats.requests - before.requests, notModified: httpStats.notModified - before.notModified }
   for (const r of results) {
-    const s = storeSource(ctx, r)
+    let s: FetchOut['sources'][number]
+    try {
+      s = storeSource(ctx, r)
+    } catch (e: any) {
+      // storeSource records its own failures; this only guards the loop
+      s = { id: String(r?.id ?? 'unknown'), ok: false, error: 'store failed', items: 0, newItems: 0, invalid: 0, ms: 0, capped: false }
+    }
     out.sources.push(s)
     if (s.ok) out.ok++
     else out.failed++
     out.items += s.items
     out.newItems += s.newItems
   }
+  out.window = windowItems(ctx).map((r) => ({ id: r.id, source_id: r.source_id, canonical_url: r.canonical_url, noise: r.noise }))
   const failed = out.sources.filter((s) => !s.ok).map((s) => `${s.id} (${s.error})`)
   const invalid = out.sources.reduce((n, s) => n + s.invalid, 0)
   return {
     out,
-    line: `${out.ok}/${ctx.sources.length} sources ok, ${out.items} items (${out.newItems} new${invalid ? `, ${invalid} invalid dropped` : ''}), ${out.requests} requests, ${out.notModified} answered 304${failed.length ? `; failed: ${failed.join(', ')}` : ''}`,
+    line: `${out.ok}/${ctx.sources.length} sources ok, ${out.items} items (${out.newItems} new${invalid ? `, ${invalid} invalid dropped` : ''}), ${out.requests} requests, ${out.notModified} answered 304, ${out.window.length} items in the window${failed.length ? `; failed: ${failed.join(', ')}` : ''}`,
   }
 }

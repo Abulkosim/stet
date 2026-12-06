@@ -17,10 +17,10 @@ export class FakeWriter implements Writer {
     const msg = JSON.parse(prompt)
     if (schema.properties.picks) {
       const ids: string[] = schema.properties.picks.items.properties.id.enum
-      return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'ranked-lower' })) }
+      return { picks: ids.slice(0, this.depth).map((id) => ({ id })), cuts: ids.slice(this.depth).map((id) => ({ id, reason: 'below-cut', duplicate_of: '', overlap: '' })), closest_cut: { id: ids[this.depth] ?? ids[0], why_it_lost: 'dry run' } }
     }
     if (schema.properties.verdicts) {
-      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })) }
+      return { verdicts: msg.sentences.map((s: any) => ({ i: s.i, verdict: 'supported', reason: 'dry run' })), why_explains_headline: { reason: 'dry run', verdict: 'yes' } }
     }
     const topics: string[] = schema.properties.topic.enum
     const subject: string = msg.subject_names?.[0] ?? 'It'
@@ -43,7 +43,7 @@ export class FakeWriter implements Writer {
       whatChanged: what.join(' '),
       why: why.join(' '),
       details,
-      quote: { text: '', source: '' },
+      quote: { text: '', label: '' },
       claims: [
         claim('headline', headline, `Title: ${title}`.slice(0, 200)),
         claim('delta', `${subject} published an update.`, pubLine || `Title: ${title}`.slice(0, 200)),

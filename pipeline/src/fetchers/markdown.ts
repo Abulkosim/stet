@@ -144,22 +144,33 @@ export function parseMarkdown(md: string, source: Source): Item[] {
       version,
       contentHash: sha1(bodyText).slice(0, 12),
       _headingIsTitle: !isVersioned && title === mdToText(headingClean),
-    } as Item & { _headingIsTitle?: boolean })
+      _anchor: explicitId,
+    } as Item & { _headingIsTitle?: boolean; _anchor?: string })
   }
-  // Identity: version > (month + heading title) > (date + ordinal counted from the bottom).
+  // Identity: version > the entry's explicit anchor ({% id="..." %}) > (month + heading title,
+  // kept across heading edits by the fetch stage through the body hash) > (date + ordinal
+  // counted from the bottom).
   // Counting from the bottom keeps ids stable when new entries are added on top of the same date.
   const byDate = new Map<string, number>()
   for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i] as Item & { _headingIsTitle?: boolean }
+    const it = items[i] as Item & { _headingIsTitle?: boolean; _anchor?: string; idFrom?: string }
     const day = (it.published ?? 'nodate').slice(0, 10)
     if (it.version) it.id = `${source.id}:v${it.version}`
-    else if (it._headingIsTitle) it.id = `${source.id}:${day.slice(0, 7)}:${slugify(it.title)}`
+    else if (it._anchor) {
+      it.id = `${source.id}:#${it._anchor}`
+      it.idFrom = 'anchor'
+    }
+    else if (it._headingIsTitle) {
+      it.id = `${source.id}:${day.slice(0, 7)}:${slugify(it.title)}`
+      it.idFrom = 'heading'
+    }
     else {
       const n = byDate.get(day) ?? 0
       byDate.set(day, n + 1)
       it.id = `${source.id}:${day}:${n}`
     }
     delete it._headingIsTitle
+    delete it._anchor
   }
   return items
 }

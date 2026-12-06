@@ -2,17 +2,30 @@
 // place to keep its output so the next stage (or a later `--stage=<name>` run) can read it.
 //
 // Every run has a unique id. Its stage outputs live under data/runs/<date>/<run id>/ and each
-// carries the run id; a stage refuses input written by another run. One run at a time: a lock
-// file in the data folder, taken before anything is read or written.
-import { readFileSync, existsSync, mkdirSync, openSync, writeSync, closeSync, unlinkSync } from 'node:fs'
+// carries the run id; a stage refuses input written by another run.
+//
+// Lineage: each stage output records the sha256 of every predecessor output it read. Loading a
+// stage checks those digests against the files on disk, all the way up: an output built from a
+// predecessor that has since been rerun is refused. Rerunning a stage first removes its own
+// output and every output downstream of it, so nothing can join a new edit to an old verify.
+//
+// One run at a time: an OS-held lock (an exclusive SQLite transaction on data/run.lock.db,
+// released by the operating system when the process ends, however it ends). There is no lock
+// file to half-write and no stale-lock guessing. It is held from before anything is read until
+// after publication.
+import { readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { paths, DATA_DIR, loadSources, loadTopics, loadEditionConfig, localDate, type EditionConfig, type Topic } from './config.ts'
-import { writeAtomic } from './util.ts'
+import { writeAtomic, sha256 } from './util.ts'
 import type { Source } from './types.ts'
 import type { Writer } from './writer/writer.ts'
 
 export { writeAtomic }
+
+/** The stages in order. Rerunning one invalidates the ones after it. */
+export const STAGE_ORDER = ['sources', 'fetch', 'noise', 'merge', 'rank', 'fulltext', 'edit', 'write', 'judge', 'verify', 'publish'] as const
 
 export interface RunCtx {
   runId: string
@@ -27,6 +40,7 @@ export interface RunCtx {
   writer: Writer
   verifier: Writer // the entailment verifier: same interface, its own model
   dir: string // data/runs/<date>/<run id>/ (data/runs/<date>/dry/<run id>/ for dry runs)
+  reads: Record<string, string> // stage -> sha256 of the output file read by the running stage
 }
 
 /** A new run id: sortable by start time, unique even for two runs in the same millisecond. */
@@ -60,6 +74,7 @@ export function makeCtx(opts: { now?: Date; dry: boolean; writer: Writer; verifi
     writer: opts.writer,
     verifier: opts.verifier ?? opts.writer,
     dir,
+    reads: {},
   }
 }
 
@@ -67,25 +82,60 @@ interface Saved<T> {
   runId: string
   stage: string
   savedAt: string
+  inputs: Record<string, string> // predecessor stage -> sha256 of the output it was built from
   data: T
 }
 
-export function saveStage(ctx: RunCtx, stage: string, data: unknown) {
-  const s: Saved<unknown> = { runId: ctx.runId, stage, savedAt: new Date().toISOString(), data }
-  writeAtomic(join(ctx.dir, `${stage}.json`), JSON.stringify(s, null, 1))
+const stageFile = (ctx: Pick<RunCtx, 'dir'>, stage: string) => join(ctx.dir, `${stage}.json`)
+
+/** Before a stage runs: its old output and everything downstream of it are no longer valid. */
+export function beginStage(ctx: RunCtx, stage: string) {
+  const at = STAGE_ORDER.indexOf(stage as any)
+  const gone = at < 0 ? [stage] : STAGE_ORDER.slice(at)
+  for (const s of gone) {
+    try {
+      unlinkSync(stageFile(ctx, s))
+    } catch {}
+  }
+  ctx.reads = {}
 }
 
-export function loadStage<T>(ctx: RunCtx, stage: string): T {
-  const f = join(ctx.dir, `${stage}.json`)
+export function saveStage(ctx: RunCtx, stage: string, data: unknown) {
+  const s: Saved<unknown> = { runId: ctx.runId, stage, savedAt: new Date().toISOString(), inputs: { ...ctx.reads }, data }
+  ctx.reads = {}
+  writeAtomic(stageFile(ctx, stage), JSON.stringify(s, null, 1))
+}
+
+/** Read and check one stage output and, recursively, the outputs it was built from. */
+function readChecked(ctx: RunCtx, stage: string, seen: Map<string, { digest: string; saved: Saved<unknown> }>): { digest: string; saved: Saved<unknown> } {
+  const have = seen.get(stage)
+  if (have) return have
+  const f = stageFile(ctx, stage)
   if (!existsSync(f)) throw new Error(`stage "${stage}" has no output in run ${ctx.runId} yet; run it first`)
-  let s: Saved<T>
+  const raw = readFileSync(f)
+  let s: Saved<unknown>
   try {
-    s = JSON.parse(readFileSync(f, 'utf8'))
+    s = JSON.parse(raw.toString('utf8'))
   } catch {
     throw new Error(`stage "${stage}" output of run ${ctx.runId} is damaged`)
   }
   if (!s || s.runId !== ctx.runId || s.stage !== stage) throw new Error(`stage "${stage}" output belongs to run ${s?.runId ?? 'unknown'}, not to this run ${ctx.runId}; refusing to mix runs`)
-  return s.data
+  if (!s.inputs || typeof s.inputs !== 'object') throw new Error(`stage "${stage}" output of run ${ctx.runId} records no lineage (written before lineage existed); rerun it`)
+  const r = { digest: sha256(raw), saved: s }
+  seen.set(stage, r)
+  for (const [pred, digest] of Object.entries(s.inputs)) {
+    const p = stageFile(ctx, pred)
+    const cur = existsSync(p) ? sha256(readFileSync(p)) : null
+    if (cur !== digest) throw new Error(`stage "${stage}" was built from an earlier "${pred}" output than the one on disk; rerun "${stage}" and what follows it`)
+    readChecked(ctx, pred, seen)
+  }
+  return r
+}
+
+export function loadStage<T>(ctx: RunCtx, stage: string): T {
+  const r = readChecked(ctx, stage, new Map())
+  ctx.reads[stage] = r.digest
+  return r.saved.data as T
 }
 
 /** Record a run so a later `--stage` or `--from` can resume it. */
@@ -113,49 +163,51 @@ export function findRun(date: string, dry: boolean, runId?: string): { runId: st
 }
 
 // ---------- one run at a time ----------
-const LOCK = () => join(DATA_DIR, 'run.lock')
+export const LOCK_DB = () => join(DATA_DIR, 'run.lock.db')
+const INFO = () => join(DATA_DIR, 'run.lock')
+let lockDb: DatabaseSync | null = null
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (e: any) {
-    return e?.code === 'EPERM'
-  }
+export function lockHeld(): boolean {
+  return lockDb !== null
 }
 
-/** Take the run lock or throw. A lock left by a process that no longer exists is taken over. */
+/**
+ * Take the run lock or throw. The lock is an exclusive transaction on data/run.lock.db: the
+ * operating system holds it for this process and drops it when the process ends, so a crashed
+ * run never leaves a lock behind and a second process can never see a half-taken one.
+ * data/run.lock only says who holds it, for the error message; nothing decides on it.
+ */
 export function acquireLock(runId: string): () => void {
+  if (lockDb) throw new Error('this process already holds the run lock')
   mkdirSync(DATA_DIR, { recursive: true })
-  for (let i = 0; i < 2; i++) {
+  const db = new DatabaseSync(LOCK_DB())
+  try {
+    db.exec('PRAGMA busy_timeout = 0')
+    db.exec('BEGIN EXCLUSIVE')
+  } catch (e: any) {
+    db.close()
+    let who = ''
     try {
-      const fd = openSync(LOCK(), 'wx')
-      writeSync(fd, JSON.stringify({ pid: process.pid, runId, at: new Date().toISOString() }))
-      closeSync(fd)
-      let held = true
-      const release = () => {
-        if (!held) return
-        held = false
-        try {
-          const cur = JSON.parse(readFileSync(LOCK(), 'utf8'))
-          if (cur.pid === process.pid && cur.runId === runId) unlinkSync(LOCK())
-        } catch {}
-      }
-      process.on('exit', release)
-      return release
-    } catch (e: any) {
-      if (e?.code !== 'EEXIST') throw e
-      let cur: any = null
-      try {
-        cur = JSON.parse(readFileSync(LOCK(), 'utf8'))
-      } catch {}
-      if (cur && Number.isInteger(cur.pid) && alive(cur.pid)) throw new Error(`another run (${cur.runId}, pid ${cur.pid}) holds ${LOCK()}; one run at a time`)
-      try {
-        unlinkSync(LOCK())
-      } catch {}
-    }
+      const cur = JSON.parse(readFileSync(INFO(), 'utf8'))
+      who = ` (${cur.runId}, pid ${cur.pid})`
+    } catch {}
+    if (e?.errcode === 5 || /locked|busy/i.test(String(e?.message))) throw new Error(`another run${who} holds ${LOCK_DB()}; one run at a time`)
+    throw e
   }
-  throw new Error(`could not take ${LOCK()}`)
+  lockDb = db
+  writeAtomic(INFO(), JSON.stringify({ pid: process.pid, runId, at: new Date().toISOString() }))
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    try {
+      db.exec('ROLLBACK')
+    } catch {}
+    try {
+      db.close()
+    } catch {}
+    lockDb = null
+  }
 }
 
 /**

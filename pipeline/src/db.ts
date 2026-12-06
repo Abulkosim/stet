@@ -1,6 +1,7 @@
 // SQLite through node:sqlite at data/stet.db. One file, no server.
 import { DatabaseSync } from 'node:sqlite'
 import { paths } from './config.ts'
+import { permalink, canonicalUrl } from './util.ts'
 
 let db: DatabaseSync | null = null
 
@@ -113,7 +114,41 @@ export function openDb(file = paths.db): DatabaseSync {
   addColumn('texts', 'digest', 'TEXT')
   addColumn('texts', 'evidence', 'TEXT')
   addColumn('editions', 'run_id', 'TEXT')
+  migrate(db)
   return db
+}
+
+/**
+ * Version 2: URLs stored before the permalink policy (account and tracking parameters) are
+ * rewritten to their public permalink, so no later lookup, prompt or page sees the old form.
+ */
+function migrate(d: DatabaseSync) {
+  const v = (d.prepare('PRAGMA user_version').get() as any).user_version as number
+  if (v >= 2) return
+  d.exec('BEGIN IMMEDIATE')
+  try {
+    const rows = d.prepare('SELECT id, url, canonical_url FROM items').all() as any[]
+    const upd = d.prepare('UPDATE items SET url = ?, canonical_url = ? WHERE id = ?')
+    for (const r of rows) {
+      const p = permalink(r.url)
+      if (!p || p === r.url) continue
+      upd.run(p, canonicalUrl(p, undefined, String(r.canonical_url).includes('#')), r.id)
+    }
+    const texts = d.prepare('SELECT item_id, url FROM texts').all() as any[]
+    const updT = d.prepare('UPDATE texts SET url = ? WHERE item_id = ?')
+    for (const t of texts) {
+      const p = permalink(t.url)
+      if (p && p !== t.url) updT.run(p, t.item_id)
+    }
+    const hn = d.prepare('SELECT url FROM hn').all() as any[]
+    const delH = d.prepare('DELETE FROM hn WHERE url = ?')
+    for (const h of hn) if (permalink(h.url) !== h.url) delH.run(h.url)
+    d.exec('PRAGMA user_version = 2')
+    d.exec('COMMIT')
+  } catch (e) {
+    d.exec('ROLLBACK')
+    throw e
+  }
 }
 
 export function tx<T>(fn: () => T, mode: 'DEFERRED' | 'IMMEDIATE' = 'DEFERRED'): T {

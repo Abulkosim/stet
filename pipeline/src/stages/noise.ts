@@ -6,13 +6,22 @@ import type { Item, Source } from '../types.ts'
 // Tags that are not stable releases even when the repo does not set the prerelease flag.
 export const PRE_TAG = /(alpha|beta|\brc\d*|-rc|nightly|preview|canary|snapshot|-pre\b|-dev|\.dev\d)/i
 
+/**
+ * A prerelease by structure (SemVer): a dotted version followed by "-" and an identifier, as in
+ * 1.2.3-rc.1 or 0.9.0-experimental.1. Build metadata ("+build.5") is not a prerelease, and a
+ * date such as 2026-12-04 is not a dotted version.
+ */
+export function isPrereleaseVersion(v: string | null | undefined): boolean {
+  return typeof v === 'string' && /^v?\d+\.\d+(?:\.\d+)*-[0-9A-Za-z]/.test(v)
+}
+
 export type NoiseReason = 'draft' | 'prerelease-flag' | 'prerelease-tag' | 'non-main-package' | 'rolled-up-build'
 
 // Returns why a release is noise, or null to keep it.
-export function noiseRule(it: { draft?: boolean; prerelease?: boolean; title: string; tag: string; pkg?: string }, source: Source): NoiseReason | null {
+export function noiseRule(it: { draft?: boolean; prerelease?: boolean; title: string; tag: string; version?: string; pkg?: string }, source: Source): NoiseReason | null {
   if (it.draft) return 'draft'
   if (it.prerelease) return 'prerelease-flag'
-  if (PRE_TAG.test(it.tag)) return 'prerelease-tag'
+  if (PRE_TAG.test(it.tag) || isPrereleaseVersion(it.version)) return 'prerelease-tag'
   if (source.mainPackage && it.pkg !== source.mainPackage) return 'non-main-package'
   if (source.rollup && /^b\d+$/.test(it.tag)) return 'rolled-up-build' // count per day, do not list
   return null
@@ -22,7 +31,7 @@ export function noiseRule(it: { draft?: boolean; prerelease?: boolean; title: st
 // changelog entries and version titles in feeds are checked against the same tag rule.
 export function classifyNoise(item: Item, source: Source): NoiseReason | null {
   if (item.noise) return item.noise as NoiseReason
-  if (item.version && PRE_TAG.test(item.version)) return 'prerelease-tag'
+  if (item.version && (PRE_TAG.test(item.version) || isPrereleaseVersion(item.version))) return 'prerelease-tag'
   return null
 }
 
@@ -41,26 +50,28 @@ export function noiseLabel(source: Source, reasons: NoiseReason[]): string {
   return `${source.repo ?? source.productName ?? source.name} ${what}`
 }
 
-// ---------- the stage: count noise in the window, from the database ----------
-import { openDb } from '../db.ts'
-import { windowItems } from '../items.ts'
-import type { RunCtx } from '../run.ts'
+// ---------- the stage: count noise in the window, from the run's snapshot ----------
+// The fetch stage snapshotted the window (ids, sources, canonical URLs, noise classes) and its
+// per-source results; this stage counts from that snapshot only, so a later fetch cannot change
+// an earlier run's numbers.
+import { loadStage, type RunCtx } from '../run.ts'
+import type { FetchOut, WindowSnap } from './fetch.ts'
 
 export interface NoiseOut {
   windowItems: number // every item any source carried in the window, noise included
-  itemsSeen: number // distinct URLs among them
+  itemsSeen: number // the same: every item seen is a story, a cut, routine noise or merged into one of them
+  distinctUrls: number // distinct canonical URLs among them (provenance only)
   routine: number // noise items in the window
   noise: { label: string; count: number; atLeast?: boolean }[]
   sourcesRead: number
+  window: WindowSnap[] // the snapshot the counts were made from, carried for merge and publish
 }
 
 export function noiseStage(ctx: RunCtx) {
-  const db = openDb()
-  // this run's own fetch log: counts and floors describe the fetch this edition was made from
-  const log = db.prepare('SELECT source_id, ok, capped FROM fetch_log WHERE run_id = ?').all(ctx.runId) as any[]
-  if (!log.length) throw new Error(`run ${ctx.runId} has no fetch log; run the fetch stage in this run first`)
-  const capped = new Map(log.map((r) => [r.source_id as string, !!r.capped]))
-  const items = windowItems(ctx)
+  const fetched = loadStage<FetchOut>(ctx, 'fetch')
+  if (!Array.isArray(fetched.window)) throw new Error(`run ${ctx.runId} has no window snapshot; rerun the fetch stage`)
+  const items = fetched.window.filter((it) => ctx.sourceById.has(it.source_id))
+  const bySource = new Map(fetched.sources.map((s) => [s.id, s]))
   const groups = new Map<string, { reasons: NoiseReason[]; count: number }>()
   for (const it of items) {
     if (!it.noise) continue
@@ -73,12 +84,12 @@ export function noiseStage(ctx: RunCtx) {
   // page size: its count is a floor.
   const inWindowBySource = new Map<string, number>()
   for (const it of items) inWindowBySource.set(it.source_id, (inWindowBySource.get(it.source_id) ?? 0) + 1)
-  const total = (sid: string) => (db.prepare('SELECT items FROM fetch_log WHERE run_id = ? AND source_id = ?').get(ctx.runId, sid) as any)?.items ?? 0
   // one line per label: two sources may share a label, their counts add up
   const byLabel = new Map<string, { count: number; atLeast: boolean }>()
   for (const [sid, g] of groups) {
     const src = ctx.sourceById.get(sid)!
-    const atLeast = !!capped.get(sid) && inWindowBySource.get(sid)! >= total(sid)
+    const log = bySource.get(sid)
+    const atLeast = !!log?.capped && inWindowBySource.get(sid)! >= (log?.items ?? 0)
     const label = noiseLabel(src, g.reasons)
     const cur = byLabel.get(label) ?? { count: 0, atLeast: false }
     byLabel.set(label, { count: cur.count + g.count, atLeast: cur.atLeast || atLeast })
@@ -89,12 +100,14 @@ export function noiseStage(ctx: RunCtx) {
   if (sum !== routine) throw new Error(`noise lines add up to ${sum}, routine is ${routine}`)
   const out: NoiseOut = {
     windowItems: items.length,
+    itemsSeen: items.length,
     // the stored canonical URL keeps an entry's #fragment and its identity query, so two entries
     // of one changelog page or ?id=1 and ?id=2 are two items
-    itemsSeen: new Set(items.map((i) => i.canonical_url)).size,
+    distinctUrls: new Set(items.map((i) => i.canonical_url)).size,
     routine,
     noise,
-    sourcesRead: log.filter((r) => r.ok).length,
+    sourcesRead: fetched.sources.filter((s) => s.ok).length,
+    window: items,
   }
-  return { out, line: `${out.windowItems} items in the window (${out.itemsSeen} distinct URLs), ${out.routine} routine releases in ${noise.length} groups; ${out.sourcesRead} sources read in this run` }
+  return { out, line: `${out.windowItems} items in the window (${out.distinctUrls} distinct URLs), ${out.routine} routine releases in ${noise.length} groups; ${out.sourcesRead} sources read in this run` }
 }
