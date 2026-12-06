@@ -26,7 +26,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` serves the app on http://localhost:5310 (`pnpm dev --port 5320` for another port). With no `STET_DATA_DIR` and no `data/` folder it shows the fixture edition in `web/tests/fixtures/`. With a `data/` folder next to `web/` it shows that.
+`pnpm dev` serves the app on http://localhost:5310 (`pnpm dev --port 5320` for another port). With no `STET_DATA_DIR` it reads `data/` at the top of the repository, and until the pipeline has published there (`data/editions/manifest.json`) it shows the fixture edition in `web/tests/fixtures/`.
 
 A real edition: `pnpm edition` writes `data/`; `pnpm edition --dry` runs every stage except the model calls, on a copy of the data folder. `pipeline/src/cli.ts` lists the other flags (one stage, a resumed run, another clock).
 
