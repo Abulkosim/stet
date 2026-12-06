@@ -32,8 +32,14 @@
 		const group = (e.currentTarget as HTMLElement).closest('.trim-group');
 		whole[key] = true;
 		await tick();
-		// the button is gone: the reader goes on from the first row it showed
-		group?.querySelectorAll<HTMLElement>('.trim-link')[SHOW_FIRST]?.focus();
+		// the button is gone: the reader goes on from the first row it showed. Nothing above
+		// moves: the row's 44px target may overhang the screen's edge, so focus never scrolls,
+		// and the page scrolls only when the row is wholly off screen (app-6, C)
+		const row = group?.querySelectorAll<HTMLElement>('.trim-link')[SHOW_FIRST];
+		if (!row) return;
+		row.focus({ preventScroll: true });
+		const r = row.getBoundingClientRect();
+		if (r.bottom <= 0 || r.top >= innerHeight) row.scrollIntoView({ block: 'nearest' });
 	}
 
 	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

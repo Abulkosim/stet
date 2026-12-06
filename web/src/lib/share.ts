@@ -15,7 +15,9 @@ import { isPublicHttpUrl } from '../../../shared/settings.ts';
 export function wholeLink(v: string): string | null {
 	if (!/^https?:\/\//i.test(v) || !isPublicHttpUrl(v)) return null;
 	try {
-		return new URL(v).href;
+		// the href is what is sent: it must pass the inbox's own check too (a path of 語 grows when encoded, P3 11)
+		const href = new URL(v).href;
+		return isPublicHttpUrl(href) ? href : null;
 	} catch {
 		return null;
 	}

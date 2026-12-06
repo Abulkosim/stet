@@ -84,7 +84,7 @@ test('a row of the rest as a saved item, whole, with where it came from', () => 
 
 test('a changelog row: what the count covers, and its product named once', () => {
   const rel = { ...post, kind: 'release' as const, by: undefined, title: 'Claude Code 2.1.338', source: 'anthropics/claude-code releases', count: 3, versions: '2.1.336 to 2.1.338' };
-  assert.equal(rowMeta(rel, 'changelogs', 'UTC', '2026-12-05').count, '3\u00a0releases, 2.1.336 to 2.1.338');
+  assert.equal(rowMeta(rel, 'changelogs', 'UTC', '2026-12-05').count, '3\u00a0releases, 2.1.336–2.1.338');
   assert.equal(rowMeta({ ...rel, versions: undefined }, 'changelogs', 'UTC', '2026-12-05').count, '3\u00a0releases');
   // a title that already names the source does not say it twice
   const log = { ...rel, kind: 'changelog' as const, title: 'Gemini API changelog, 5 December', source: 'Gemini API changelog', count: 1, versions: undefined };

@@ -25,6 +25,8 @@
 .settings-toc li > a[aria-current] .toc-name::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: currentColor; }
 @media (forced-colors: active) { .settings-toc li > a[aria-current] .toc-name { border-bottom: 2px solid CanvasText; } .settings-toc li > a[aria-current] .toc-name::after { display: none; } }
 .settings-jump { margin-top: 4px; }
+/* "Jump to" leads into the first section: the section's usual space above it, less the fold's own height (app-6, E) */
+.settings-head:has(> .settings-jump) + .set-section { margin-top: 12px; }
 /* "Jump to": navigation, so words and a chevron, not a field (H) */
 .settings-jump .jump-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: none; font: 400 0.875rem/1 var(--sans); color: var(--ink-2); cursor: pointer; }
 .settings-jump .jump-trigger > svg { width: 12px; height: 12px; transition: transform 120ms ease-out; }
@@ -39,6 +41,7 @@
 :root:not([data-js]) .settings-toc { display: block; }
 :root:not([data-js]) .settings-toc > ul { display: flex; flex-wrap: wrap; column-gap: 20px; }
 :root:not([data-js]) .settings-jump { display: none; }
+:root:not([data-js]) .settings-head:has(> .settings-jump) + .set-section { margin-top: 40px; }
 
 .set-section { margin-top: 40px; scroll-margin-top: 16px; }
 .set-section h2 {
@@ -89,6 +92,8 @@
 .topic-name { font: 400 1rem/1.4 var(--sans); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
 .topic--off .topic-name { color: var(--ink-2); }
 .topic-words { margin: 0 0 0 30px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+/* the overview: one line of a topic's words, so five topics fit a phone's screen; the whole list is in Edit (app-6, E) */
+.settings:not(.settings--ro) .topic-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topic .topic-said { margin-left: 30px; }
 /* where a message may run to two lines, two lines are kept, so nothing moves (review 4, F14) */
 #url-said { min-height: 2.9em; }
@@ -124,11 +129,15 @@
 }
 .set-look li > a:is(:hover, :focus-visible) { text-decoration: underline 1px currentColor; text-underline-offset: 0.25em; }
 .set-look-d { color: var(--ink); overflow-wrap: anywhere; }
-.set-look-last { display: block; color: var(--ink-3); }
+.set-look-last { display: block; font-size: 0.8125rem; color: var(--ink-3); }
 .set-look--quiet .set-look-d { color: var(--ink-2); }
 .set-add { margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .set-add > h3 { margin-top: 0; }
 .set-add .field { margin-top: 10px; }
+/* a hint and its field's message in one place (F14): the message takes the hint's room, two lines kept */
+.field-slot { display: grid; min-height: calc(2.9em + 6px); font-size: 0.875rem; }
+.field-slot > * { grid-area: 1 / 1; margin-top: 6px; min-height: 0; }
+.field-slot > .field-slot-gone { visibility: hidden; }
 .set-add > button { margin-top: 4px; }
 .set-group-h { display: flex; align-items: baseline; }
 .set-n { margin-left: 0.4em; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -180,7 +189,15 @@
   font: 400 0.9375rem/1.5 var(--sans);
   color: var(--ink);
   overflow-wrap: anywhere;
+  /* one line, so each row's state sits in the same place, under it (app-6, E) */
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
+.sent-state { color: var(--ink-2); }
+.sent-state[data-status="failed"] { color: var(--ink); }
 .sent-h, .sent-note { margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); }
 .sent-note { color: var(--ink-2); }
 .sent-place { margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); }
@@ -197,6 +214,8 @@
 
 /* this device */
 .devices { margin-top: 6px; }
+.devices-more { margin-top: 4px; }
+.devices-more > .devices { margin-top: 0; }
 .device { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 16px; padding: 4px 0; border-top: 1px solid var(--rule); font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); }
 .device-actions { display: flex; flex-wrap: wrap; column-gap: 24px; margin-top: 8px; }
 .device-all {
@@ -223,6 +242,7 @@
   .settings-head { display: contents; }
   .settings-head > h1 { padding-top: 24px; }
   .settings-jump { display: none; }
+  .settings-head:has(> .settings-jump) + .set-section { margin-top: 40px; }
   /* the contents, kept in view in the notes column */
   .settings-toc, :root:not([data-js]) .settings-toc { display: block; grid-column: 3; grid-row: 1 / span 40; position: sticky; top: 16px; padding-top: 28px; }
   :root:not([data-js]) .settings-toc > ul { display: block; }

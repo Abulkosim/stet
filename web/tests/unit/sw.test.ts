@@ -231,3 +231,28 @@ test('E: the word that data came fresh or kept names its route, so one page\'s r
 	k.mark('/settings', false, null);
 	assert.equal(k.kept('/settings'), false);
 });
+
+test('D P2 8: a new tab opened while an old one is open gets this build\'s shell for /saved and /offline; older shells serve only hashed assets', async () => {
+	const storage = new FakeStorage();
+	globalThis.caches = storage as unknown as CacheStorage;
+	const build = { v: 'v1' };
+	const n = net(build);
+	globalThis.fetch = n.f as typeof fetch;
+	tabs.clear();
+	const one = scope();
+	startWorker(one.sw, { build: ['/_app/immutable/v1.js'], files: [], prerendered: ['/offline', '/saved'], version: 'v1' }, { wait: 50 });
+	await one.run('install');
+	await one.run('activate');
+	tabs.add('old-tab');
+	build.v = 'v2';
+	const two = scope();
+	startWorker(two.sw, { build: ['/_app/immutable/v2.js'], files: [], prerendered: ['/offline', '/saved'], version: 'v2' }, { wait: 50 });
+	await two.run('install');
+	await two.run('activate');
+	for (const v of ['v1', 'v2']) for (const p of ['/saved', '/offline']) await (await storage.open(`stet-shell-${v}`)).put(p, new Response(`${v} ${p}`, { headers: { 'content-type': 'text/html' } }));
+	n.ctl.offline = true;
+	assert.equal(await (await two.run('fetch', asNavigate(nav('/saved'))))!.text(), 'v2 /saved');
+	assert.equal(await (await two.run('fetch', asNavigate(nav('/nowhere'))))!.text(), 'v2 /offline', 'the offline page too');
+	assert.equal(await (await two.run('fetch', nav('/_app/immutable/v1.js')))!.text(), 'asset /_app/immutable/v1.js', 'the old tab still gets its hashed scripts');
+	tabs.clear();
+});

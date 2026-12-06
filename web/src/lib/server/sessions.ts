@@ -137,9 +137,24 @@ export function listSessions(p: P, key: string, currentId: string | undefined, n
     .map((s) => ({ id: handleOf(s.hash), firstUsed: s.createdAt, lastUsed: s.lastUsedAt, current: s.hash === mine }));
 }
 
-/** Drops records, whatever key they were made under; nothing else in the file changes. Only the writer calls this. */
+/** A sessions file that is there and cannot be read (D P1 2): no sign-out can be confirmed. */
+export class SessionsUnreadable extends Error {
+  code = 'sessions-unreadable';
+}
+
+/** False when the sessions file is there and cannot be read whole: not the same as "no sessions". */
+export function sessionsReadable(p: P): boolean {
+  return readJsonFile(FILE(p), MAX_FILE).state !== 'damaged';
+}
+
+/**
+ * Drops records, whatever key they were made under; nothing else in the file changes. Only
+ * the writer calls this. A file that is there and cannot be read is a failure, never "no
+ * such session": once it reads again, a copy of the cookie would work (D P1 2).
+ */
 function drop(p: P, keep: (s: Rec) => boolean): Promise<void> {
   return serial(FILE(p), async () => {
+    if (!sessionsReadable(p)) throw new SessionsUnreadable('sessions.json could not be read');
     const f = readFile(p);
     if (!f) return;
     const sessions = f.sessions.filter((s) => s && typeof s.hash === 'string' && keep(s));
@@ -160,6 +175,13 @@ export function endDevice(p: P, handle: string): Promise<void> {
 }
 
 /** Signs every device out. */
+/** Signs out every device but this one (app-6, E). */
+export function endOtherSessions(p: P, id: unknown): Promise<void> {
+  if (typeof id !== 'string' || !ID.test(id)) return Promise.resolve();
+  const hash = sha(id);
+  return drop(p, (s) => s.hash === hash);
+}
+
 export function endAllSessions(p: P): Promise<void> {
   return drop(p, () => false);
 }

@@ -299,6 +299,8 @@ export interface LinkRow {
   words: string;
   /** where a read link ended, while that edition is the one Today shows */
   place?: { href: string; text: string };
+  /** its page's title, when the edition Today shows read it */
+  title?: string;
 }
 
 /** The edition Today shows, as far as a sent link's place needs it. */
@@ -309,6 +311,20 @@ export interface Shown {
   rest: boolean;
   /** the rest's rows by address, to link a sent link to its own row */
   restIds?: Map<string, string>;
+  /** the titles the edition gives addresses it read (cut rows, The rest), to name a sent link by its page */
+  titles?: Map<string, string>;
+}
+
+/** An address as a short name: its host and the start of its path; the whole address stays the link (app-6, E). */
+export function shortAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    const path = u.pathname.replace(/\/+$/, '');
+    return host + (path.length > 28 ? `${path.slice(0, 28)}…` : path);
+  } catch {
+    return url;
+  }
 }
 
 const WHERE_WORDS = { story: 'as a story', cut: 'and cut', rest: 'into The rest' } as const;
@@ -347,7 +363,8 @@ export function linkRows(links: InboxLink[], state: InboxState | null, shown: Sh
           : status === 'failed'
             ? `Could not be read: ${errorWords(st?.error ?? 'unknown')}.`
             : 'Waiting for the next edition.';
-      return { url: l.url, addedAt: l.addedAt, ...(l.note ? { note: l.note } : {}), status, words, ...(place ? { place } : {}) };
+      const title = shown?.titles?.get(l.url);
+      return { url: l.url, addedAt: l.addedAt, ...(l.note ? { note: l.note } : {}), status, words, ...(place ? { place } : {}), ...(title ? { title } : {}) };
     });
 }
 
@@ -381,9 +398,13 @@ function shortError(code: string | undefined): string {
  * and its last good read under it; or null when it is fine (or off). Failing and
  * publishing less often are told apart.
  */
-export function diagnosis(src: SourceStatus, zone: string, _now = new Date()): { kind: 'failing' | 'quiet'; line: string; last: string } | null {
+export function diagnosis(src: SourceStatus, zone: string, now = new Date()): { kind: 'failing' | 'quiet'; line: string; last: string } | null {
   if (!src.on) return null;
-  const day = (iso: string) => dayMonthOf(iso, zone).replace(' ', '\u00a0');
+  // a read the same day as now says its time too, so a failure after it reads in order (app-6, E)
+  const day = (iso: string) => {
+    const d = dayMonthOf(iso, zone).replace(' ', '\u00a0');
+    return d === dayMonthOf(now.toISOString(), zone).replace(' ', '\u00a0') ? `${d} at\u00a0${zonedTime(iso, zone).split(' ')[0]}` : d;
+  };
   const quiet = src.health === 'quiet' || src.lastError === 'quiet-7-days';
   // lastOk is the last run that read it without trouble, not when it last published
   if (quiet) return { kind: 'quiet', line: 'nothing new for over a week', last: src.lastOk ? `Read without trouble on ${day(src.lastOk)}.` : 'Nothing read yet.' };
@@ -425,9 +446,10 @@ export function settingsDiff(was: Settings, now: Settings): string[] {
  * that is not a web link at all.
  */
 export function linkProblem(v: string): string | null {
-  if (isPublicHttpUrl(v)) return null;
+  if (isPublicHttpUrl(v) && isPublicHttpUrl(new URL(v).href)) return null;
   if (!v.trim()) return 'Paste a link first.';
-  if (v.length > 2000) return 'That link is longer than 2,000 characters. Send a shorter address for the same page.';
+  // as it is sent: encoded, a path can grow past the limit (P3 11)
+  if (v.length > 2000 || (isPublicHttpUrl(v) && new URL(v).href.length > 2000)) return 'That link is longer than 2,000 characters. Send a shorter address for the same page.';
   let u: URL;
   try {
     u = new URL(v);

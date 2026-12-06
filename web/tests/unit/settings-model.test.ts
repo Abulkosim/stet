@@ -345,7 +345,10 @@ test('H: the edition in one sentence: the next one, when, and how many stories',
 test('H: a quiet source says when it was last read, never that date as its last new item (lastOk is the last good read)', () => {
   const d = diagnosis({ id: 'q', name: 'Replicate blog', type: 'feed', kind: 'blog', on: true, added: false, itemsInWindow: 0, health: 'quiet', lastOk: '2026-12-05T22:03:10Z' }, 'Asia/Tashkent', NOW)!;
   assert.equal(d.line, 'nothing new for over a week');
-  assert.equal(d.last.replace(/\u00a0/g, ' '), 'Read without trouble on 6 December.');
+  assert.equal(d.last.replace(/\u00a0/g, ' '), 'Read without trouble on 6 December at 03:03.', 'the same day: its time too (app-6, E)');
+  // a failing source read well earlier the same day: the time says the order of things
+  const f = diagnosis({ id: 'g', name: 'block/goose releases', type: 'github', kind: 'releases', on: true, added: false, itemsInWindow: 0, health: 'failing', failures: 2, lastError: 'network', lastOk: '2026-12-06T01:40:00Z' }, 'Asia/Tashkent', NOW)!;
+  assert.equal(f.last.replace(/\u00a0/g, ' '), 'Last good read 6 December at 06:40.');
 });
 
 test('N2: the zone picker shows the current zone and the common ones, then at most 50 matches', async () => {
@@ -359,4 +362,19 @@ test('N2: the zone picker shows the current zone and the common ones, then at mo
   assert.ok(zoneMatches(zones, 'Asia/Tashkent', 'port of').some((z) => z.id === 'America/Port_of_Spain'));
   assert.equal(zoneMatches(zones, 'Asia/Tashkent', 'a').length, 50);
   assert.equal(zoneMatches(zones, 'Asia/Tashkent', 'tash')[0].id, 'Asia/Tashkent');
+});
+
+test('E (app-6): a sent link is named by its page\'s title when the edition knows it, else by its host and a short path', async () => {
+  const { shortAddress } = await import('../../src/lib/settings/model.ts');
+  const shown = { date: '2026-12-06', stories: new Set(['s1']), trims: new Set<string>(), rest: true, restIds: new Map([['https://r.example.org/p', 'r1']]), titles: new Map([['https://r.example.org/p', 'A post read into The rest']]) };
+  const rows = linkRows(
+    [{ url: 'https://r.example.org/p', addedAt: '2026-12-05T08:00:00Z' }, { url: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.338-with-a-long-name', addedAt: '2026-12-05T09:00:00Z' }],
+    { links: { 'https://r.example.org/p': { status: 'read', edition: '2026-12-06', where: 'rest' } } },
+    shown,
+  );
+  assert.equal(rows.find((r) => r.url === 'https://r.example.org/p')?.title, 'A post read into The rest');
+  assert.equal(rows.find((r) => r.url.startsWith('https://github.com'))?.title, undefined);
+  assert.equal(shortAddress('https://www.example.org/'), 'example.org');
+  assert.equal(shortAddress('https://example.org/a/b?x=1'), 'example.org/a/b');
+  assert.equal(shortAddress('https://github.com/anthropics/claude-code/releases/tag/v2.1.338-with-a-long-name'), 'github.com/anthropics/claude-code/rele…');
 });

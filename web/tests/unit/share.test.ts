@@ -89,3 +89,13 @@ test('N16: the bookmarklet and Shortcut address are made from the origin the ser
   assert.match(src, /const origin = \$derived\(view\.origin\)/);
   assert.doesNotMatch(src, /origin = location\.origin/);
 });
+
+test('D P3 11: an address is checked in the form it is sent in, against the inbox\'s own limit, before Send is offered', async () => {
+  const { linkFrom } = await import('../../src/lib/share.ts');
+  const { linkProblem } = await import('../../src/lib/settings/model.ts');
+  const long = `https://example.org/${'語'.repeat(300)}`;
+  assert.ok(long.length < 2000 && new URL(long).href.length > 2000);
+  const r = linkFrom(new URLSearchParams({ url: long }));
+  assert.equal(r.url, null, 'not offered: the inbox would refuse its href');
+  assert.match(linkProblem(long) ?? '', /longer than 2,000/);
+});

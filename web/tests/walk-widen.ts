@@ -136,7 +136,7 @@ export async function widen(k: Kit) {
 	/** Targets the shared check does not list: the new links and every form control. */
 	async function targets(p: Page, where: string, forced = false) {
 		const small = await p.evaluate(() =>
-			[...document.querySelectorAll<HTMLElement>('.runhead-settings, .rest-toc a, .settings-toc li > a, .ri-story a, .set-look a, .sent-url, .sent-place a, .share-not, .share-next a, .send-row > *, .field input, .field textarea, [data-slot="select-trigger"], [data-slot="button"], .disclose, .source-remove, .device-all, .retry')]
+			[...document.querySelectorAll<HTMLElement>('.runhead-settings, .rest-toc a, .settings-toc li > a, .ri-in, .set-look a, .sent-url, .sent-place a, .share-not, .share-next a, .send-row > *, .field input, .field textarea, [data-slot="select-trigger"], [data-slot="button"], .disclose, .source-remove, .device-all, .retry')]
 				.filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
 				.map((el) => ({ el, r: el.getBoundingClientRect() }))
 				.filter(({ r }) => r.height < 44 - 0.5 || r.width < 44 - 0.5)
@@ -230,22 +230,29 @@ export async function widen(k: Kit) {
 					h2: [...document.querySelectorAll('.rest-section > h2')].map((h) => (h as HTMLElement).innerText.replace(/\s*,\s*/g, ' ').replace(/\s+/g, ' ').trim()),
 					toc: [...document.querySelectorAll('.rest-toc a')].map((a) => (a as HTMLElement).innerText.replace(/\s*,\s*/g, ' ').replace(/\s+/g, ' ').trim()),
 					videos: [...document.querySelectorAll('#videos .ri')].map((r) => (r as HTMLElement).innerText),
-					story: [...document.querySelectorAll('.ri-story a')].map((a) => a.getAttribute('href')),
+					story: [...document.querySelectorAll('.ri-in')].map((a) => a.getAttribute('href')),
 					rows: [...document.querySelectorAll('.rest-list .ri')].map((r) => ({ href: r.querySelector('.ri-title a')?.getAttribute('href'), save: r.querySelector('.ri-foot .save') !== null })),
 					// titles are never cut or clipped: each is whole in the page and inside its column (review 4, F10, F13)
 					clipped: [...document.querySelectorAll('.ri-title')].filter((h) => h.scrollWidth > h.clientWidth + 1 || /…$/.test(h.textContent ?? '')).map((h) => h.textContent?.slice(0, 40)),
 					underlined: [...document.querySelectorAll('.ri-title a')].filter((a) => getComputedStyle(a).textDecorationLine.includes('underline')).length,
 					// N1: inline code is set as code, as on Today; no backtick shows
 					ticks: [...document.querySelectorAll('.rest')].flatMap((m) => { const w = document.createTreeWalker(m, NodeFilter.SHOW_TEXT); const out: string[] = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (n.textContent?.includes('`')) out.push(n.textContent.slice(0, 60)); return out; }),
-					// H: the story line is last, one line: "In No. 1:" and only the name a link
-					storyLine: [...document.querySelectorAll('.ri-story')].every((st) => !st.nextElementSibling && /^In No\.\s1:/.test((st as HTMLElement).innerText) && st.querySelectorAll('a').length === 1 && (st as HTMLElement).getBoundingClientRect().height < 30),
+					// E (app-6): the story a row is part of is a short link on the quiet line, "In No. 1",
+					// its spoken name the story's headline; the row has one headline, the find's
+					storyLine: [...document.querySelectorAll('.ri-in')].length > 0 && [...document.querySelectorAll('.ri-in')].every((a) => a.closest('.ri-meta') && /^In No\.\s1$/.test((a.firstChild?.textContent ?? '').trim()) && (a.textContent ?? '').length > 12) && !document.querySelector('.ri-story') && [...document.querySelectorAll('.ri')].every((r) => r.querySelectorAll('h3').length === 1),
+					// the first find starts no lower than about 300px at 390 wide (app-6, E)
+					firstTop: (document.querySelector('.rest-list .ri') as HTMLElement | null)?.getBoundingClientRect().top ?? 0,
+					// a release's range is plain continuous text: "3 releases, 2.1.336–2.1.338"
+					ranges: [...document.querySelectorAll('.ri-range')].map((e) => (e as HTMLElement).innerText),
 					current: document.querySelector('.tabs a[aria-current="page"]:not(.tabs--foot a)')?.textContent ?? document.querySelector('.tabs a[aria-current="page"]')?.textContent,
 				}));
 				const want4 = fresh.rest.map((x: Ed) => `${{ threads: 'Threads', videos: 'Videos', changelogs: 'Changelogs', repos: 'Repositories' }[x.kind as string]} ${x.items.length + x.more}`);
 				claim('the rest: four kinds, in order, each with its count', JSON.stringify(r.h2) === JSON.stringify(want4), where, `${r.h2} vs ${want4}`);
 				claim('the rest: the contents name each kind and its count', JSON.stringify(r.toc) === JSON.stringify(want4), where, String(r.toc));
 				claim('N1: no Markdown backtick shows on The rest', r.ticks.length === 0, where, r.ticks.slice(0, 3).join(' | '));
-				claim('H: a row\'s story line comes last, on one line, only the story\'s name a link', r.storyLine, where);
+				claim('E: a row\'s story is a short "In No. 1" link on its quiet line, named by the story\'s headline; one headline a row', r.storyLine, where);
+				if (w === 390) claim('E: the first find starts no lower than 300px at 390 wide', r.firstTop > 0 && r.firstTop <= 300, where, `${Math.round(r.firstTop)}px`);
+				claim('E: a release\'s range reads as continuous text', r.ranges.every((t) => /^\d+\s+releases?(, \S+–\S+|, \S+)?$/.test(t.trim())), where, r.ranges.slice(0, 3).join(' | '));
 				claim('the rest: every video says "Not transcribed" in plain sight', r.videos.length === 8 && r.videos.every((v) => /Not transcribed/.test(v)), where, String(r.videos.length));
 				const ids = new Set(fresh.stories.map((x: Ed) => `/#${x.id}`));
 				const linked = fresh.rest.flatMap((x: Ed) => x.items).filter((i: Ed) => i.storyId).length;
@@ -271,7 +278,7 @@ export async function widen(k: Kit) {
 				const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 				claim('200%: no horizontal overflow (new pages)', o <= 0, where, `${o}px`);
 				// N10: no line in a row is wider than the row (the meta line, the release range)
-				const wide = await p.evaluate(() => [...document.querySelectorAll('.ri-meta, .ri-range, .ri-story')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map((e) => `${e.className} ${e.scrollWidth - e.clientWidth}px`));
+				const wide = await p.evaluate(() => [...document.querySelectorAll('.ri-meta, .ri-range, .ri-in')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map((e) => `${e.className} ${e.scrollWidth - e.clientWidth}px`));
 				claim('N10: at 200% no meta or range line overflows its row', !wide.length, where, wide.slice(0, 3).join('; '));
 				// a web address wider than the column may break anywhere (it is set as code)
 				const words = (await p.evaluate(k.WORDS)).filter((x) => !/\/|\.\w/.test(x.split('"')[1] ?? ''));
@@ -360,6 +367,14 @@ export async function widen(k: Kit) {
 					zone: (document.querySelector('#timezone') as HTMLElement).textContent ?? '',
 				}));
 				claim('settings: with the key, the controls can be used', !r.disabled, where);
+				// E: the zone button is spoken as the zone's own name, "Asia/Tashkent", not "Asia / Tashkent"
+				const spoken = await p.evaluate(() => { const b = document.querySelector('#timezone')!; const c = b.cloneNode(true) as HTMLElement; c.querySelectorAll('[aria-hidden="true"]').forEach((x) => x.remove()); return c.textContent?.replace(/\s+/g, ' ').trim() ?? ''; });
+				claim('E: the zone button\'s spoken name carries "Asia/Tashkent"', spoken.includes('Asia/Tashkent'), where, spoken);
+				// E: the retired sync keys are taken out of localStorage when the app starts
+				const left = await p.evaluate(async () => { localStorage.setItem('stet:saved-sync', '1'); localStorage.setItem('stet:saved-tombs', '[]'); return true; });
+				await p.reload({ waitUntil: 'networkidle' });
+				const gone = await p.evaluate(() => ['stet:saved-sync', 'stet:saved-tombs'].filter((x) => localStorage.getItem(x) !== null));
+				claim('E: the retired sync keys are removed from localStorage on start', left && gone.length === 0, where, gone.join(' '));
 				claim('settings: failing and quiet sources are listed first, one line each, with the last good read', r.look.length >= 4 && r.look.some((l) => /page missing on 4\sruns\s*Last good read/.test(l)) && r.look.some((l) => /nothing new for over a week/.test(l)) && r.look.some((l) => /network failed on 2\sruns/.test(l)), where, r.look.join(' | '));
 				claim('settings: "Publishing less often" is apart from what is failing', (await p.locator('.set-look--quiet li').count()) >= 1 && !(await p.locator('.set-look:not(.set-look--quiet)').innerText()).includes('nothing new for over a week'), where);
 				// N7: an 80-character unbroken name in the needs-a-look list never pushes the page sideways
@@ -383,7 +398,7 @@ export async function widen(k: Kit) {
 					await shot(p, `settings-sent-${tag}`);
 				}
 				claim('settings: the time zone is the one set', r.zone.startsWith('Asia/Tashkent'), where, r.zone);
-				claim('settings: the depth setting can be found by the word "depth"', /depth/i.test(await p.locator('#depth-help').innerText()) && (await p.locator('#depth').getAttribute('aria-describedby'))!.includes('depth-help'), where);
+				claim('E: the depth help says only "Quiet days may have fewer stories.", and is read with the control', (await p.locator('#depth-help').innerText()).trim() === 'Quiet days may have fewer stories.' && (await p.locator('#depth').getAttribute('aria-describedby'))!.includes('depth-help'), where);
 				// the cut-list place leads to the item itself: the list opened, the item in view, marked
 				if (where.endsWith('390-light')) {
 					const q = await p.context().newPage();
@@ -407,7 +422,7 @@ export async function widen(k: Kit) {
 			}],
 			['damaged', dirs.damaged, true, WALK_KEY, async (p, where) => {
 				const t = (await p.locator('main').innerText()).replace(/\u00a0/g, ' ');
-				claim('settings: damaged files are named, and the page still works', /settings file failed its checks/.test(t) && /list of sources from the last run failed its checks/.test(t) && /record of the last run failed its checks/.test(t) && /2 lines in the list of sent links could not be read/.test(t), where);
+				claim('settings: damaged files are named, and the page still works', /settings file could not be read/.test(t) && /Start again from the defaults/.test(t) && /list of sources from the last run failed its checks/.test(t) && /record of the last run failed its checks/.test(t) && /2 lines in the list of sent links could not be read/.test(t), where);
 			}],
 			['failed', dirs.stale, true, WALK_KEY, async (p, where) => {
 				const t = (await p.locator('#edition').innerText()).replace(/\u00a0/g, ' ');
@@ -518,13 +533,12 @@ export async function widen(k: Kit) {
 					await p.keyboard.press('Enter');
 					await p.waitForLoadState('networkidle');
 					claim('controls: Enter takes the zone found', /^America\/New_York/.test(await p.locator('#timezone').innerText()), where, await p.locator('#timezone').innerText());
-					// the time: a part changed with the arrows, made when Enter is pressed
+					// the time: one text field, typed as people type it, made when Enter is pressed (A1)
 					await k.scrollTo(p, '#time', -60);
-					await p.locator('#time [data-segment="hour"]').focus();
-					await p.keyboard.press('ArrowUp');
+					await p.locator('#time').fill('0800');
 					await p.keyboard.press('Enter');
 					await p.waitForLoadState('networkidle');
-					claim('controls: the time moves with the arrows, 24-hour', (await p.locator('#time').innerText()).replace(/\s+/g, '') === '08:00', where, await p.locator('#time').innerText());
+					claim('controls: the time is typed as 0800 and reads 08:00', (await p.locator('#time').inputValue()) === '08:00', where, await p.locator('#time').inputValue());
 					// a topic's fields open with Enter on Edit
 					await k.scrollTo(p, '.topic-open', -60);
 					await p.locator('.topic-open').first().focus();
@@ -533,16 +547,18 @@ export async function widen(k: Kit) {
 					claim('controls: the words field grows with its words', await p.locator('#words-0').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), where);
 					await shot(p, `controls-topic-${tag}`);
 					// a confirmation: open, Escape, focus back where it was
-					await k.scrollTo(p, '.device-all', -200);
-					await p.locator('.device-all').focus();
+					// ("Sign out all other devices" shows only with another device signed in; a source's Remove asks the same way)
+					const asker = (await p.locator('.device-all').count()) ? '.device-all' : '.source-remove';
+					await k.scrollTo(p, asker, -200);
+					await p.locator(asker).first().focus();
 					await p.keyboard.press('Enter');
 					await p.getByRole('alertdialog').waitFor({ timeout: 3000 }).catch(() => {});
-					claim('controls: "Sign out all devices" asks first, in a dialog inside the screen', (await inView('[role="alertdialog"]')) === 'ok', where, await inView('[role="alertdialog"]'));
+					claim('controls: a sign-out or a removal asks first, in a dialog inside the screen', (await inView('[role="alertdialog"]')) === 'ok', where, await inView('[role="alertdialog"]'));
 					await shot(p, `controls-dialog-${tag}`);
 					await p.keyboard.press('Escape');
 					await p.getByRole('alertdialog').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
 					await p.waitForTimeout(100);
-					claim('controls: Escape closes it and focus goes back', (await p.getByRole('alertdialog').count()) === 0 && (await p.evaluate(() => !!document.activeElement?.classList.contains('device-all'))), where);
+					claim('controls: Escape closes it and focus goes back', (await p.getByRole('alertdialog').count()) === 0 && (await p.evaluate((c) => !!document.activeElement?.matches(c), asker)), where);
 					if (o.zoom || w === 320) claim('controls: no sideways scroll', (await over()) <= 0, where, String(await over()));
 					// (text set to 200% after loading moves everything once, by design: the shared check is for the others)
 					if (!o.zoom) await check(p, where, { marks: false });
@@ -753,9 +769,10 @@ export async function widen(k: Kit) {
 						// a closed fold's rows are not made until it opens (N3): open the folds until the row is there
 						for (let i = 0; i < 8 && !(await p.locator(sel).count()) && (await p.locator('.sources-open[data-state="closed"]').count()); i++) await p.locator('.sources-open[data-state="closed"]').first().click();
 					};
-					const segs = () => p.locator('#time').innerText().then((t) => t.replace(/\s+/g, ''));
+					const segs = () => p.locator('#time').inputValue();
 					const setTime = async (v: string) => {
-						await p.locator('#time [data-segment="hour"]').click();
+						await p.locator('#time').click();
+						await p.keyboard.press('ControlOrMeta+a');
 						await p.keyboard.type(v.replace(':', ''));
 						await p.keyboard.press('Tab');
 					};
@@ -816,10 +833,26 @@ export async function widen(k: Kit) {
 						await p.reload({ waitUntil: 'networkidle' });
 						claim(`settings: ${st.name}, undone, is kept after a reload`, JSON.stringify(await st.ui()) === JSON.stringify(st.seen), where1, JSON.stringify(await st.ui()));
 					}
-					// the time typed digit by digit is one change, made when the field is left (review 4, F6)
+					// A1: from 07:45, a part cleared and the field left sends nothing: 07:45 comes back, and it is said
+					{
+						await setTime('07:45');
+						await settle();
+						for (const [what, keys] of [['the minute', ['End', 'Backspace', 'Backspace']], ['the hour', ['Home', 'Delete', 'Delete']]] as const) {
+							const before = puts;
+							await p.locator('#time').click();
+							for (const key of keys) await p.keyboard.press(key);
+							const typed = await p.locator('#time').inputValue();
+							await p.keyboard.press('Tab');
+							await settle();
+							const msg = await said('time-said');
+							claim(`A1: ${what} cleared and Tab: nothing is sent, 07:45 comes back, and it is said`, puts === before && file().time === '07:45' && (await p.locator('#time').inputValue()) === '07:45' && /^Not a time: it is back to 07:45/.test(msg), where, `${typed} -> ${await p.locator('#time').inputValue()}, ${puts - before} sent, "${msg}"`);
+						}
+					}
+					// the time typed digit by digit is one change, made when Enter is pressed (review 4, F6; A1)
 					{
 						const before = puts;
-						await p.locator('#time [data-segment="hour"]').click();
+						await p.locator('#time').click();
+						await p.keyboard.press('ControlOrMeta+a');
 						await p.keyboard.type('0930');
 						await p.waitForTimeout(300);
 						const mid = puts - before;
@@ -942,6 +975,69 @@ export async function widen(k: Kit) {
 			}
 		}
 
+		// A2: a control whose code is still on its way is never dead: the press is kept and replayed,
+		// typing is kept, and focus never jumps from where the reader went. Chunks are held 1.5 s.
+		if (want('flow-late')) {
+			await serve(dirs.flow, { key: WALK_KEY });
+			writeFileSync(join(dirs.flow, 'reader/settings.json'), fx('settings.json'));
+			const late = async (name: string, fn: (p: Page, held: () => number, puts: () => number) => Promise<void>) => {
+				const where = `flow-late 390-light ${name}`;
+				console.log(where);
+				await open(390, 'light', '/rest', where, async (p, ctx) => {
+					let hold = false;
+					let held = 0;
+					let puts = 0;
+					// no service worker here, so every chunk comes over the network, and every one is held
+					await ctx.route('**/service-worker.js', (r) => r.fulfill({ status: 404, body: '' }));
+					await ctx.route('**/_app/immutable/**', async (r) => {
+						if (hold) { held++; await new Promise((ok) => setTimeout(ok, 1500)); }
+						await r.continue().catch(() => {});
+					});
+					p.on('request', (r) => void (r.method() === 'PUT' && r.url().endsWith('/api/settings') && puts++));
+					await p.goto(BASE + '/settings', { waitUntil: 'networkidle' });
+					hold = true;
+					await fn(p, () => held, () => puts);
+				}, { key: true });
+			};
+			await late('depth click', async (p, held) => {
+				await k.scrollTo(p, '#depth', -60);
+				await p.locator('#depth').click();
+				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
+				claim('A2: one click on the stories control while its code loads opens it when it comes', (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth click', `${held()} held`);
+			});
+			await late('depth keys', async (p, held) => {
+				await k.scrollTo(p, '#depth', -60);
+				await p.locator('#depth').focus();
+				await p.keyboard.press('ArrowDown');
+				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
+				claim('A2: ArrowDown on the stories control while its code loads opens it when it comes', (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth keys', `${held()} held`);
+			});
+			await late('zone typing', async (p, held) => {
+				await k.scrollTo(p, '#timezone', -60);
+				await p.locator('#timezone').click();
+				await p.keyboard.type('berl');
+				const early = await p.evaluate(() => ({ id: document.activeElement?.id, value: (document.activeElement as HTMLInputElement | null)?.value }));
+				await p.locator('[role="option"]').first().waitFor({ timeout: 5000 }).catch(() => {});
+				await p.waitForTimeout(200);
+				const opts = await p.locator('[role="option"]:visible').allInnerTexts();
+				const after = await p.evaluate(() => ({ id: document.activeElement?.id, value: (document.activeElement as HTMLInputElement | null)?.value }));
+				claim('A2: the zone panel shows its search field at once and keeps what is typed', early.id === 'zone-find' && early.value === 'berl', 'flow-late zone', `${JSON.stringify(early)}, ${held()} held`);
+				claim('A2: when the list comes it is filtered by what was typed, and the typing is still there', opts.length >= 1 && opts.every((x) => /berl/i.test(x)) && after.id === 'zone-find' && after.value === 'berl', 'flow-late zone', `${JSON.stringify(after)} ${opts.slice(0, 3).join(' | ')}`);
+			});
+			await late('focus elsewhere', async (p, held, puts) => {
+				await k.scrollTo(p, '#depth', -60);
+				await p.locator('#depth').focus();
+				const t = p.locator('.topic:nth-child(1) .topic-open');
+				if ((await t.getAttribute('data-state')) !== 'open') await t.click();
+				await p.locator('#name-0').click();
+				await p.keyboard.press('End');
+				await p.keyboard.type(' and more', { delay: 120 });
+				await p.waitForTimeout(1800);
+				const at = await p.evaluate(() => document.activeElement?.id);
+				claim('A2: focus on the stories control, then typing in a topic name: no partial name is sent, and focus stays in the name', puts() === 0 && at === 'name-0' && (await p.locator('[role="listbox"]').count()) === 0, 'flow-late focus', `${puts()} PUTs, focus on ${at}, ${held()} held`);
+			});
+		}
+
 		if (want('flow-send')) {
 			await serve(dirs.flow, { key: WALK_KEY });
 			for (const [w, s] of [[390, 'light'], [1280, 'dark']] as const) {
@@ -1000,6 +1096,27 @@ export async function widen(k: Kit) {
 						await p.getByRole('button', { name: 'Send for the next edition' }).click();
 						await p.waitForURL(/sent=/, { timeout: 5000 }).catch(() => {});
 						claim('N15: without JavaScript, Send posts the form, the link is sent, and the page says so', links(dirs.flow).some((l) => l.includes(nojs)) && /sent=sent/.test(p.url()) && /^Sent\./.test(await p.locator('.share-said').innerText()), `flow-share-nojs ${tag}`, `${p.url()} ${await p.locator('.share-said').innerText().catch(() => '')}`);
+					} finally {
+						await ctx.close();
+					}
+				}
+				// P2 10: without JavaScript, a wrong key on /share comes back to the page, with the reason and the key field
+				if (w === 390) {
+					const ctx = await k.context(browser, w, s, { js: false });
+					try {
+						const p = await ctx.newPage();
+						await p.goto(`${BASE}/share?url=${encodeURIComponent('https://example.org/walk-wrong-key')}`, { waitUntil: 'load' });
+						// Send first, with no key: the page comes back asking for it
+						await p.getByRole('button', { name: 'Send for the next edition' }).click();
+						await p.waitForURL(/sent=/, { timeout: 5000 }).catch(() => {});
+						const field = p.locator('#share-key');
+						if (await field.count()) {
+							await field.fill('not-the-walk-key');
+							await field.press('Enter');
+							await p.waitForURL(/key=/, { timeout: 5000 }).catch(() => {});
+						}
+						const said = await p.locator('#share-key-said').innerText().catch(() => '');
+						claim('P2 10: without JavaScript, a wrong key on /share returns to it with the reason and the key field', /\/share\?/.test(p.url()) && /key=wrong/.test(p.url()) && (await p.locator('#share-key').count()) === 1 && /not right/i.test(said), `flow-share-nojs ${tag}`, `${p.url()} "${said}"`);
 					} finally {
 						await ctx.close();
 					}
@@ -1112,6 +1229,24 @@ export async function widen(k: Kit) {
 					for (const [path, name] of [['/rest', 'The rest'], ['/settings', 'Settings']]) {
 						await p.goto(BASE + path, { waitUntil: 'load' });
 						claim(`offline: ${name} loads from the device`, (await h1()) === name && (await p.evaluate(() => document.documentElement.hasAttribute('data-offline'))), where);
+						// B: a device that holds the key is told so offline too, and can still send to the outbox
+						const main = await p.locator('main').innerText();
+						claim(`B: offline with the key, ${name} never says "Sending needs the owner key"`, !/Sending needs the owner key/.test(main), where);
+						if (path === '/rest') {
+							const kept = `https://example.org/walk-rest-offline-${tag}`;
+							// folded on a phone; open beside the contents on a wide screen
+							const fold = p.locator('.send-open');
+							const folded = (await fold.count()) === 1 && (await fold.isVisible());
+							claim('B: offline with the key, The rest shows the send box', folded || (await p.locator('#send-url').isVisible().catch(() => false)), where);
+							if (folded || (await p.locator('#send-url').isVisible().catch(() => false))) {
+								if (folded) await fold.click();
+								await p.locator('#send-url').fill(kept);
+								await p.locator('#send-url').press('Enter');
+								await p.waitForTimeout(300);
+								const box = await p.evaluate(() => localStorage.getItem('stet:outbox') ?? '');
+								claim('B: offline, a link sent from The rest is kept in the outbox and said so', box.includes(kept) && /kept on this device/.test(await p.locator('#send-said').innerText()), where, await p.locator('#send-said').innerText());
+							}
+						}
 					}
 					// sharing with no connection: the link is shown, kept on the device, and listed in Settings (review 4, F11)
 					if (w === 390) {

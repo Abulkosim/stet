@@ -4,12 +4,15 @@
 	// the real select in its place when it is idle, or as soon as this one takes focus.
 	import { Button } from '../button/index.js';
 	import { cn } from '$lib/utils.js';
-	import { fieldClass } from '../input/index.js';
+	import { fieldTriggerClass } from '../input/index.js';
 	import type { Snippet } from 'svelte';
 
 	// With `onopen`, it is the trigger of a list drawn in the page under it (the time zone):
-	// it says whether that list is open, and which one it is.
-	let { id, class: className, children, onwake, onopen, expanded = false, controls, ...rest }: { id: string; class?: string; children?: Snippet; onwake?: () => void; onopen?: () => void; expanded?: boolean; controls?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-label'?: string } = $props();
+	// it says whether that list is open, and which one it is. A press (a click, Enter, Space,
+	// an arrow key) is never lost while the real select is on its way: `onpress` says it, and
+	// the page opens the real one when it comes (app-6, A2).
+	let { id, class: className, children, onwake, onopen, onpress, expanded = false, controls, ...rest }: { id: string; class?: string; children?: Snippet; onwake?: () => void; onopen?: () => void; onpress?: () => void; expanded?: boolean; controls?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-label'?: string } = $props();
+	const press = () => (onopen ?? onpress)?.();
 </script>
 
 <Button
@@ -20,10 +23,16 @@
 	aria-haspopup={onopen ? undefined : 'listbox'}
 	aria-expanded={expanded}
 	aria-controls={controls}
-	class={cn(fieldClass, 'tw:flex tw:items-center tw:justify-between tw:gap-3 tw:pr-2.5 tw:text-left tw:cursor-pointer', className)}
+	class={cn(fieldTriggerClass, className)}
 	onfocus={onwake}
 	onpointerdown={onwake}
-	onclick={onopen}
+	onclick={press}
+	onkeydown={(e) => {
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			press();
+		}
+	}}
 	{...rest}
 >
 	<span class="tw:min-w-0 tw:truncate">{@render children?.()}</span>

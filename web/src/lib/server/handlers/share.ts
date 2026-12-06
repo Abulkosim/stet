@@ -9,6 +9,8 @@ import { COOKIE, ownerOf, keyTooShort, serverKey } from '../owner.ts';
 import { lockHolder } from '../lock.ts';
 import { SHARE_OUTCOMES } from './inbox.ts';
 
+const KEY_OUTCOMES = ['ok', 'wrong', 'limited', 'off', 'too-short', 'no-data', 'read-only', 'unsafe', 'bad'] as const;
+
 export function shareLoad({ url, cookies, setHeaders }: Pick<RequestEvent, 'url' | 'cookies' | 'setHeaders'>) {
 	setHeaders({ 'cache-control': 'private, no-store' });
 	const { url: link, given } = linkFrom(url.searchParams);
@@ -23,6 +25,8 @@ export function shareLoad({ url, cookies, setHeaders }: Pick<RequestEvent, 'url'
 		// what a Send made without JavaScript came back with (N15): a fixed code, or nothing
 		sent: ((SHARE_OUTCOMES as readonly string[]).includes(url.searchParams.get('sent') ?? '') ? url.searchParams.get('sent') : null) as (typeof SHARE_OUTCOMES)[number] | null,
 		title: t && t !== link ? t : null,
+		// what the key form said, when it was posted without JavaScript (P2 10): a fixed word, or nothing
+		keyCame: (KEY_OUTCOMES.find((k) => k === url.searchParams.get('key')) ?? null) as (typeof KEY_OUTCOMES)[number] | null,
 		// why sending is off, when it is: each its own reason (impeccable review 4, F15)
 		noData: !p,
 		keyTooShort: keyTooShort(),

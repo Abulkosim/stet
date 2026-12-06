@@ -23,6 +23,17 @@ export interface Kept {
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export type Tried = { status: 'sent' } | { status: 'later' } | { status: 'refused'; why: string };
 export type KeepResult = 'kept' | 'full' | 'failed';
+/** What became of one entry in a flush: sent or refused, and whether it truly left the device. */
+export interface Done {
+	url: string;
+	installation: string | null;
+	outcome: 'sent' | 'refused';
+	/** false when storage would not let it go: it is still kept, and nothing says it went */
+	removed: boolean;
+	why?: string;
+}
+
+const same = (k: Kept, url: string, installation: string | null) => k.url === url && k.installation === installation;
 
 export class Outbox {
 	#s: Store;
@@ -52,33 +63,43 @@ export class Outbox {
 		const back = this.list();
 		return back.length === l.length && back.every((k, i) => k.url === l[i].url && k.installation === l[i].installation);
 	}
+	/** Keeps a link for one Stet; the same address for another Stet is another entry (P2 5). */
 	keep(url: string, installation: string | null, at = new Date()): KeepResult {
 		const l = this.list();
-		if (l.some((k) => k.url === url)) return 'kept';
+		if (l.some((k) => same(k, url, installation))) return 'kept';
 		if (l.length >= OUTBOX_MAX) return 'full';
 		return this.#write([...l, { url, at: at.toISOString(), installation }]) ? 'kept' : 'failed';
 	}
-	drop(url: string) {
-		this.#write(this.list().filter((k) => k.url !== url));
+	/** Lets one entry go: true only when it was there and storage no longer holds it (P2 6). */
+	drop(url: string, installation: string | null): boolean {
+		const l = this.list();
+		if (!l.some((k) => same(k, url, installation))) return false;
+		return this.#write(l.filter((k) => !same(k, url, installation)));
 	}
-	/** The reader says: send this one to this Stet. */
-	bind(url: string, installation: string) {
-		this.#write(this.list().map((k) => (k.url === url ? { ...k, installation } : k)));
+	/** The reader says: send this one to this Stet. True only when storage now says so. */
+	bind(url: string, from: string | null, installation: string): boolean {
+		const l = this.list();
+		if (from === installation || !l.some((k) => same(k, url, from))) return false;
+		// kept for this Stet already: the two are one
+		const next = l.some((k) => same(k, url, installation)) ? l.filter((k) => !same(k, url, from)) : l.map((k) => (same(k, url, from) ? { ...k, installation } : k));
+		return this.#write(next);
 	}
 	/** Sends the links kept for this Stet, in order, until one must wait; the others are left to ask about. */
-	async flush(installation: string | null, send: (k: Kept) => Promise<Tried>): Promise<{ sent: number; refused: { url: string; why: string }[]; ask: Kept[] }> {
+	async flush(installation: string | null, send: (k: Kept) => Promise<Tried>): Promise<{ sent: number; refused: { url: string; why: string }[]; ask: Kept[]; done: Done[] }> {
 		let sent = 0;
 		const refused: { url: string; why: string }[] = [];
+		const done: Done[] = [];
 		const all = this.list();
 		const ask = all.filter((k) => !installation || k.installation !== installation);
 		if (installation)
 			for (const k of all.filter((k) => k.installation === installation)) {
 				const r = await send(k);
 				if (r.status === 'later') break;
-				this.drop(k.url);
+				const removed = this.drop(k.url, k.installation);
+				done.push({ url: k.url, installation: k.installation, outcome: r.status, removed, ...(r.status === 'refused' ? { why: r.why } : {}) });
 				if (r.status === 'sent') sent++;
 				else refused.push({ url: k.url, why: r.why });
 			}
-		return { sent, refused, ask };
+		return { sent, refused, ask, done };
 	}
 }

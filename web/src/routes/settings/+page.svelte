@@ -44,20 +44,22 @@
 	import Problems from '$lib/components/Problems.svelte';
 	import Name from '$lib/components/Name.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { Input } from '$lib/components/ui/input/index.js';
+	import { Input, searchClass } from '$lib/components/ui/input/index.js';
 	import { Textarea } from '$lib/components/ui/textarea/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { LightCheckbox } from '$lib/components/ui/checkbox/index.js';
-	import { TimeField } from '$lib/components/ui/time-field/index.js';
+	import TimeInput from '$lib/components/TimeInput.svelte';
 	import LightTrigger from '$lib/components/ui/select/select-trigger-light.svelte';
 	import { refusal, failure } from '$lib/said.ts';
 	import { offline as offlineState } from '$lib/offline.svelte.ts';
 	import type { Settings, SourceStatus } from '$shared/settings.ts';
 	import type { AddedType } from '$shared/settings.ts';
-	import { addSource, diagnosis, healthWords, keywordsText, removeSource, renameTopic, zoneParts, editionSummary, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '$lib/settings/model.ts';
+	import Inline from '$lib/components/Inline.svelte';
+	import { shortAddress, addSource, diagnosis, healthWords, keywordsText, removeSource, renameTopic, zoneParts, editionSummary, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '$lib/settings/model.ts';
 	import { SettingsQueue, type Edit, type PutResult } from '$lib/settings/queue.ts';
 	import { groupSources } from '$lib/settings/view.ts';
 	import { outbox, flushOutbox } from '$lib/send.ts';
+	import { keyedHere, noteOwner } from '$lib/keyed.ts';
 	import type { Kept } from '$lib/outbox.ts';
 	import { dayMonthOf, plural, zonedTime } from '$lib/edition/format.ts';
 
@@ -125,8 +127,17 @@
 	});
 	const offline = $derived(!online || offlineState.snapshot);
 	const owner = $derived(offlineState.snapshot ? 'unknown' : view.owner);
+	// offline, the device's own note says whether it has the key (B): never "Sending needs the owner key" to a device that has it
+	let hasKeyHere = $state(false);
+	onMount(() => (hasKeyHere = keyedHere()));
+	$effect(() => {
+		if (!offlineState.snapshot) noteOwner(view.owner, view.now);
+	});
 	const lockedOut = $derived(!!view.keyTooShort || !!view.readOnlyLock);
-	const canChange = $derived(owner === 'ok' && !view.noData && !offline && !lockedOut);
+	// a settings file there that could not be read: nothing is written over it until the reader chooses to start again (D P1 1)
+	const unreadable = $derived(view.from === 'unreadable');
+	const canReset = $derived(owner === 'ok' && !view.noData && !offline && !lockedOut);
+	const canChange = $derived(canReset && !unreadable);
 
 	// ------------------------------------------------------------------ saving
 
@@ -219,7 +230,7 @@
 		await new Promise((r) => requestAnimationFrame(r));
 		const m = /^(?:source|removed)-(.+)$/.exec(field);
 		const el = m ? document.getElementById(`src-${m[1]}-on`)
-			: field === 'time' ? document.querySelector<HTMLElement>('#time [data-segment]:not([data-segment="literal"])')
+			: field === 'time' ? document.getElementById('time')
 			: document.getElementById(field === 'url' ? 'add-url' : field);
 		(el ?? document.getElementById('removed-said'))?.focus();
 	}
@@ -263,7 +274,7 @@
 		const shown = (el: HTMLElement | null) => (el && el.getClientRects().length ? el : null);
 		(shown(next ? document.getElementById(`src-${next}-on`) : null) ?? shown(document.getElementById(`group-${group}`)) ?? document.getElementById('sources-h'))?.focus();
 	}
-	const looks = $derived(known ? groups.flatMap((g) => g.rows).flatMap((r) => (on(r.id) && r.seen ? [{ r, d: diagnosis({ ...r.seen, on: true }, zone) }] : [])).filter((x) => x.d) : []);
+	const looks = $derived(known ? groups.flatMap((g) => g.rows).flatMap((r) => (on(r.id) && r.seen ? [{ r, d: diagnosis({ ...r.seen, on: true }, zone, new Date(view.now)) }] : [])).filter((x) => x.d) : []);
 	const failing = $derived(looks.filter((x) => x.d!.kind === 'failing'));
 	const quiet = $derived(looks.filter((x) => x.d!.kind === 'quiet'));
 	const total = $derived(groups.reduce((n, g) => n + g.rows.length, 0));
@@ -307,18 +318,30 @@
 	let zoneOpen = $state(false);
 	// the zone list's code comes when the page is idle, or when the picker is first opened (I)
 	let ZoneList = $state<typeof import('$lib/components/ZoneList.svelte').default | null>(null);
-	const loadZones = () => void import('$lib/components/ZoneList.svelte').then((m) => (ZoneList = m.default));
+	// what was typed before the list came, kept; and whether the reader was still in the field then (A2)
+	let zoneSearch = $state('');
+	let zoneFocus = $state(false);
+	let zonesLoading: Promise<void> | null = null;
+	const loadZones = () =>
+		void (zonesLoading ??= import('$lib/components/ZoneList.svelte').then((m) => {
+			zoneFocus = document.activeElement?.id === 'zone-find';
+			ZoneList = m.default;
+		}));
 	onMount(() => {
+		// a page that cannot change the zone never fetches the list (A3)
+		if (!canChange) return;
 		const idle = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
 		if (idle) idle(loadZones, { timeout: 3000 });
 		else setTimeout(loadZones, 1500);
 	});
 	async function openZones() {
 		zoneOpen = true;
+		zoneSearch = '';
 		if (!ZoneList) loadZones();
 		await tick();
+		// the search field is there at once, the list's or the page's own while the list is on its way
 		const panel = document.getElementById('zone-panel');
-		panel?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+		document.getElementById('zone-find')?.focus({ preventScroll: true });
 		panel?.scrollIntoView({ block: 'nearest' });
 	}
 	function closeZones(refocus: boolean) {
@@ -335,10 +358,6 @@
 		document.addEventListener('pointerdown', away, true);
 		return () => document.removeEventListener('pointerdown', away, true);
 	});
-	// the input is focused once the list's code is there
-	$effect(() => {
-		if (zoneOpen && ZoneList) void tick().then(() => document.querySelector<HTMLElement>('#zone-panel input')?.focus({ preventScroll: true }));
-	});
 	const zoneNow = $derived(view.zones.find((z) => z.id === current.timezone)?.label ?? current.timezone);
 	const DEPTHS = ['3', '4', '5', '6', '7', '8', '9'];
 
@@ -346,6 +365,26 @@
 
 	// (a key entered without JavaScript comes back as ?key=ok)
 	let keyTaken = $state(untrack(() => page.url.searchParams.get('key') === 'ok'));
+	let resetSaid = $state('');
+	/** "Start again from the defaults" (D P1 1): the old file is kept beside the new one. */
+	async function startAgain() {
+		resetSaid = 'Starting again.';
+		try {
+			const res = await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reset: 'defaults', base: view.revision }) });
+			const b = (await res.json().catch(() => null)) as { keptAs?: string; message?: string } | null;
+			if (res.status === 200 && b?.keptAs) {
+				await invalidateAll();
+				announce = `Started again from the defaults. The file that could not be read is kept as ${b.keptAs}.`;
+				resetSaid = '';
+				await tick();
+				document.getElementById('edition-h')?.focus();
+				return;
+			}
+			resetSaid = refusal('Not changed', res.status, b, location.origin);
+		} catch {
+			resetSaid = failure('Not changed', navigator.onLine);
+		}
+	}
 	async function keyed() {
 		await invalidateAll();
 		// the key section is gone: say so where it was, and put focus there (review 4, F12)
@@ -354,9 +393,13 @@
 		await tick();
 		document.getElementById('key-taken')?.focus();
 	}
+	// this device first, then the others by when they were last used; five of them in view
+	const devicesOrdered = $derived([...(view.devices ?? [])].sort((a, b) => Number(b.current) - Number(a.current) || b.lastUsed.localeCompare(a.lastUsed) || a.firstUsed.localeCompare(b.firstUsed)));
+	const devicesShown = $derived(devicesOrdered.slice(0, devicesOrdered[0]?.current ? 6 : 5));
+	const devicesMore = $derived(devicesOrdered.slice(devicesShown.length));
 	let signingOut = $state(false);
 	/** Signs a device out, and says how it went; focus goes where the reader can go on (N5). */
-	async function signOut(which: 'this' | 'all' | string) {
+	async function signOut(which: 'this' | 'all' | 'others' | string) {
 		signingOut = true;
 		// the device row after this one, or the heading, for focus once the row is gone
 		const rows = [...document.querySelectorAll<HTMLElement>('li.device[data-device]')];
@@ -364,11 +407,13 @@
 		const next = at >= 0 ? (rows[at + 1] ?? rows[at - 1])?.dataset.device : undefined;
 		let ok = false;
 		try {
-			const q = which === 'this' ? '' : which === 'all' ? '?all=1' : `?device=${encodeURIComponent(which)}`;
+			const q = which === 'this' ? '' : which === 'all' ? '?all=1' : which === 'others' ? '?others=1' : `?device=${encodeURIComponent(which)}`;
 			const res = await fetch(`/api/owner${q}`, { method: 'DELETE', credentials: 'same-origin' });
-			// a sign-out is done only when the server says so (B2): anything else is said, and the device stays signed in
-			ok = res.ok;
-			announce = ok ? (which === 'this' ? 'This device is signed out.' : which === 'all' ? 'Every device is signed out, this one too.' : 'That device is signed out.') : refusal('Not signed out', res.status, await res.json().catch(() => null), location.origin);
+			// a sign-out is done only when Stet itself says so, in its own JSON (B2, D P1 2): a
+			// tunnel's 200 sign-in page is not; anything else is said, and the device stays signed in
+			const body = /^application\/json\b/i.test(res.headers.get('content-type') ?? '') ? ((await res.clone().json().catch(() => null)) as { ok?: unknown } | null) : null;
+			ok = res.status === 200 && body?.ok === true;
+			announce = ok ? (which === 'this' ? 'This device is signed out.' : which === 'all' ? 'Every device is signed out, this one too.' : which === 'others' ? 'Every other device is signed out. This one keeps the key.' : 'That device is signed out.') : res.ok ? 'Could not sign out: the answer did not come from Stet, so nothing is known to have changed. Try again.' : refusal('Not signed out', res.status, await res.json().catch(() => null), location.origin);
 		} catch {
 			announce = failure('Not signed out', navigator.onLine);
 		} finally {
@@ -412,19 +457,28 @@
 	});
 	let keptSaid = $state('');
 	// a link kept for another Stet, or before this one was known: sent here only when the reader says so (D)
-	async function sendHere(url: string) {
+	// each receipt says what happened to that entry, as storage and the server said it (P2 6)
+	async function sendHere(k: Kept) {
 		const box = outbox();
 		if (!box || !view.installation) return;
-		box.bind(url, view.installation);
+		if (!box.bind(k.url, k.installation, view.installation)) {
+			kept = box.list();
+			keptSaid = 'Not changed: this device could not note it (its storage is full or off). The link is still kept as it was.';
+			return;
+		}
 		const r = await flushOutbox(view.installation);
 		kept = box.list();
-		keptSaid = r?.sent ? 'Sent. It waits for the next edition.' : r?.refused[0]?.why ?? 'It is sent when there is a connection and this device has the key.';
+		const d = r?.done.find((x) => x.url === k.url && x.installation === view.installation);
+		keptSaid = r?.stale ? 'Not sent: another Stet answers at this address now. Reload the page.'
+			: !d ? 'It is sent when there is a connection and this device has the key.'
+			: d.outcome === 'sent' ? (d.removed ? 'Sent. It waits for the next edition.' : 'Sent. This device could not take it off its list, so it may show here until it can.')
+			: (d.why ?? 'Not sent.');
 	}
-	function forget(url: string) {
+	function forget(k: Kept) {
 		const box = outbox();
-		box?.drop(url);
+		const gone = !!box?.drop(k.url, k.installation);
 		kept = box?.list() ?? [];
-		keptSaid = 'Removed from this device.';
+		keptSaid = gone ? 'Removed from this device.' : 'Not removed: this device could not change its list (its storage is full or off).';
 	}
 	const waitingN = $derived(sent.filter((l) => l.status === 'waiting').length);
 	const failedN = $derived(sent.filter((l) => l.status === 'failed').length);
@@ -472,16 +526,32 @@
 		ask = { ...a, from };
 	}
 	// The selects are first drawn as plain fields (N3); each real one takes its place in an
-	// idle moment of its own, or at once when its field takes focus, which then goes to it.
+	// idle moment of its own, or as soon as its field is reached. A visible control is never
+	// dead (app-6, A2): a press on the plain field is remembered, and the real one mounts open;
+	// focus goes to the real one only if the reader is still on its plain field, never from
+	// another field the reader moved to meanwhile.
 	let up = $state<Record<string, boolean>>({});
+	let want = $state<Record<string, boolean>>({});
+	const SELECT_ID: Record<string, string> = { depth: 'depth', kind: 'add-type' };
 	let ValueSelect = $state<typeof import('$lib/components/ValueSelect.svelte').default | null>(null);
-	async function wake(k: string, sel?: string) {
-		if (up[k]) return;
-		ValueSelect ??= (await import('$lib/components/ValueSelect.svelte')).default;
-		up[k] = true;
-		if (!sel) return;
-		await tick();
-		document.querySelector<HTMLElement>(sel!)?.focus();
+	const waking: Record<string, Promise<void>> = {};
+	// reaching a plain field only fetches the code: the swap waits for a press, or for idle
+	const preloadSelect = () => void import('$lib/components/ValueSelect.svelte').then((m) => (ValueSelect ??= m.default));
+	function wake(k: string, o: { press?: boolean } = {}): Promise<void> {
+		if (o.press) want[k] = true;
+		if (up[k]) return Promise.resolve();
+		return (waking[k] ??= (async () => {
+			ValueSelect ??= (await import('$lib/components/ValueSelect.svelte')).default;
+			const from = document.getElementById(SELECT_ID[k]);
+			const at = document.activeElement;
+			// still there: focused on it, or (a browser that does not focus a pressed button) pressed and focused nowhere else
+			const still = !!from && (at === from || (!!want[k] && (!at || at === document.body)));
+			if (!still) want[k] = false;
+			up[k] = true;
+			await tick();
+			// opened, the list takes focus itself; otherwise focus follows the reader to the real field
+			if (still && !want[k]) document.getElementById(SELECT_ID[k])?.focus();
+		})());
 	}
 	onMount(() => {
 		const idle = (f: () => void) => ((window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 50)))(f, { timeout: 3000 });
@@ -503,11 +573,23 @@
 	<Button variant="bare" class={['disclose', cls]} aria-expanded={!!opened[key]} aria-controls="fold-{key}" data-state={opened[key] ? 'open' : 'closed'} onclick={() => (opened[key] = !opened[key])}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{label}</span></Button>
 {/snippet}
 
+{#snippet device(d: NonNullable<typeof view.devices>[number])}
+	{@const n = devicesOrdered.indexOf(d)}
+	<li class="device" data-device={d.id}>
+		<span>{d.current ? 'This device' : 'A device'}, first used <span class="nb">{dayMonthOf(d.firstUsed, zone)}</span> at {zonedTime(d.firstUsed, zone).split(' ')[0]}{#if !d.current}; last used <span class="nb">{dayMonthOf(d.lastUsed, zone)}</span>{/if}.</span>
+		{#if !d.current}<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut(d.id)}>Sign out<span class="vh"> device {n + 1} of {devicesOrdered.length}, first used {dayMonthOf(d.firstUsed, zone)} at {zonedTime(d.firstUsed, zone)}</span></Button>{' '}{/if}
+	</li>
+{/snippet}
+
 {#snippet zoneName(label: string)}{#each zoneParts(label) as p, i (i)}{#if i}<wbr />{/if}{p}{/each}{/snippet}
 
 <svelte:head>
 	<title>Stet, settings</title>
 	<meta name="robots" content="noindex" />
+	<!-- A3: the first date formatted in a zone loads that zone's data, about 70 ms on a slow phone.
+	     Done here in a task of its own while the code is still on its way, it is no longer part of
+	     the one long task that brings the page to life. The page's own text needs none of it. -->
+	{@html `<script>setTimeout(function(){try{new Intl.DateTimeFormat("en-US",{timeZone:${JSON.stringify(view.settings.timezone).replace(/</g, '\\u003c')},year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZoneName:"short"}).formatToParts(0);new Intl.NumberFormat("en-GB").format(1)}catch(e){}})</` + `script>`}
 </svelte:head>
 
 {#snippet said(field: string, extra = '')}
@@ -559,9 +641,15 @@
 		{:else if view.readOnlyLock}
 			<p class="notice">Changes are off for now: another copy of Stet is writing to this data folder. Stop it, or start this one again once it has stopped.</p>
 		{/if}
-		{#if view.settingsProblems.length}
-			<p class="notice">The settings file failed its checks, so these are the defaults. The next change you make replaces it.</p>
-			<Problems problems={view.settingsProblems} file="settings.json" />
+		{#if unreadable}
+			<div class="notice set-unreadable" id="unreadable">
+				<p>Changes are off: the settings file could not be read, so Stet writes nothing over it. These are the defaults, shown for reference; the next edition uses them too. The file is <code>{view.settingsFile ?? 'reader/settings.json'}</code>{view.settingsFile ? '' : ' in the data folder'}.</p>
+				<Problems problems={view.settingsProblems} file="settings.json" />
+				{#if canReset}
+					<p><Button variant="quiet" class="said-undo" aria-haspopup="dialog" onclick={(e) => confirmFirst(e, { title: 'Start again from the defaults?', description: 'Stet keeps the file it could not read beside the new one, named settings.unreadable- and the time, then saves these defaults in its place.', action: 'Start again', cancel: 'Keep the file', run: startAgain })}>Start again from the defaults</Button></p>
+				{/if}
+				<p class="field-said" role="status">{resetSaid}</p>
+			</div>
 		{:else if view.from === 'defaults' && !view.noData && !changedOnce}
 			<p class="notice notice--quiet">Nothing has been changed yet: these are the defaults.</p>
 		{/if}
@@ -594,20 +682,22 @@
 		{#if canChange}
 		<div class="field field--narrow">
 			<span class="field-label" id="time-l">Ready by</span>
-			<TimeField id="time" label="Ready by" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} onincomplete={() => { const t = `A time needs its hour and minute: it is back to ${current.time}, unchanged.`; errors = { ...errors, time: t }; receipt = null; announce = t; }} />
+			<TimeInput id="time" labelledby="time-l" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} onincomplete={() => { const t = `Not a time: it is back to ${current.time}, unchanged. Type it as 09:30 or 0930.`; errors = { ...errors, time: t }; receipt = null; announce = t; }} />
 			{@render said('time')}
 		</div>
 		<div class="field">
 			<Label for="timezone" id="timezone-l">Time zone</Label>
 			<!-- the list opens in the page, under the field: no floating layer to set up, so it
 			     opens at once (N2); Escape or a choice closes it and focus goes back to the field -->
-			<LightTrigger id="timezone" aria-describedby="timezone-said" aria-labelledby="timezone-l timezone" class="zone-trigger" expanded={zoneOpen} controls="zone-panel" onopen={() => (zoneOpen ? closeZones(true) : openZones())}>{@render zoneName(zoneNow)}</LightTrigger>
+			<LightTrigger id="timezone" aria-describedby="timezone-said" aria-labelledby="timezone-l timezone" class="zone-trigger" expanded={zoneOpen} controls="zone-panel" onopen={() => (zoneOpen ? closeZones(true) : openZones())}><span aria-hidden="true">{@render zoneName(zoneNow)}</span>{' '}<span class="vh">{zoneNow}</span></LightTrigger>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div class="zone-panel" id="zone-panel" hidden={!zoneOpen} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeZones(true); } }}>
 				{#if zoneOpen}
 					{#if ZoneList}
-						<ZoneList zones={view.zones} current={current.timezone} onpick={(id) => { closeZones(true); edit('timezone', (s) => setZone(s, id), () => 'Changed. Times are now in this zone.'); }} />
+						<ZoneList zones={view.zones} current={current.timezone} bind:search={zoneSearch} focus={zoneFocus} onpick={(id) => { closeZones(true); edit('timezone', (s) => setZone(s, id), () => 'Changed. Times are now in this zone.'); }} />
 					{:else}
+						<!-- the field at once; what is typed is kept and filters the list when it comes (A2) -->
+						<div class="list-search"><Input id="zone-find" class={searchClass} placeholder="Type a city or zone" aria-label="Find a time zone" autocomplete="off" bind:value={zoneSearch} /></div>
 						<p class="zone-wait">Getting the zones.</p>
 					{/if}
 				{/if}
@@ -617,11 +707,11 @@
 		<div class="field field--narrow">
 			<Label for="depth" id="depth-l">Stories in an edition</Label>
 			{#if !up.depth || !ValueSelect}
-				<LightTrigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger" onwake={() => wake('depth', '#depth')}>{current.depth}</LightTrigger>
+				<LightTrigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger" onwake={preloadSelect} onpress={() => void wake('depth', { press: true })}>{current.depth}</LightTrigger>
 			{:else}
-			<ValueSelect id="depth" labelledby="depth-l depth" describedby="depth-help depth-said" class="depth-trigger" value={String(current.depth)} shown={String(current.depth)} items={DEPTHS.map((n) => ({ value: n, label: n }))} onchange={(v) => edit('depth', (s) => setDepth(s, Number(v)), (n) => `Changed: at most ${n.depth} stories.`)} />
+			<ValueSelect id="depth" labelledby="depth-l depth" describedby="depth-help depth-said" class="depth-trigger" value={String(current.depth)} shown={String(current.depth)} items={DEPTHS.map((n) => ({ value: n, label: n }))} open={!!want.depth} onchange={(v) => edit('depth', (s) => setDepth(s, Number(v)), (n) => `Changed: at most ${n.depth} stories.`)} />
 			{/if}
-			<p class="field-help" id="depth-help">The edition's depth: at most this many stories. A quiet day has fewer; Stet does not pad.</p>
+			<p class="field-help" id="depth-help">Quiet days may have fewer stories.</p>
 			{@render said('depth')}
 		</div>
 		{:else}
@@ -711,16 +801,19 @@
 			<div class="field field--kind">
 				<Label for="add-type" id="add-type-l">Kind of source</Label>
 				{#if !up.kind || !ValueSelect}
-					<LightTrigger id="add-type" aria-labelledby="add-type-l add-type" onwake={() => wake('kind', '#add-type')}>{KINDS.find((k) => k.value === addType)?.label}</LightTrigger>
+					<LightTrigger id="add-type" aria-labelledby="add-type-l add-type" onwake={preloadSelect} onpress={() => void wake('kind', { press: true })}>{KINDS.find((k) => k.value === addType)?.label}</LightTrigger>
 				{:else}
-				<ValueSelect id="add-type" labelledby="add-type-l add-type" value={addType} shown={KINDS.find((k) => k.value === addType)?.label ?? ''} items={KINDS} onchange={(v) => (addType = v as AddedType)} />
+				<ValueSelect id="add-type" labelledby="add-type-l add-type" value={addType} shown={KINDS.find((k) => k.value === addType)?.label ?? ''} items={KINDS} open={!!want.kind} onchange={(v) => (addType = v as AddedType)} />
 				{/if}
 			</div>
 			<div class="field">
 				<Label for="add-url">Address</Label>
 				<Input id="add-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={!canChange} bind:value={addUrl} aria-invalid={!!errors.url} aria-describedby="add-url-help url-said" oninput={() => errors.url && (errors = { ...errors, url: '' })} />
-				<p class="field-help" id="add-url-help">{ADD_HELP[addType]}</p>
-				{@render said('url')}
+				<!-- the hint and what went wrong share one place, two lines kept: nothing under it moves when it speaks (F14) -->
+				<div class="field-slot">
+					<p class="field-help" id="add-url-help" class:field-slot-gone={!!errors.url || receipt?.field === 'url'}>{ADD_HELP[addType]}</p>
+					{@render said('url')}
+				</div>
 			</div>
 			<div class="field">
 				<Label for="add-name">Name <span class="field-opt">(optional)</span></Label>
@@ -764,19 +857,19 @@
 	<section class="set-section" id="links" aria-labelledby="links-h">
 		<h2 id="links-h" tabindex="-1">Sending links</h2>
 		<p class="set-now">Send a link for Stet to read on its next run.{#if sent.length}{' '}{plural(sent.length, 'link', 'links')} sent{waitingN ? `, ${waitingN} waiting` : ''}{failedN ? `, ${failedN} could not be read` : ''}.{/if}</p>
-		<SendLink owner={view.noData || lockedOut ? 'off' : owner === 'unknown' ? 'none' : owner} installation={view.installation ?? null} id="settings-send" label="Send a link" />
+		<SendLink owner={view.noData || lockedOut ? 'off' : owner === 'unknown' ? (hasKeyHere ? 'ok' : 'none') : owner} installation={view.installation ?? null} id="settings-send" label="Send a link" />
 
 		{#if kept.length}
 			<h3>Waiting to send from this device</h3>
 			<ul class="sent">
-				{#each kept as k (k.url)}
+				{#each kept as k (`${k.installation} ${k.url}`)}
 					<li class="sent-row">
-						<a class="sent-url" href={k.url}><Name text={k.url.replace(/^https?:\/\/(www\.)?/, '')} /></a>
+						<a class="sent-url" href={k.url}>{shortAddress(k.url)}</a>
 						{#if k.installation && k.installation === view.installation}
 							<p class="sent-h">Kept <span class="nb">{dayMonthOf(k.at, zone)}</span> at <span class="nb">{zonedTime(k.at, zone)}.</span> It is sent when there is a connection and this device has the key.</p>
 						{:else}
 							<p class="sent-h">Kept <span class="nb">{dayMonthOf(k.at, zone)}</span> {k.installation ? 'for another Stet that answered at this address' : 'before this device knew which Stet it was for'}, so it is sent here only if you say so.</p>
-							<p class="sent-ask"><Button variant="quiet" onclick={() => sendHere(k.url)}>Send it here</Button><Button variant="quiet" onclick={() => forget(k.url)}>Remove</Button></p>
+							<p class="sent-ask"><Button variant="quiet" onclick={() => sendHere(k)}>Send it here</Button><Button variant="quiet" onclick={() => forget(k)}>Remove</Button></p>
 						{/if}
 					</li>
 				{/each}
@@ -788,8 +881,9 @@
 			<ul class="sent">
 				{#each sent as l (l.url)}
 					<li class="sent-row">
-						<a class="sent-url" href={l.url}><Name text={l.url.replace(/^https?:\/\/(www\.)?/, '')} /></a>
-						<p class="sent-h">{l.words} Sent <span class="nb">{dayMonthOf(l.addedAt, zone)}.</span></p>
+						<!-- named by its page's title when known, else its host and a short path; the whole address is the link (E) -->
+						<a class="sent-url" href={l.url}>{#if l.title}<Inline text={l.title} />{:else}{shortAddress(l.url)}{/if}</a>
+						<p class="sent-h"><span class="sent-state" data-status={l.status}>{l.words}</span> Sent <span class="nb">{dayMonthOf(l.addedAt, zone)}.</span></p>
 						{#if l.note}<p class="sent-note">Your note: {l.note}</p>{/if}
 						{#if l.place}<p class="sent-place"><a href={l.place.href}>{l.place.text}</a></p>{/if}
 					</li>
@@ -858,18 +952,22 @@
 			<p class="set-fact">This device has the owner key: it can change settings and send links.</p>
 			{#if view.devices?.length}
 				<h3>Devices with the key</h3>
+				<!-- this device and the five used most recently; the others under a fold (app-6, E) -->
 				<ul class="devices">
-					{#each [...view.devices].sort((a, b) => Number(b.current) - Number(a.current) || a.firstUsed.localeCompare(b.firstUsed)) as d, n (d.id)}
-						<li class="device" data-device={d.id}>
-							<span>{d.current ? 'This device' : 'A device'}, first used <span class="nb">{dayMonthOf(d.firstUsed, zone)}</span> at {zonedTime(d.firstUsed, zone).split(' ')[0]}{#if !d.current}; last used <span class="nb">{dayMonthOf(d.lastUsed, zone)}</span>{/if}.</span>
-							{#if !d.current}<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut(d.id)}>Sign out<span class="vh"> device {n + 1} of {view.devices.length}, first used {dayMonthOf(d.firstUsed, zone)} at {zonedTime(d.firstUsed, zone)}</span></Button>{' '}{/if}
-						</li>
-					{/each}
+					{#each devicesShown as d (d.id)}{@render device(d)}{/each}
 				</ul>
+				{#if devicesMore.length}
+					<div class="devices-more">
+						{@render opener('devices', 'devices-open', `${plural(devicesMore.length, 'other device', 'other devices')}, used less recently`)}
+						<ul class="devices" id="fold-devices" hidden={!opened.devices}>
+							{#if opened.devices}{#each devicesMore as d (d.id)}{@render device(d)}{/each}{/if}
+						</ul>
+					</div>
+				{/if}
 			{/if}
 			<div class="device-actions">
 				<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut('this')}>Sign out this device</Button>
-				<Button variant="bare" class="device-all" aria-haspopup="dialog" disabled={signingOut || offline} onclick={(e) => confirmFirst(e, { title: 'Sign out every device?', description: 'Each device, this one too, needs the owner key again before it can change settings or send links.', action: 'Sign out all', cancel: 'Keep them', run: () => signOut('all') })}>Sign out all devices</Button>
+				{#if devicesOrdered.length > 1}<Button variant="bare" class="device-all" aria-haspopup="dialog" disabled={signingOut || offline} onclick={(e) => confirmFirst(e, { title: 'Sign out all other devices?', description: 'Every device but this one needs the owner key again before it can change settings or send links.', action: 'Sign out the others', cancel: 'Keep them', run: () => signOut('others') })}>Sign out all other devices</Button>{/if}
 			</div>
 		{:else}
 			<p class="set-fact">This device does not have the owner key. <a href="#key">Enter it</a> at the top of this page.</p>

@@ -188,3 +188,40 @@ test('the writer lock: the folder holds only reader/, with the sessions and the 
 	releaseAll();
 	rmSync(data, { recursive: true });
 });
+
+test('D P1 2: a sessions file that cannot be read is not "no such session": sign-out fails, the cookie stays', async () => {
+	const { chmodSync } = await import('node:fs');
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+	await POST(a.ev);
+	const id = a.jar.get('stet_owner')!.value;
+	const file = join(data, 'reader/sessions.json');
+	chmodSync(file, 0o000);
+	try {
+		for (const url of [undefined, `https://${HOST}/api/owner?all=1`, `https://${HOST}/api/owner?device=0123456789ab`]) {
+			const res = await DELETE(event({ method: 'DELETE', jar: a.jar, url }).ev);
+			assert.equal(res.status, 503, url);
+			assert.equal((await res.json()).error, 'sessions-unreadable', url);
+			assert.equal(a.jar.get('stet_owner')?.value, id, 'the cookie is kept');
+		}
+	} finally {
+		chmodSync(file, 0o600);
+	}
+	const { ownerOf } = await import('../../src/lib/server/owner.ts');
+	assert.equal(ownerOf(id), 'ok', 'the session was never ended, and nothing said it was');
+});
+
+test('app-6 E: sign out all other devices: every session but this one ends; this cookie stays and works', async () => {
+	const { ownerOf } = await import('../../src/lib/server/owner.ts');
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.7' });
+	const b = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.7' });
+	await POST(a.ev);
+	await POST(b.ev);
+	const res = await DELETE(event({ method: 'DELETE', jar: a.jar, url: `https://${HOST}/api/owner?others=1` }).ev);
+	assert.equal(res.status, 200);
+	assert.deepEqual(await res.json(), { ok: true });
+	assert.equal(ownerOf(a.jar.get('stet_owner')!.value), 'ok', 'this device stays signed in');
+	assert.ok(a.jar.get('stet_owner'), 'its cookie is kept');
+	assert.equal(ownerOf(b.jar.get('stet_owner')!.value), 'none');
+	const stranger = await DELETE(event({ method: 'DELETE', url: `https://${HOST}/api/owner?others=1` }).ev);
+	assert.equal(stranger.status, 401);
+});

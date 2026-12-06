@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { loadView } from '$lib/edition/source.server.ts';
 import type { Shown } from '$lib/settings/model.ts';
 import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults, readInstallation } from '$lib/server/data.ts';
@@ -40,7 +40,7 @@ export const load: PageServerLoad = ({ cookies, setHeaders, request }) => {
 	// the edition Today shows, so a link read for it can point to where it ended
 	const v = loadView(now);
 	const ed = v.state === 'ok' || v.state === 'stale' ? v.edition : v.state === 'invalid' ? v.fallback : null;
-	const shown: Shown | null = ed ? { date: ed.date, stories: new Set(ed.stories.map((x) => x.id)), trims: new Set(ed.trims.map((x) => x.id)), rest: !!ed.rest?.length, restIds: new Map((ed.rest ?? []).flatMap((x) => x.items.map((i) => [i.url, i.id] as [string, string]))) } : null;
+	const shown: Shown | null = ed ? { date: ed.date, stories: new Set(ed.stories.map((x) => x.id)), trims: new Set(ed.trims.map((x) => x.id)), rest: !!ed.rest?.length, restIds: new Map((ed.rest ?? []).flatMap((x) => x.items.map((i) => [i.url, i.id] as [string, string]))), titles: new Map([...ed.trims.map((x) => [x.url, x.title] as [string, string]), ...(ed.rest ?? []).flatMap((x) => x.items.map((i) => [i.url, i.title] as [string, string]))]) } : null;
 	const inbox = readInbox(p, shown);
 	const view: SettingsView = {
 		owner,
@@ -61,6 +61,7 @@ export const load: PageServerLoad = ({ cookies, setHeaders, request }) => {
 		...(serverKey() && ['other', 'unsafe'].includes(lockHolder(p.data)) ? { readOnlyLock: true } : {}),
 		installation: readInstallation(p),
 		...(owner === 'ok' ? { devices: listSessions(p, serverKey(), cookie) } : {}),
+		...(owner === 'ok' && s.from === 'unreadable' ? { settingsFile: join(p.data, 'reader', 'settings.json') } : {}),
 	};
 	return { view };
 };

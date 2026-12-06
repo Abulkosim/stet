@@ -3,13 +3,14 @@
 // Each refusal says its own reason, by field (impeccable review 4, F15).
 import type { RequestEvent } from '@sveltejs/kit';
 import { gate, json } from '../guard.ts';
-import { appendLink, ensureInstallation, MAX_LINKS } from '../data.ts';
+import { readForm } from '../request.ts';
+import { appendLink, ensureInstallation, readInstallation, paths, MAX_LINKS } from '../data.ts';
 import { isPublicHttpUrl } from '../../../../../shared/settings.ts';
-import { linkFrom } from '../../share.ts';
+import { linkFrom, titleFrom } from '../../share.ts';
 
 const isForm = (req: Request) => /^application\/x-www-form-urlencoded\b/i.test(req.headers.get('content-type') ?? '');
 /** What a native form post from /share may be told, as a code in the address it goes back to (N15). */
-export const SHARE_OUTCOMES = ['sent', 'duplicate', 'no-key', 'read-only', 'unsafe-folder', 'writes-off', 'key-too-short', 'no-data', 'full', 'cross-origin', 'not-public-web-address', 'private-address', 'too-long', 'failed'] as const;
+export const SHARE_OUTCOMES = ['sent', 'duplicate', 'no-key', 'read-only', 'unsafe-folder', 'writes-off', 'key-too-short', 'no-data', 'full', 'cross-origin', 'not-public-web-address', 'private-address', 'too-long', 'too-big', 'other-installation', 'failed'] as const;
 
 export type LinkProblem = 'too-long' | 'not-public-web-address' | 'private-address';
 
@@ -41,18 +42,24 @@ const SAY: Record<LinkProblem | 'note-too-long', string> = {
  * the answer is a 303 back to /share with the link and what happened, as a fixed code.
  */
 export async function POST(event: Pick<RequestEvent, 'request' | 'cookies'>): Promise<Response> {
-	if (!isForm(event.request)) return answer(event, false);
-	const sent = await event.request.clone().text().catch(() => '');
-	const { url } = linkFrom(new URLSearchParams(sent.slice(0, 4096)));
-	const res = await answer(event, true);
+	if (!isForm(event.request)) return answer(event);
+	// read once, within the limit, and that one reading used for the link and for the way back (P2 10)
+	const f = await readForm(event.request, LIMIT);
+	const go = (code: string, q = '') => new Response(null, { status: 303, headers: { location: `/share?${q}sent=${code}`, 'cache-control': 'no-store' } });
+	if (!f.ok) return go(f.status === 413 ? 'too-big' : 'failed');
+	const { url } = linkFrom(f.value);
+	const title = titleFrom(f.value);
+	const res = await answer(event, Object.fromEntries(f.value));
 	const b = (await res.clone().json().catch(() => null)) as { duplicate?: boolean; error?: string } | null;
 	const code = res.ok ? (b?.duplicate ? 'duplicate' : 'sent') : (SHARE_OUTCOMES as readonly string[]).includes(b?.error ?? '') ? b!.error! : 'failed';
-	const back = url ? `/share?url=${encodeURIComponent(url)}&sent=${code}` : `/share?sent=${code}`;
-	return new Response(null, { status: 303, headers: { location: back, 'cache-control': 'no-store' } });
+	// the link and its title come back, so the page is the one the reader left (partly fixed, app-6)
+	return go(code, url ? `url=${encodeURIComponent(url)}&${title && title !== url ? `title=${encodeURIComponent(title)}&` : ''}` : '');
 }
 
-async function answer(event: Pick<RequestEvent, 'request' | 'cookies'>, form: boolean): Promise<Response> {
-	const g = await gate(event, 4 * 1024, { form });
+const LIMIT = 4 * 1024;
+
+async function answer(event: Pick<RequestEvent, 'request' | 'cookies'>, form?: Record<string, string>): Promise<Response> {
+	const g = await gate(event, LIMIT, form ? { body: form } : {});
 	if (!g.ok) return g.response;
 	const b = (g.body ?? {}) as { url?: unknown; note?: unknown; installation?: unknown };
 	const installation = await ensureInstallation(g.paths);
@@ -69,4 +76,13 @@ async function answer(event: Pick<RequestEvent, 'request' | 'cookies'>, form: bo
 		return json({ error: 'not-public-web-address', field: 'url', message: SAY['not-public-web-address'] }, 400);
 	}
 	return json({ ok: true, duplicate: r.duplicate, installation });
+}
+
+/**
+ * Which Stet answers at this address (P2 5): a page asks before it sends a link it kept, so
+ * an address kept for another Stet never leaves the device. Reads only; the id is no secret.
+ */
+export function GET(): Response {
+	const p = paths();
+	return json({ installation: p ? readInstallation(p) : null });
 }

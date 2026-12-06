@@ -70,11 +70,12 @@
 		<Input bind:ref={input} {id} name="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" bind:value={key} aria-invalid={used ? phase === 'wrong' || phase === 'limited' : !!page.url.searchParams.get('key')?.match(/^(wrong|limited)$/)} aria-describedby="{id}-said" />
 		<Button type="submit" disabled={phase === 'checking'}>Use this key</Button>
 	</div>
-	<p class="field-said" id="{id}-said" role="status">{shown}</p>
+	<!-- the help sits with its field, right under it; what the key did is said under both (app-6, E) -->
 	<Collapsible.Root class="key-where">
 		<Collapsible.Trigger class="disclose"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Where to find the key</span></Collapsible.Trigger>
 		<Collapsible.Content class="disclose-body">
 			<p>It is the value of <code>STET_OWNER_KEY</code> in the environment of the server Stet runs on: whoever set Stet up chose it. Enter it once on each device you use. The key itself is not kept on the device.</p>
 		</Collapsible.Content>
 	</Collapsible.Root>
+	<p class="field-said" id="{id}-said" role="status">{shown}</p>
 </form>

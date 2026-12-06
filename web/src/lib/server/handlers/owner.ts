@@ -1,6 +1,6 @@
 // The owner key, entered once per device. POST checks it (rate limited per address) and
 // signs this device in: a session id in an httpOnly, SameSite=Strict cookie. DELETE signs
-// out: this device, one listed device (?device=), or every device (?all=1).
+// out: this device, one listed device (?device=), every other device (?others=1), or every device (?all=1).
 //
 // POST takes JSON from the page's script, or the key form posted natively (no script yet,
 // or none at all): then the answer is a 303 back to the page, with the outcome in the
@@ -12,11 +12,11 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { sameOrigin, readJson, readForm } from '../request.ts';
 import { COOKIE, SESSION_MAX_AGE_S, keyMatches, keyTooShort, limiter, serverKey, ownerOf } from '../owner.ts';
-import { newSession, endSession, endAllSessions, endDevice } from '../sessions.ts';
+import { newSession, endSession, endAllSessions, endOtherSessions, endDevice, sessionsReadable, SessionsUnreadable } from '../sessions.ts';
 import { takeWriter } from '../lock.ts';
 import { paths } from '../data.ts';
 import { json, SAY, cookieOpts, notWriter } from '../guard.ts';
-import { linkFrom } from '../../share.ts';
+import { linkFrom, titleFrom } from '../../share.ts';
 
 const minutes = (s: number) => (s <= 60 ? 'a minute' : `${Math.ceil(s / 60)} minutes`);
 
@@ -30,8 +30,10 @@ type Ev = Pick<RequestEvent, 'request' | 'url' | 'cookies' | 'getClientAddress'>
 export function backPath(v: unknown): string {
 	if (typeof v !== 'string' || v.length > 2400 || !/^\/(settings|share)(\?|$)/.test(v)) return '/settings';
 	if (v === '/settings' || v.startsWith('/settings?')) return '/settings';
-	const { url } = linkFrom(new URLSearchParams(v.slice('/share'.length)));
-	return url ? `/share?url=${encodeURIComponent(url)}` : '/share';
+	const q = new URLSearchParams(v.slice('/share'.length));
+	const { url } = linkFrom(q);
+	const title = titleFrom(q);
+	return url ? `/share?url=${encodeURIComponent(url)}${title && title !== url ? `&title=${encodeURIComponent(title)}` : ''}` : '/share';
 }
 
 const isForm = (req: Request) => /^application\/x-www-form-urlencoded\b/i.test(req.headers.get('content-type') ?? '');
@@ -132,24 +134,35 @@ export async function POST(event: Ev): Promise<Response> {
 	return out({ kind: 'ok' });
 }
 
+const SAY_UNREADABLE = "Not signed out: Stet could not read its list of signed-in devices, so it cannot make sure the device is signed out. Try again; if it goes on, Stet's log says why.";
+
 export async function DELETE(event: Ev): Promise<Response> {
 	if (!sameOrigin(event.request.headers)) return json({ error: 'cross-origin', message: SAY.crossOrigin }, 403);
 	const p = paths();
 	const mine = event.cookies.get(COOKIE);
 	const all = event.url.searchParams.get('all') === '1';
+	const others = event.url.searchParams.get('others') === '1';
 	const device = event.url.searchParams.get('device');
 	if (device !== null && !/^[0-9a-f]{12}$/.test(device)) return json({ error: 'invalid', message: 'Stet could not tell which device.' }, 400);
 	if (p) {
+		// a list of devices that cannot be read cannot confirm anyone is signed out (D P1 2)
+		if (!sessionsReadable(p)) return json({ error: 'sessions-unreadable', message: SAY_UNREADABLE }, 503);
 		// signing out other devices takes a device that is signed in
-		if ((all || device) && ownerOf(mine) !== 'ok') return json({ error: 'no-key', message: SAY.noKey }, 401);
+		if ((all || others || device) && ownerOf(mine) !== 'ok') return json({ error: 'no-key', message: SAY.noKey }, 401);
 		// a session is ended only by the writer, and the answer says so only once it is gone (B2)
 		const w = takeWriter(p.data);
 		if (w !== 'mine') return notWriter(w);
-		if (all) await endAllSessions(p);
-		else if (device) await endDevice(p, device);
-		else await endSession(p, mine);
+		try {
+			if (all) await endAllSessions(p);
+			else if (others) await endOtherSessions(p, mine);
+			else if (device) await endDevice(p, device);
+			else await endSession(p, mine);
+		} catch (e) {
+			if (e instanceof SessionsUnreadable) return json({ error: 'sessions-unreadable', message: SAY_UNREADABLE }, 503);
+			throw e;
+		}
 	}
-	const signedOut = all || !device || ownerOf(mine) !== 'ok';
+	const signedOut = all || (!device && !others) || ownerOf(mine) !== 'ok';
 	if (signedOut) event.cookies.delete(COOKIE, { ...cookieOpts(event), httpOnly: true });
 	return json({ ok: true });
 }

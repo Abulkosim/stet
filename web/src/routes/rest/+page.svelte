@@ -39,6 +39,9 @@
 	import SendLink from '$lib/components/SendLink.svelte';
 	import Problems from '$lib/components/Problems.svelte';
 	import { emptyLine, moreLine } from '$lib/rest/rest.ts';
+	import { onMount } from 'svelte';
+	import { offline } from '$lib/offline.svelte.ts';
+	import { keyedHere, noteOwner } from '$lib/keyed.ts';
 	import { dayMonth, dayMonthOf, longDate, windowHours, zonedTime, zoneOf } from '$lib/edition/format.ts';
 
 	let { data } = $props();
@@ -47,6 +50,13 @@
 	const hours = $derived(data.edition ? windowHours(data.edition.window) : 48);
 	// a row that is part of a story names it, by its headline, when that story is in the edition shown
 	const storyOf = (id: string | undefined) => (id ? data.edition?.stories.find((s) => s.id === id) : undefined);
+	// a kept copy is fetched without the session: offline, the device's own note says whether it has the key (B)
+	let keyed = $state(false);
+	onMount(() => (keyed = keyedHere()));
+	$effect(() => {
+		if (!offline.snapshot) noteOwner(data.owner, data.servedAt);
+	});
+	const owner = $derived(offline.snapshot && data.owner !== 'off' ? (keyed ? 'ok' : 'none') : data.owner);
 </script>
 
 <svelte:head>
@@ -71,7 +81,7 @@
 	<main id="content" class="rest">
 		<div class="rest-head">
 			<h1>The rest</h1>
-			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}Other finds from <span class="nb">{dayMonth(ed.date)}</span>, beyond the stories in No.&nbsp;{ed.number}.{/if}</p>
+			<p class="rest-sub">{#if !data.sections}No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else if data.sections.every((s) => !s.total)}Nothing else was seen for No.&nbsp;{ed.number}, {dayMonth(ed.date)}.{:else}More finds from No.&nbsp;{ed.number}.{/if}</p>
 			{#if data.problems}
 				<p class="notice">Today's edition failed its checks, so this is the rest of the last good one: <span class="nb">No. {ed.number}, {dayMonth(ed.date)}</span>.</p>
 				<Problems {...data.problems} />
@@ -87,7 +97,8 @@
 					</ul>
 				</nav>
 			{/if}
-			<SendLink owner={data.owner} installation={data.installation} fold />
+			<!-- with the key, the send box, folded; without it, nothing here: Settings sets it up (E) -->
+			{#if owner === 'ok'}<SendLink {owner} installation={data.installation} fold />{/if}
 		</div>
 		{#if !data.sections}
 			<div class="rest-none">

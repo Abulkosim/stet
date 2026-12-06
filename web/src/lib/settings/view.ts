@@ -31,8 +31,10 @@ export interface SettingsView {
 	noData: boolean;
 	settings: Settings;
 	revision: string;
-	from: 'file' | 'defaults';
+	from: 'file' | 'defaults' | 'unreadable';
 	settingsProblems: string[];
+	/** where settings.json is, for a device with the key, when it could not be read */
+	settingsFile?: string;
 	catalog: { state: 'ok' | 'missing' | 'damaged'; generatedAt?: string; limits: string[]; problems?: string[] };
 	groups: SourceGroup[];
 	status: { state: 'ok' | 'missing' | 'damaged'; value?: RunStatus; problems?: string[] };

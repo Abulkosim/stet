@@ -3,8 +3,8 @@
 	// public web address, then appended to the inbox; Stet never fetches it from the app.
 	// What happened is said in the line under the box, which is always there (no shift).
 	// `fold`: on a narrow screen the box is only its name, "Send a link", which opens the
-	// field in place; on a wide screen (and without JavaScript) it is always open. Folded on
-	// a device without the key, it is one link to where the key is entered.
+	// field in place; on a wide screen (and without JavaScript) it is always open. A page
+	// that folds it shows it only to a device with the key (The rest, app-6 E).
 	import '$lib/styles/forms.css';
 	import { onMount } from 'svelte';
 	import { linkProblem } from '$lib/settings/model.ts';
@@ -28,6 +28,7 @@
 			const r = await flushOutbox(installation);
 			if (r?.sent) said = r.sent === 1 ? 'The link kept on this device is sent.' : `The ${r.sent} links kept on this device are sent.`;
 			else if (r?.refused.length) said = r.refused[0].why;
+			else if (r?.stale) said = 'The links kept on this device were not sent: another Stet answers at this address now. Reload the page.';
 		};
 		void go();
 		addEventListener('online', go);
@@ -74,10 +75,7 @@
 	</form>
 {/snippet}
 
-{#if fold && owner === 'none'}
-	<!-- no key on this device: one link to where it is entered, not a form that cannot send (H) -->
-	<p class="send-fold send-setup"><a href="/settings#key">Set up link sending</a></p>
-{:else if fold}
+{#if fold}
 	<Collapsible.Root bind:open class="send-fold">
 		<Collapsible.Trigger class="disclose send-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Send a link</span></Collapsible.Trigger>
 		<Collapsible.Content forceMount class="send-body">{@render box()}</Collapsible.Content>

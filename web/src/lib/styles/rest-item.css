@@ -1,6 +1,6 @@
 /* A row of The rest (RestItem.svelte): the title in the full width of the column, then its
-   summary (and a release's range), one quiet line with Save at its end, and last, quieter,
-   the story it belongs to. Only the title leaves Stet; it is ink, underlined only under the
+   summary (and a release's range, as plain text), one quiet line with Save at its end, which
+   ends with a short link to the story it belongs to. Only the title leaves Stet; it is ink, underlined only under the
    pointer or the keys, with one arrow. */
 
 .ri-title {
@@ -21,22 +21,20 @@
 .ri-title > a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
 .ri-title .ext { margin-left: 0.25em; }
 .ri-summary { margin-top: 4px; font: 400 1rem/1.5 var(--serif); color: var(--ink-2); overflow-wrap: break-word; }
-.ri-range { overflow-wrap: anywhere; margin-top: 2px; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-/* the story it is part of: one quiet line, only the story's name a link, cut short with an ellipsis */
-.ri-story { display: flex; align-items: baseline; gap: 0.3em; margin-top: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-3); white-space: nowrap; }
-.ri-story > a {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ri-range { overflow-wrap: anywhere; margin-top: 0; font: 400 0.8125rem/1.45 var(--sans); color: var(--ink-2); }
+/* the story it is part of: a short link on the quiet line, its spoken name the story's headline */
+.ri-in {
+  display: inline-block;
   /* a 44px target on one line of room */
   padding-block: calc((44px - 1.45em) / 2);
   margin-block: calc((44px - 1.45em) / -2);
   color: var(--ink-2);
   text-decoration: underline 1px var(--underline);
   text-underline-offset: 0.25em;
+  white-space: nowrap;
 }
-.ri-story > a:hover { color: var(--ink); text-decoration-color: currentColor; }
-.ri-story > a:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 2px; }
+.ri-in:hover { color: var(--ink); text-decoration-color: currentColor; }
+.ri-in:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
 
 /* the quiet line, and Save at its end */
 .ri-foot { display: flex; align-items: center; gap: 16px; margin-top: 2px; }

@@ -32,7 +32,23 @@ export function allowedOrigins(env: Env): { origins: string[]; problems: string[
     }
     if (!origins.includes(u.origin)) origins.push(u.origin);
   }
+  // one host under two schemes: a request's Host cannot say which was meant, so a sign-in at
+  // one would be refused as from the other (P2 9). Said at start, never guessed.
+  for (const [i, o] of origins.entries()) {
+    const u = new URL(o);
+    const twin = origins.slice(i + 1).find((x) => { const v = new URL(x); return v.protocol !== u.protocol && v.host === u.host; });
+    if (twin) problems.push(`${u.host} is listed under both http and https (${o}, ${twin}); give it once, with the scheme the reader opens it at`);
+  }
   return { origins, problems };
+}
+
+/** An address that answers, for the start-up line: the first allowed origin, or a loopback name when none is set. */
+export function answersAt(origins: string[], host: string, port: number): string | null {
+  if (origins.length) return origins[0];
+  const h = host.replace(/^\[|\]$/g, '');
+  if (['127.0.0.1', 'localhost', '::1'].includes(h)) return `http://${h === '::1' ? '[::1]' : h}:${port}`;
+  if (['0.0.0.0', '::', ''].includes(h)) return `http://localhost:${port}`;
+  return null;
 }
 
 /** The host the request was made to: the configured HOST_HEADER (a proxy sets it), else Host. */

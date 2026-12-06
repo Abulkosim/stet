@@ -134,3 +134,67 @@ test('N15: Send on /share works as a plain form post: a 303 back to /share with 
 	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fn15&sent=sent').sent, 'sent');
 	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fn15&sent=%3Cscript%3E').sent, null);
 });
+
+test('D P1 1: a settings file that cannot be read: a change is refused as "unreadable" (423); "Start again from the defaults" keeps the old file and then changes work', async () => {
+	const { readSettings, paths } = await import('../../src/lib/server/data.ts');
+	const { readdirSync, readFileSync } = await import('node:fs');
+	mkdirSync(join(DATA, 'reader'), { recursive: true, mode: 0o700 });
+	const mine = await newSession({ data: DATA }, KEY);
+	const e = (body: unknown, o: { cookie?: string | null } = {}) => ev(body, { cookie: o.cookie === undefined ? mine : o.cookie });
+	const file = join(DATA, 'reader/settings.json');
+	writeFileSync(file, '{"schemaVersion": 1, "time": ');
+	const now = readSettings(paths()!);
+	const put = await settings.PUT(e({ settings: { ...now.settings, depth: 4 }, base: now.revision }));
+	const b = await put.json();
+	assert.deepEqual([put.status, b.error], [423, 'unreadable']);
+	assert.match(b.message, /could not be read/);
+	assert.equal(readFileSync(file, 'utf8'), '{"schemaVersion": 1, "time": ');
+	const stale = await settings.POST(e({ reset: 'defaults', base: 'another' }));
+	assert.equal(stale.status, 409);
+	const reset = await settings.POST(e({ reset: 'defaults', base: now.revision }));
+	const rb = await reset.json();
+	assert.equal(reset.status, 200, JSON.stringify(rb));
+	assert.match(rb.keptAs, /^settings\.unreadable-.+\.json$/);
+	assert.ok(readdirSync(join(DATA, 'reader')).includes(rb.keptAs));
+	const again = await settings.PUT(e({ settings: { ...rb.settings, depth: 4 }, base: rb.revision }));
+	assert.equal(again.status, 200);
+	// nothing to start again from once the file reads
+	assert.equal((await settings.POST(e({ reset: 'defaults', base: (await again.json()).revision }))).status, 409);
+	assert.equal((await settings.POST(e({ reset: 'defaults', base: rb.revision }, { cookie: null }))).status, 401);
+});
+
+test('D P2 10: the native share form is read once, through the bounded parser; the title and the installation travel with it', async () => {
+	process.env.STET_OWNER_KEY = KEY;
+	const fresh = await newSession({ data: DATA }, KEY);
+	const { readInstallation, paths } = await import('../../src/lib/server/data.ts');
+	// a 100 KiB form: refused at the limit, and no more than that is pulled from the body
+	let pulled = 0;
+	const chunk = new TextEncoder().encode('x'.repeat(1024));
+	let left = 100;
+	const body = new ReadableStream({ pull(c) { if (!left--) return c.close(); pulled += chunk.length; c.enqueue(chunk); } }, { highWaterMark: 0 });
+	const big = {
+		request: new Request('http://127.0.0.1:5311/api/inbox', { method: 'POST', headers: { host: '127.0.0.1:5311', origin: 'http://127.0.0.1:5311', 'content-type': 'application/x-www-form-urlencoded' }, body, duplex: 'half' } as RequestInit),
+		cookies: { get: () => fresh, set() {}, delete() {} },
+	} as never;
+	const r = await inbox.POST(big);
+	assert.equal(r.status, 303);
+	assert.equal(r.headers.get('location'), '/share?sent=too-big');
+	assert.ok(pulled <= 6 * 1024, `pulled ${pulled} bytes`);
+	// the title comes back with the link; the installation is checked
+	const install = readInstallation(paths()!);
+	const t = await inbox.POST(ev(`url=https%3A%2F%2Fexample.org%2Fp10&title=${encodeURIComponent('A <b>title</b>')}&installation=${install}`, { type: 'application/x-www-form-urlencoded', cookie: fresh }));
+	assert.equal(t.headers.get('location'), '/share?url=https%3A%2F%2Fexample.org%2Fp10&title=A%20title&sent=sent');
+	const other = await inbox.POST(ev('url=https%3A%2F%2Fexample.org%2Fp10b&installation=inst000000000999', { type: 'application/x-www-form-urlencoded', cookie: fresh }));
+	assert.equal(other.headers.get('location'), '/share?url=https%3A%2F%2Fexample.org%2Fp10b&sent=other-installation');
+});
+
+test('D P2 10: a wrong key on /share without JavaScript goes back to /share with the link, its title and the reason', async () => {
+	const { backPath } = await import('../../src/lib/server/handlers/owner.ts');
+	assert.equal(backPath('/share?url=https%3A%2F%2Fexample.org%2Fa&title=The%20%3Cb%3Etitle%3C%2Fb%3E'), '/share?url=https%3A%2F%2Fexample.org%2Fa&title=The%20title');
+	const { shareLoad } = await import('../../src/lib/server/handlers/share.ts');
+	const load = (q: string) => shareLoad({ url: new URL(`http://127.0.0.1:5311/share?${q}`), cookies: { get: () => undefined } as never, setHeaders: () => {} });
+	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fa&key=wrong&left=3').keyCame, 'wrong');
+	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fa&key=limited&wait=60').keyCame, 'limited');
+	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fa&key=ok').keyCame, 'ok');
+	assert.equal(load('url=https%3A%2F%2Fexample.org%2Fa&key=%3Cx%3E').keyCame, null);
+});

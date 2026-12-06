@@ -75,7 +75,7 @@ export function rowMeta(item: RestItem, kind: RestKind, zone: string, editionDat
       : kind === 'repos'
         ? `Linked by ${plural(item.count, 'item', 'items')}`
         : kind === 'changelogs'
-          ? `${plural(item.count, 'release', 'releases')}${item.versions?.trim() ? `, ${item.versions.trim()}` : ''}`
+          ? `${plural(item.count, 'release', 'releases')}${item.versions?.trim() ? `, ${item.versions.trim().replace(/\s+to\s+/, '–')}` : ''}`
           : '';
   // a changelog whose title already names it ("Gemini API changelog, 5 December") is not named twice
   // (but a row with nothing else to say keeps its source: never a row of only a date)

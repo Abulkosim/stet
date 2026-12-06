@@ -40,7 +40,7 @@ export function cookieOpts(event: Pick<RequestEvent, 'request'>) {
 type Ev = Pick<RequestEvent, 'request' | 'cookies'>;
 
 /** Checks a write: origin, data folder, key, writer; then reads its JSON body (or, with `form`, a native form post). */
-export async function gate(event: Ev, limit: number, o: { form?: boolean } = {}): Promise<Gate> {
+export async function gate(event: Ev, limit: number, o: { form?: boolean; body?: unknown } = {}): Promise<Gate> {
 	if (!sameOrigin(event.request.headers)) return { ok: false, response: json({ error: 'cross-origin', message: SAY.crossOrigin }, 403) };
 	const p = paths();
 	if (!p) return { ok: false, response: json({ error: 'no-data', message: SAY.noData }, 503) };
@@ -51,6 +51,8 @@ export async function gate(event: Ev, limit: number, o: { form?: boolean } = {})
 	if (w !== 'mine') return { ok: false, response: notWriter(w) };
 	// the writer notes that this device was used, now and then (sessions.ts)
 	await touchSession({ data: p.data }, serverKey(), event.cookies.get(COOKIE)).catch(() => {});
+	// a body the caller read already, through the same bounded parser (P2 10)
+	if (o.body !== undefined) return { ok: true, body: o.body, paths: p };
 	if (o.form) {
 		const f = await readForm(event.request, limit);
 		if (!f.ok) return { ok: false, response: json({ error: f.error, message: f.status === 413 ? SAY.tooBig : SAY.notJson }, f.status) };

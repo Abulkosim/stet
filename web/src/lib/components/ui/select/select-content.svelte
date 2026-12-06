@@ -9,13 +9,14 @@
 	import { Select as SelectPrimitive } from 'bits-ui';
 	import { cn, type WithoutChild } from '$lib/utils.js';
 
-	let { ref = $bindable(null), class: className, sideOffset = 4, children, ...restProps }: WithoutChild<SelectPrimitive.ContentProps> = $props();
+	let { ref = $bindable(null), class: className, sideOffset = 4, align = 'start', children, ...restProps }: WithoutChild<SelectPrimitive.ContentProps> = $props();
 </script>
 
 <SelectPrimitive.Portal>
 	<SelectPrimitive.Content
 		bind:ref
 		{sideOffset}
+		{align}
 		data-slot="select-content"
 		class={cn(floatClass, 'tw:min-w-(--bits-select-anchor-width) tw:max-w-[calc(100vw-16px)] tw:max-h-(--bits-select-content-available-height) tw:overflow-y-auto tw:py-1', className)}
 		{...restProps}

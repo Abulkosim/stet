@@ -2,7 +2,7 @@
 	// The closed select: the quiet field, with its value and a drawn chevron.
 	import { Select as SelectPrimitive } from 'bits-ui';
 	import { cn, type WithoutChild } from '$lib/utils.js';
-	import { fieldClass } from '../input/index.js';
+	import { fieldTriggerClass } from '../input/index.js';
 
 	let { ref = $bindable(null), class: className, children, ...restProps }: WithoutChild<SelectPrimitive.TriggerProps> = $props();
 </script>
@@ -10,7 +10,7 @@
 <SelectPrimitive.Trigger
 	bind:ref
 	data-slot="select-trigger"
-	class={cn(fieldClass, 'tw:flex tw:items-center tw:justify-between tw:gap-3 tw:pr-2.5 tw:text-left tw:cursor-pointer tw:data-placeholder:text-ink-3', className)}
+	class={cn(fieldTriggerClass, 'tw:data-placeholder:text-ink-3', className)}
 	{...restProps}
 >
 	<span class="tw:min-w-0 tw:truncate">{@render children?.()}</span>

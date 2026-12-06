@@ -14,11 +14,11 @@
 
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { allowedOrigins, hostOf, matchOrigin, MISDIRECTED } from './src/lib/server/origins.ts';
+import { allowedOrigins, answersAt, hostOf, matchOrigin, MISDIRECTED } from './src/lib/server/origins.ts';
 
 const { origins, problems } = allowedOrigins(process.env);
 if (problems.length) {
-	console.error(`stet: STET_ORIGIN or ORIGIN is not an origin: ${problems.join('; ')}`);
+	console.error(`stet: STET_ORIGIN or ORIGIN cannot be used: ${problems.join('; ')}`);
 	process.exit(1);
 }
 // one list for the app; the adapter takes each request's scheme from the origin it matched
@@ -112,7 +112,9 @@ const server = http.createServer((req, res) => {
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
-server.listen(port, host, () => console.log(`Stet on http://${host}:${port}`));
+// the line names an address that answers: the first allowed origin, or a loopback name (app-6)
+const at = answersAt(origins, host, port);
+server.listen(port, host, () => console.log(at ? `Stet on ${at}` : `Stet listening on ${host}:${port}, but it answers at no address: set STET_ORIGIN to the address you open it at.`));
 
 const stop = () => server.close(() => process.exit(0));
 process.on('SIGTERM', stop);

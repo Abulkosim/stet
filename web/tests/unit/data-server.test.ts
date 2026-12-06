@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readSettings, writeSettings, readCatalog, readStatus, readInbox, appendLink, configSources, MAX_SETTINGS_BYTES, LINKS_MAX_BYTES } from '../../src/lib/server/data.ts';
+import { readSettings, writeSettings, resetSettings, SETTINGS_READ_LIMIT, readCatalog, readStatus, readInbox, appendLink, configSources, MAX_SETTINGS_BYTES, LINKS_MAX_BYTES } from '../../src/lib/server/data.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../../src/lib/settings/files.ts';
 import { validateSettings, type Settings } from '../../../shared/settings.ts';
 
@@ -67,11 +67,11 @@ test('settings: a valid file is read; a damaged or invalid one is reported, neve
   assert.equal(ok.settings.sourcesAdded.length, 2);
   writeFileSync(join(p.data, 'reader/settings.json'), '{"schemaVersion": 1, "time": ');
   const damaged = readSettings(p);
-  assert.equal(damaged.from, 'defaults');
+  assert.equal(damaged.from, 'unreadable');
   assert.match(damaged.problems[0], /not valid JSON/);
   writeFileSync(join(p.data, 'reader/settings.json'), JSON.stringify({ ...JSON.parse(fx('settings.json')), depth: 12 }));
   const invalid = readSettings(p);
-  assert.equal(invalid.from, 'defaults');
+  assert.equal(invalid.from, 'unreadable');
   assert.equal(invalid.settings.depth, 6);
   assert.ok(invalid.problems.some((x) => /depth/.test(x)));
   rmSync(p.data, { recursive: true });
@@ -189,9 +189,9 @@ test('review 4, finding 9: a config with the wrong shape gives defaults, never a
 test('review 4, finding 9: settings.json over its limit is said and read once, not twice', () => {
   const p = folder();
   mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
-  writeFileSync(join(p.data, 'reader/settings.json'), '{"pad":"' + 'x'.repeat(MAX_SETTINGS_BYTES) + '"}');
+  writeFileSync(join(p.data, 'reader/settings.json'), '{"pad":"' + 'x'.repeat(SETTINGS_READ_LIMIT) + '"}');
   const r = readSettings(p);
-  assert.equal(r.from, 'defaults');
+  assert.equal(r.from, 'unreadable');
   assert.match(r.problems[0], /larger than/);
   assert.notEqual(r.revision, 'none');
   rmSync(p.data, { recursive: true });
@@ -254,4 +254,69 @@ test('config sources: the list Settings shows before the pipeline has written it
   const list = configSources({ data: '/nowhere', config: CONFIG });
   assert.ok(list.length > 20);
   assert.ok(list.every((s) => s.id && s.name && s.type));
+});
+
+test('D P1 1: a valid file over the new limit but under the old one is read, and the next write saves it normalised', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  const mine = JSON.parse(fx('settings.json')) as Settings;
+  // valid settings, then JSON whitespace to 600 KiB: what an earlier build read and kept
+  const text = JSON.stringify(mine) + ' '.repeat(600 * 1024) + '\n';
+  assert.ok(Buffer.byteLength(text) > MAX_SETTINGS_BYTES && Buffer.byteLength(text) < SETTINGS_READ_LIMIT);
+  writeFileSync(join(p.data, 'reader/settings.json'), text);
+  const r = readSettings(p);
+  assert.equal(r.from, 'file');
+  assert.deepEqual(r.settings, mine, 'the reader\'s own settings, not the defaults');
+  const w = await writeSettings(p, { ...r.settings, depth: 4 }, r.revision);
+  assert.ok(w.ok, JSON.stringify(!w.ok && w.problems));
+  const after = readFileSync(join(p.data, 'reader/settings.json'), 'utf8');
+  assert.ok(Buffer.byteLength(after) < MAX_SETTINGS_BYTES, 'saved back normalised');
+  assert.deepEqual(JSON.parse(after), { ...mine, depth: 4 }, 'topics and sources kept');
+  rmSync(p.data, { recursive: true });
+});
+
+test('D P1 1: a settings file that cannot be read is never "the defaults, go ahead": edits are refused until the reader starts again, and the old file is kept', async () => {
+  const cases: [string, string | Buffer][] = [
+    ['not JSON', '{"schemaVersion": 1, "time": '],
+    ['damaged', JSON.stringify({ ...JSON.parse(fx('settings.json')), depth: 12 })],
+    ['too large', Buffer.alloc(SETTINGS_READ_LIMIT + 10, 0x20)],
+  ];
+  for (const [what, bytes] of cases) {
+    const p = folder();
+    mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+    const file = join(p.data, 'reader/settings.json');
+    writeFileSync(file, bytes);
+    const r = readSettings(p);
+    assert.equal(r.from, 'unreadable', what);
+    assert.ok(r.problems.length, what);
+    const w = await writeSettings(p, { ...r.settings, depth: 4 }, r.revision);
+    assert.equal(w.ok, false, what);
+    assert.equal(!w.ok && w.status, 423, what);
+    assert.ok(readFileSync(file).equals(Buffer.from(bytes)), `${what}: the file is untouched`);
+    // the one way on: start again from the defaults, the old file kept beside the new
+    const stale = await resetSettings(p, 'not-the-revision', NOW);
+    assert.equal(stale.ok, false, `${what}: a reset from another revision is refused`);
+    const reset = await resetSettings(p, r.revision, NOW);
+    assert.ok(reset.ok, what);
+    const kept = readdirSync(join(p.data, 'reader')).filter((f) => f.startsWith('settings.unreadable-'));
+    assert.deepEqual(kept, ['settings.unreadable-2026-12-06T08-00-00Z.json'], what);
+    assert.ok(readFileSync(join(p.data, 'reader', kept[0])).equals(Buffer.from(bytes)), `${what}: the old bytes, whole`);
+    const now = readSettings(p);
+    assert.equal(now.from, 'file', what);
+    assert.deepEqual(now.settings, r.settings, `${what}: the defaults it showed`);
+    // a reset of a readable file is refused: there is nothing to start again from
+    assert.equal((await resetSettings(p, now.revision, NOW)).ok, false, what);
+    rmSync(p.data, { recursive: true });
+  }
+});
+
+test('F, app-6: the inbox admission counts the cut-short last line the append would close', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  // 5,999 whole (damaged) lines and one cut short: closing it makes the new link line 6,001
+  writeFileSync(join(p.data, 'reader/links.jsonl'), 'x\n'.repeat(5999) + '{"url":"https://a.example.org/cut');
+  const r = await appendLink(p, { url: 'https://example.org/one-more' });
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.full, true);
+  rmSync(p.data, { recursive: true });
 });

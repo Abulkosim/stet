@@ -36,16 +36,17 @@ export const saved = {
 	},
 	start(): Promise<void> {
 		starting ??= (async () => {
-			store = await createStore(await pickBackend(), local());
-			items = store.list();
-			unknown = store.unknown();
-			ready = true;
-			// what an earlier version kept to sync Saved across devices; it no longer syncs
+			// what an earlier version kept to sync Saved across devices; it no longer syncs. First,
+			// before anything that waits: a store that is slow to open must not keep them (app-6)
 			try {
 				for (const k of RETIRED_KEYS) local()?.removeItem(k);
 			} catch {
 				/* private mode: nothing to clear */
 			}
+			store = await createStore(await pickBackend(), local());
+			items = store.list();
+			unknown = store.unknown();
+			ready = true;
 			// from now on the buttons carry the state; drop the pre-paint hint from app.html
 			document.getElementById('stet-prepaint')?.remove();
 			// another tab saved something

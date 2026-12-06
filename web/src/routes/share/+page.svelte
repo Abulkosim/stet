@@ -73,9 +73,18 @@
 		'not-public-web-address': ['refused', 'Not sent: that is not a public web address.'],
 		'private-address': ['refused', 'Not sent: addresses on a private network are not read.'],
 		'too-long': ['refused', 'Not sent: that link is longer than 2,000 characters.'],
+		'too-big': ['refused', 'Not sent: that is more than Stet takes at once.'],
+		'other-installation': ['refused', 'Not sent: this page was opened for another Stet than the one at this address now. Open the link again from where you shared it.'],
 		failed: ['refused', 'Not sent: Stet failed on its side. Try again.'],
 	};
-	const came0 = untrack(() => (data.sent ? CAME[data.sent] : undefined));
+	// the key form, posted without JavaScript, comes back here: a wrong key keeps the field and says why (P2 10)
+	const KEY_CAME: Partial<Record<string, [Phase, string]>> = {
+		ok: ['confirm', 'The key is taken. Send the link now.'],
+		wrong: ['no-key', ''],
+		limited: ['no-key', ''],
+		bad: ['no-key', ''],
+	};
+	const came0 = untrack(() => (data.sent ? CAME[data.sent] : data.keyCame ? KEY_CAME[data.keyCame] : undefined));
 	let phase = $state<Phase>(came0?.[0] ?? 'confirm');
 	let said = $state(came0?.[1] ?? '');
 	let saidEl = $state<HTMLElement | null>(null);
@@ -133,7 +142,7 @@
 			<h1 class="share-title">{#if title}<Name text={title} />{:else}{host}{/if}</h1>
 			<!-- one line for the host (the title is the host when there is none), the whole address one tap away (H, F18) -->
 			<Collapsible.Root class="share-addr">
-				<p class="share-host">{#if title}<span class="share-host-name">{host}</span>{/if}<Collapsible.Trigger class="disclose share-addr-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>The whole address</span></Collapsible.Trigger></p>
+				<p class="share-host">{#if title}<span class="share-host-name">{host}</span>{/if}<Collapsible.Trigger class="disclose share-addr-open"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Full address</span></Collapsible.Trigger></p>
 				<Collapsible.Content forceMount class="share-addr-body">
 					<p class="share-url"><a href={link} rel="noreferrer"><Name text={link} /></a></p>
 				</Collapsible.Content>
@@ -148,6 +157,8 @@
 					<!-- a form, so Send works before the script has loaded or without it (N15) -->
 					<form method="post" action="/api/inbox" onsubmit={(e) => { e.preventDefault(); void send(); }}>
 						<input type="hidden" name="url" value={link} />
+						{#if title}<input type="hidden" name="title" value={title} />{/if}
+						{#if data.installation}<input type="hidden" name="installation" value={data.installation} />{/if}
 						<Button type="submit" disabled={phase === 'sending'}>Send for the next edition</Button>
 					</form>
 					<Button variant="quiet" href="/" class="share-not">Not now</Button>

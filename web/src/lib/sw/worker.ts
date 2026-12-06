@@ -72,6 +72,8 @@ const LEGACY_PERSONAL = new Set([SETTINGS, SETTINGS_DATA, REST, REST_DATA, SHARE
 /** Shells of older builds waiting for the tabs that loaded with them to close. */
 const META = 'stet-meta';
 const RETIRED = '/__stet/retired';
+/** The files under /_app/ whose names do not change from build to build. */
+const UNVERSIONED_APP = new Set(['/_app/version.json', '/_app/env.js']);
 
 export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } = {}) {
 	const SHELL = `stet-shell-${m.version}`;
@@ -204,8 +206,18 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 		return new Response(html, { status: 200, headers });
 	}
 
+	/**
+	 * A file of the shell. An unversioned path (/saved, /offline, a static file) comes from
+	 * this build's shell, never an older one a tab still holds; older shells are searched
+	 * only for hashed assets, which name their build (P2 8).
+	 */
+	async function fromShell(path: string): Promise<Response | undefined> {
+		if (path.startsWith('/_app/') && !UNVERSIONED_APP.has(path)) return caches.match(path);
+		return (await caches.open(SHELL)).match(path);
+	}
+
 	async function offlinePage(): Promise<Response> {
-		const res = await caches.match('/offline');
+		const res = await fromShell('/offline');
 		return res ?? new Response('No connection.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 	}
 
@@ -318,7 +330,7 @@ export function startWorker(sw: WorkerScope, m: Manifest, o: { wait?: number } =
 		}
 		if (shellSet.has(url.pathname) || url.pathname.startsWith('/_app/')) {
 			// this build's shell, or an older build's for a page it kept
-			event.respondWith(caches.match(url.pathname).then((hit) => hit ?? fetch(request)));
+			event.respondWith(fromShell(url.pathname).then((hit) => hit ?? fetch(request)));
 			return;
 		}
 		if (request.mode === 'navigate') {

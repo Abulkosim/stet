@@ -177,6 +177,23 @@ test('B3: a writer killed, two servers started together on its folder: exactly o
 	assert.match(log, /another Stet process is writing to this data folder/);
 });
 
+test('P2 9: one host under both http and https is refused at start; the start-up line names an address that answers', async () => {
+	const kid = spawn(process.execPath, ['server.js'], {
+		cwd: WEB,
+		env: { PATH: process.env.PATH ?? '', PORT: '5313', HOST: '127.0.0.1', STET_OWNER_KEY: KEY, STET_ORIGIN: 'http://reader.example.org,https://reader.example.org' },
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	let err = '';
+	kid.stderr!.on('data', (b) => (err += b));
+	const code = await new Promise((r) => kid.on('exit', r));
+	assert.equal(code, 1);
+	assert.match(err, /reader\.example\.org is listed under both http and https/);
+	const ok = await start(5313, { STET_ORIGIN: 'http://stet.test:5313' });
+	await new Promise((r) => setTimeout(r, 200));
+	assert.match(log, /Stet on http:\/\/stet\.test:5313/);
+	ok.kill();
+});
+
 test('nothing the servers logged holds the key', () => {
 	assert.ok(!log.includes(KEY));
 });

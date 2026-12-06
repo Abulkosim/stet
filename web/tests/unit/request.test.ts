@@ -81,3 +81,19 @@ test('readJson: not JSON, too big (said or sent), or not parseable is refused wi
   const bad = await readJson(req('{"a":'), 100);
   assert.equal(!bad.ok && bad.status, 400);
 });
+
+test('D P2 9: one host under both http and https is refused at start, in plain words', () => {
+  const a = allowedOrigins({ STET_ORIGIN: 'http://reader.example.org,https://reader.example.org' });
+  assert.equal(a.problems.length, 1);
+  assert.match(a.problems[0], /reader\.example\.org.*both http and https/);
+  assert.equal(allowedOrigins({ STET_ORIGIN: 'http://reader.example.org:8080', ORIGIN: 'https://reader.example.org:8080' }).problems.length, 1);
+  assert.equal(allowedOrigins({ STET_ORIGIN: 'http://reader.example.org,https://reader.example.org:8443' }).problems.length, 0, 'two hosts as a browser sends them');
+});
+
+test('app-6: the start-up line names an address that answers', async () => {
+  const { answersAt } = await import('../../src/lib/server/origins.ts');
+  assert.equal(answersAt(['http://stet.test:5319', 'https://b.example.org'], '127.0.0.1', 5319), 'http://stet.test:5319');
+  assert.equal(answersAt([], '127.0.0.1', 5311), 'http://127.0.0.1:5311');
+  assert.equal(answersAt([], '0.0.0.0', 3000), 'http://localhost:3000');
+  assert.equal(answersAt([], '192.0.2.4', 3000), null, 'listening where no loopback name reaches it');
+});

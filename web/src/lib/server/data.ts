@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { validateSettings, validateInboxLink, isPublicHttpUrl, SETTINGS_SCHEMA, type Settings, type Catalog, type RunStatus, type InboxState, type InboxLink, type SourceStatus } from '../../../../shared/settings.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../settings/files.ts';
 import { linkRows, type LinkRow, type Shown } from '../settings/model.ts';
+import { rename } from 'node:fs/promises';
 import { writeAtomic, appendLine, readJsonFile, scanLines, serial, fileBytes } from './files.ts';
 import { dataDir } from '../edition/source.server.ts';
 
@@ -89,7 +90,12 @@ export function defaults(p: Paths): Settings {
 
 export interface SettingsRead {
   settings: Settings;
-  from: 'file' | 'defaults';
+  /**
+   * file: read and valid. defaults: there is no file yet. unreadable: there is a file and
+   * it could not be read (damaged, not JSON, too large): the defaults are shown, and nothing
+   * is written over it until the reader chooses to start again (resetSettings, D P1 1).
+   */
+  from: 'file' | 'defaults' | 'unreadable';
   /** why settings.json was not used, when it is there and is not whole */
   problems: string[];
   /** the file's revision, so a write can tell that someone else wrote first */
@@ -97,19 +103,25 @@ export interface SettingsRead {
 }
 
 /**
- * The most settings.json may hold, for what is read and for what is written (C): one
- * number, so nothing is acknowledged that the next read would refuse. The largest settings
- * the validator takes fit in it (data-server.test.ts); the adapter's body limit is the same.
+ * The most settings.json may hold when Stet writes it (C): nothing is acknowledged that the
+ * next read would refuse. The largest settings the validator takes fit in it
+ * (data-server.test.ts); the adapter's body limit is the same.
  */
 export const MAX_SETTINGS_BYTES = 512 * 1024;
+/**
+ * The most it may hold when Stet reads it: the earlier builds' limit, so a valid file one of
+ * them kept (whitespace and all) is still the reader's, and is saved back normalised by the
+ * next change (D P1 1).
+ */
+export const SETTINGS_READ_LIMIT = 8 * 1024 * 1024;
 
 export function readSettings(p: Paths): SettingsRead {
   // one bounded read: the revision is of the bytes that were read, damaged or not
-  const r = readJsonFile(SETTINGS(p), MAX_SETTINGS_BYTES);
+  const r = readJsonFile(SETTINGS(p), SETTINGS_READ_LIMIT);
   if (r.state === 'missing') return { settings: defaults(p), from: 'defaults', problems: [], revision: 'none' };
-  if (r.state === 'damaged') return { settings: defaults(p), from: 'defaults', problems: r.problems, revision: revisionOf(r.text ?? r.problems.join('\n')) };
+  if (r.state === 'damaged') return { settings: defaults(p), from: 'unreadable', problems: r.problems, revision: revisionOf(r.text ?? r.problems.join('\n')) };
   const problems = validateSettings(r.value);
-  if (problems.length) return { settings: defaults(p), from: 'defaults', problems: problems.map((x) => `settings.json: ${x}`), revision: revisionOf(r.text) };
+  if (problems.length) return { settings: defaults(p), from: 'unreadable', problems: problems.map((x) => `settings.json: ${x}`), revision: revisionOf(r.text) };
   return { settings: r.value as Settings, from: 'file', problems: [], revision: revisionOf(r.text) };
 }
 
@@ -126,7 +138,7 @@ function pick(s: Settings): Settings {
   };
 }
 
-export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409 | 413; problems: string[]; current?: SettingsRead };
+export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409 | 413 | 423; problems: string[]; current?: SettingsRead };
 
 export function writeSettings(p: Paths, next: Settings, base: string, maxBytes = MAX_SETTINGS_BYTES): Promise<SettingsWrite> {
   const file = SETTINGS(p);
@@ -135,6 +147,8 @@ export function writeSettings(p: Paths, next: Settings, base: string, maxBytes =
     if (problems.length) return { ok: false, status: 400, problems };
     const now = readSettings(p);
     if (now.revision !== base) return { ok: false, status: 409, problems: ['changed elsewhere'], current: now };
+    // a file that could not be read is never replaced by an ordinary change (D P1 1)
+    if (now.from === 'unreadable') return { ok: false, status: 423, problems: ['unreadable'], current: now };
     const clean = pick(next);
     if (validateSettings(clean).length) return { ok: false, status: 400, problems: validateSettings(clean) };
     const text = JSON.stringify(clean, null, 2) + '\n';
@@ -142,6 +156,29 @@ export function writeSettings(p: Paths, next: Settings, base: string, maxBytes =
     if (Buffer.byteLength(text) > maxBytes) return { ok: false, status: 413, problems: ['too-big'] };
     await writeAtomic(file, text);
     return { ok: true, settings: clean, revision: revisionOf(text) };
+  });
+}
+
+/** Where a settings file that could not be read is kept when the reader starts again. */
+export const unreadableName = (at: Date) => `settings.unreadable-${at.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}.json`;
+
+/**
+ * "Start again from the defaults": only for a file that could not be read, and only from the
+ * revision the reader saw. The old file is moved aside, whole, beside the new one; then the
+ * defaults the page showed are written (D P1 1).
+ */
+export function resetSettings(p: Paths, base: string, at = new Date()): Promise<SettingsWrite & { keptAs?: string }> {
+  const file = SETTINGS(p);
+  return serial(file, async () => {
+    const now = readSettings(p);
+    if (now.revision !== base) return { ok: false, status: 409, problems: ['changed elsewhere'], current: now };
+    if (now.from !== 'unreadable') return { ok: false, status: 409, problems: ['readable'], current: now };
+    const clean = pick(now.settings);
+    const text = JSON.stringify(clean, null, 2) + '\n';
+    const keptAs = unreadableName(at);
+    await rename(file, join(p.data, 'reader', keptAs));
+    await writeAtomic(file, text);
+    return { ok: true, settings: clean, revision: revisionOf(text), keptAs };
   });
 }
 
@@ -183,7 +220,8 @@ function readLinks(p: Paths): { links: InboxLink[]; damaged: number; full: boole
     }
   }
   if (scan.partialTail) damaged++;
-  return { links, damaged, full: scan.over || links.length >= MAX_LINKS || scan.lines.length >= LINKS_MAX_LINES };
+  // a cut-short last line counts: the next append closes it into a line of its own (app-6)
+  return { links, damaged, full: scan.over || links.length >= MAX_LINKS || scan.lines.length + (scan.partialTail ? 1 : 0) >= LINKS_MAX_LINES };
 }
 
 export interface InboxRead {

@@ -655,7 +655,8 @@ const OVERLAP = () => {
     const rects: DOMRect[] = [];
     const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
     for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
-      if (!t.data.trim() || t.parentElement?.closest('.vh, [hidden], svg')) continue;
+      // (a closed <details> keeps laying out its body in Chromium, but none of it is on screen)
+      if (!t.data.trim() || t.parentElement?.closest('.vh, [hidden], svg, details:not([open]) > :not(summary)')) continue;
       rg.selectNodeContents(t);
       // the lines a cut-off title hides are not on screen
       const clip = t.parentElement?.closest('.trim-title')?.getBoundingClientRect();
@@ -1105,6 +1106,10 @@ async function showMore(p: Page, where: string, sizes: number[]) {
   // skip any Save between the last link and the button
   for (let i = 0; i < 3 && !(await p.evaluate(() => document.activeElement?.classList.contains('show-more'))); i++) await p.keyboard.press('Tab');
   const reached = await p.evaluate(() => document.activeElement?.classList.contains('show-more'));
+  // the hard case (app-6, C): the button at the foot of the screen, so the first row it shows overhangs the edge
+  const foot = await visibleBottom(p);
+  await p.evaluate((vb) => scrollBy(0, document.querySelector('button.show-more')!.getBoundingClientRect().bottom - vb + 1), foot);
+  await p.waitForTimeout(100);
   const before = await p.evaluate(() => {
     const g = document.querySelector('.trim-group:has(button.show-more)')!;
     const w = window as unknown as { __shifts: { value: number }[] };

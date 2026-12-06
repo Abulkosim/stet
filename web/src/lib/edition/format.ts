@@ -114,8 +114,10 @@ export function splitWhy(why: string, budget = 200): { lead: string; rest: strin
 }
 
 /** "123 items": a number and its noun, joined by a no-break space so a line never parts them. */
+let numbers: Intl.NumberFormat | null = null;
 export function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('en-GB')}\u00A0${n === 1 ? one : many}`;
+  // one formatter for every count: toLocaleString makes a new one each time (A3)
+  return `${(numbers ??= new Intl.NumberFormat('en-GB')).format(n)}\u00A0${n === 1 ? one : many}`;
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -153,7 +155,18 @@ export function zoneOf(e: { timezone?: string } | null | undefined): string {
 }
 
 const fmts = new Map<string, Intl.DateTimeFormat>();
+// an instant's parts, kept: a page asks for the same few instants many times while it is built (A3)
+const seenParts = new Map<string, Record<string, string>>();
 function parts(iso: string, zone: string): Record<string, string> {
+  const k = `${zone} ${iso}`;
+  const had = seenParts.get(k);
+  if (had) return had;
+  if (seenParts.size > 2000) seenParts.clear();
+  const out = partsOf(iso, zone);
+  seenParts.set(k, out);
+  return out;
+}
+function partsOf(iso: string, zone: string): Record<string, string> {
   let f = fmts.get(zone);
   if (!f) {
     f = new Intl.DateTimeFormat('en-US', {
