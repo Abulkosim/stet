@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { loadView } from '$lib/edition/source.server.ts';
 import type { Shown } from '$lib/settings/model.ts';
 import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults, readInstallation } from '$lib/server/data.ts';
-import { ownerOf, COOKIE, serverKey, keyTooShort } from '$lib/server/owner.ts';
+import { ownerOf, devicesUnknown, COOKIE, serverKey, keyTooShort } from '$lib/server/owner.ts';
 import { listSessions } from '$lib/server/sessions.ts';
 import { lockHolder } from '$lib/server/lock.ts';
 import { publicOrigin } from '$lib/server/request.ts';
@@ -61,6 +61,7 @@ export const load: PageServerLoad = ({ cookies, setHeaders, request }) => {
 		...(serverKey() && ['other', 'unsafe'].includes(lockHolder(p.data)) ? { readOnlyLock: true } : {}),
 		installation: readInstallation(p),
 		...(owner === 'ok' ? { devices: listSessions(p, serverKey(), cookie) } : {}),
+		...(owner === 'none' && devicesUnknown(cookie) ? { devicesUnknown: true } : {}),
 		...(owner === 'ok' && s.from === 'unreadable' ? { settingsFile: join(p.data, 'reader', 'settings.json') } : {}),
 	};
 	return { view };

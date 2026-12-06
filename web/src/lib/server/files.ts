@@ -13,7 +13,7 @@
 // - serial: changes to one file run one at a time in this process (lock.ts keeps other
 //   processes out of the folder).
 
-import { open, mkdir, rename, unlink, lstat, chmod } from 'node:fs/promises';
+import { open, mkdir, rename, unlink, lstat, chmod, link } from 'node:fs/promises';
 import { openSync, readSync, closeSync, fstatSync, lstatSync, constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -78,6 +78,50 @@ export async function writeAtomic(path: string, text: string): Promise<void> {
   } finally {
     await d.close();
   }
+}
+
+/**
+ * Gives `from` a second name, `to`, only if `to` is free: a hard link never replaces what is
+ * there (rename would). False when the name is taken (app-7 1).
+ */
+export async function linkNew(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
+  }
+}
+
+/**
+ * Writes a whole new file at `path`, only if there is none: written aside and synced, then
+ * linked into place, which fails rather than replace a file that appeared meanwhile. False
+ * when one did (app-7 1).
+ */
+export async function installNew(path: string, text: string): Promise<boolean> {
+  const dir = dirname(path);
+  await privateDir(dir);
+  const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  const fh = await open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
+  try {
+    await fh.writeFile(text, 'utf8');
+    await fh.sync();
+  } finally {
+    await fh.close().catch(() => {});
+  }
+  try {
+    if (!(await linkNew(tmp, path))) return false;
+  } finally {
+    await unlink(tmp).catch(() => {});
+  }
+  const d = await open(dir, O_RDONLY);
+  try {
+    await d.sync();
+  } finally {
+    await d.close();
+  }
+  return true;
 }
 
 /** Adds one line at the end. Resolves only when the whole record is on disk. */

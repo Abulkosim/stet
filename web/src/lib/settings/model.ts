@@ -97,11 +97,18 @@ export function opaqueId(): string {
 
 
 /** The address as Stet stores it for its type, or the reason it will not do. */
+const SOURCE_SAYS: Record<string, string> = {
+  'Paste a link first.': 'Give the address first.',
+  'That address is on a private network or on this computer, which Stet does not read. Send a link to a page on the public web.': 'Stet does not read private or local addresses. Give one on the public web.',
+  'That link is longer than 2,000 characters. Send a shorter address for the same page.': 'That address is over 2,000 characters. Give a shorter one.',
+};
+
 export function sourceUrl(type: AddedType, raw: string): { url: string; name: string } | { error: string } {
   let text = raw.trim();
   if (text && !/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
   const why = linkProblem(text);
-  if (why) return { error: why === 'Paste a link first.' ? 'Give the address first.' : why };
+  // said in two lines at most under the field, even at 320 wide (impeccable app-7 d)
+  if (why) return { error: SOURCE_SAYS[why] ?? why };
   const u = new URL(text);
   const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
   if (type === 'feed') {

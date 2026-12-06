@@ -5,7 +5,7 @@
 //
 //   pnpm walk --only=rest,settings,share,flow
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { COOKIE } from '../src/lib/server/owner.ts';
@@ -356,6 +356,11 @@ export async function widen(k: Kit) {
 				const r = await p.evaluate(() => ({ key: !!document.querySelector('#owner-key'), disabled: !document.querySelector('#depth, #on-0, #add-url, [data-slot="checkbox"]') && document.querySelectorAll('.set-values dt').length === 3, promise: /Each change is saved/.test(document.querySelector('main')!.textContent ?? ''), lead: document.querySelector('.settings-sub--lead')?.textContent, first: document.querySelector('.settings-head h1 + p')?.className }));
 				claim('H: without the key, values are labelled text, not controls; nothing promises saving', r.disabled && !r.promise, where, JSON.stringify(r));
 				claim('settings: without the key, it says so first, then the key field, and the rest is read-only', r.key && r.disabled && r.lead === 'You can read settings on this device. Enter the owner key to make changes or send links.' && /settings-sub--lead/.test(r.first ?? ''), where, JSON.stringify(r));
+				// impeccable app-7 e: read-only, the select code is never fetched, not even when the page is idle
+				const sel = (JSON.parse(readFileSync(join(k.web, '.svelte-kit/output/client/.vite/manifest.json'), 'utf8')) as Record<string, { file: string }>)['src/lib/components/ValueSelect.svelte'].file.split('/').pop()!;
+				await p.waitForTimeout(2500);
+				const got = await p.evaluate((f) => performance.getEntriesByType('resource').filter((e) => e.name.includes(f)).length, sel);
+				claim('impeccable app-7 e: read-only Settings fetches no select code, even when idle', got === 0, where, `${sel}: ${got}`);
 			}],
 			['', dirs.fresh, true, WALK_KEY, async (p, where) => {
 				const r = await p.evaluate(() => ({
@@ -422,7 +427,7 @@ export async function widen(k: Kit) {
 			}],
 			['damaged', dirs.damaged, true, WALK_KEY, async (p, where) => {
 				const t = (await p.locator('main').innerText()).replace(/\u00a0/g, ' ');
-				claim('settings: damaged files are named, and the page still works', /settings file could not be read/.test(t) && /Start again from the defaults/.test(t) && /list of sources from the last run failed its checks/.test(t) && /record of the last run failed its checks/.test(t) && /2 lines in the list of sent links could not be read/.test(t), where);
+				claim('settings: damaged files are named, and the page still works', /Stet's app could not read this file/.test(t) && !/next edition uses them/.test(t) && /Start again from the defaults/.test(t) && /list of sources from the last run failed its checks/.test(t) && /record of the last run failed its checks/.test(t) && /2 lines in the list of sent links could not be read/.test(t), where);
 			}],
 			['failed', dirs.stale, true, WALK_KEY, async (p, where) => {
 				const t = (await p.locator('#edition').innerText()).replace(/\u00a0/g, ' ');
@@ -464,6 +469,24 @@ export async function widen(k: Kit) {
 				// a web address wider than the column may break anywhere (it is set as code)
 				const words = (await p.evaluate(k.WORDS)).filter((x) => !/\/|\.\w/.test(x.split('"')[1] ?? ''));
 				claim('200%: no word broken mid-word (new pages)', !words.length, where, words.slice(0, 4).join('; '));
+				// impeccable app-7 f: "Edit" and every topic's name keep their words whole at 200% (Edit may go to a line of its own)
+				const broken = await p.evaluate(() => {
+					const out: string[] = [];
+					for (const el of document.querySelectorAll('.topic-name, .topic-open')) {
+						const t = el.firstChild?.nodeType === 3 ? el.firstChild : [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim());
+						if (!t) continue;
+						const text = t.textContent!;
+						for (const m of text.matchAll(/\S+/g)) {
+							const r = document.createRange();
+							r.setStart(t, m.index!);
+							r.setEnd(t, m.index! + m[0].length);
+							const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+							if (tops.size > 1) out.push(`${el.className.split(' ')[0]}: ${m[0]}`);
+						}
+					}
+					return out;
+				});
+				claim('impeccable app-7 f: at 200% "Edit" and topic names are not broken mid-word', !broken.length && (await p.locator('.topic-open').count()) > 0, where, broken.slice(0, 6).join('; '));
 				await shot(p, `settings-200-${w}`);
 				await k.scrollTo(p, '#sources', -8);
 				await shot(p, `settings-200-sources-${w}`);
@@ -722,6 +745,24 @@ export async function widen(k: Kit) {
 					await shot(p, `key-ok-${tag}`);
 					const names = await p.locator('#device button').evaluateAll((bs) => bs.map((b) => (b as HTMLElement).innerText.replace(/\s+/g, ' ').trim() + '|' + (b.getAttribute('aria-label') ?? '')));
 					claim('P3: every device sign-out button has its own name', new Set(names).size === names.length, where, names.join(' / '));
+					// impeccable app-7 a and b: with the list of devices damaged, a sign-out says why once and never "no key";
+					// the key entered again keeps a copy of the damaged list before a new one is written
+					if (tag === '390-light') {
+						const reader = join(dirs.flow, 'reader');
+						writeFileSync(join(reader, 'sessions.json'), '{"schema": 2, "salt": "cut sho');
+						await p.getByRole('button', { name: 'Sign out this device' }).click();
+						await p.waitForLoadState('networkidle');
+						await p.waitForTimeout(300);
+						const live = await p.locator('main > [aria-live="polite"]').first().innerText().catch(() => '');
+						const text = (await p.locator('main').innerText()).replace(/\s+/g, ' ');
+						claim('impeccable app-7 a: a failed sign-out says its reason once, and the page does not say this device has no key', /^Not signed out: Stet could not read/.test(live) && !/Not signed out\. Not signed out/.test(text + live) && !/does not have the owner key/.test(text) && /whether this device has the owner key is not known/.test(text) && !!(await cookieOn(ctx)), where, `"${live}" | ${text.match(/[^.]*owner key[^.]*\./g)?.join(' / ')}`);
+						await p.locator('#owner-key').fill(WALK_KEY);
+						await p.getByRole('button', { name: 'Use this key' }).click();
+						await p.locator('#key').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+						const copies = readdirSync(reader).filter((f) => /^sessions\.unreadable-.*\.json$/.test(f));
+						claim('impeccable app-7 b: the key entered over a damaged list keeps a copy of it first, then signs in', copies.length === 1 && readFileSync(join(reader, copies[0]), 'utf8') === '{"schema": 2, "salt": "cut sho' && (await p.locator('#key').count()) === 0, where, copies.join(' '));
+						for (const f of copies) unlinkSync(join(reader, f));
+					}
 					await p.getByRole('button', { name: 'Sign out this device' }).click();
 					await p.locator('#owner-key').waitFor({ timeout: 5000 }).catch(() => {});
 					await p.waitForTimeout(200);
@@ -860,6 +901,37 @@ export async function widen(k: Kit) {
 						await settle();
 						claim('settings: typing a time saves nothing until it is done, then saves once', mid === 0 && puts - before === 1 && file().time === '09:30', where, `${mid} while typing, ${puts - before} in all, ${file().time}`);
 					}
+					// app-7 4: a real paste of "10:15pm" is judged whole: nothing is sent, 09:30 comes back
+					{
+						await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+						await p.evaluate(() => navigator.clipboard.writeText('10:15pm'));
+						const before = puts;
+						await p.locator('#time').click();
+						await p.keyboard.press('ControlOrMeta+a');
+						await p.keyboard.press('ControlOrMeta+v');
+						const pasted = await p.locator('#time').inputValue();
+						await p.keyboard.press('Tab');
+						await settle();
+						claim('app-7 4: a pasted "10:15pm" is not cut to 10:15: nothing is sent, and 09:30 comes back', pasted === '10:15pm' && puts === before && file().time === '09:30' && (await p.locator('#time').inputValue()) === '09:30', where, `pasted "${pasted}", ${puts - before} sent, ${file().time}`);
+					}
+					// impeccable app-7 c: after "Not a time", the saved time typed again (Enter, or Tab) clears the message and aria-invalid
+					for (const [typed, key] of [['0930', 'Enter'], ['09:30', 'Tab']] as const) {
+						await p.locator('#time').click();
+						await p.keyboard.press('ControlOrMeta+a');
+						await p.keyboard.type('9');
+						await p.keyboard.press('Tab');
+						await settle();
+						const wrong = (await said('time-said')).startsWith('Not a time') && (await p.locator('#time').getAttribute('aria-invalid')) === 'true';
+						const before = puts;
+						await p.locator('#time').click();
+						await p.keyboard.press('ControlOrMeta+a');
+						await p.keyboard.type(typed);
+						await p.keyboard.press(key);
+						await settle();
+						const msg = await said('time-said');
+						const inv = await p.locator('#time').getAttribute('aria-invalid');
+						claim(`impeccable app-7 c: the saved time typed again (${typed}, ${key}) clears "Not a time" and aria-invalid`, wrong && !msg.startsWith('Not a time') && inv !== 'true' && puts === before, where, `was wrong: ${wrong}, "${msg}", aria-invalid ${inv}, ${puts - before} sent`);
+					}
 					// a change that does not fit: the last topic on switched off
 					{
 						const ons = file().topics.map((t, i) => (t.on ? i : -1)).filter((i) => i >= 0);
@@ -897,7 +969,35 @@ export async function widen(k: Kit) {
 					await p.waitForTimeout(200);
 					claim('F14: a refused address moves nothing', (await p.evaluate(() => (window as never as { __sh: number }).__sh)) < 0.001, where, String(await p.evaluate(() => (window as never as { __sh: number }).__sh)));
 					const err = await said('url-said');
-					claim('settings: an address on a private network is refused at the field, which takes focus', /private network/.test(err) && (await p.evaluate(() => document.activeElement?.id)) === 'add-url' && (await p.locator('#add-url').getAttribute('aria-invalid')) === 'true' && (await live()) === err, where, err);
+					claim('settings: an address on a private network is refused at the field, which takes focus', /private or local addresses/.test(err) && (await p.evaluate(() => document.activeElement?.id)) === 'add-url' && (await p.locator('#add-url').getAttribute('aria-invalid')) === 'true' && (await live()) === err, where, err);
+					// impeccable app-7 d: no refusal of an address, however long, moves the Name field, at 320 and 390 wide
+					if (tag === '390-light') {
+						const bad: [string, string][] = [
+							['A blog or feed', 'http://192.168.0.1/feed'], ['A blog or feed', 'https://example.org:8080/feed'], ['A blog or feed', 'https://a:b@example.org/feed'],
+							['A blog or feed', 'https://example.org/a b'], ['A blog or feed', 'https://'], ['A blog or feed', 'ftp://example.org/feed'], ['A blog or feed', `https://example.org/${'a'.repeat(2001)}`],
+							['A blog or feed', 'https://x.com/someone'], ['A GitHub repository', 'example.org/feed'], ['A YouTube channel', 'example.org/feed'], ['A GitHub repository', 'github.com/vercel/ai'],
+						];
+						const worst: string[] = [];
+						for (const w of [320, 390]) {
+							await p.setViewportSize({ width: w, height: 800 });
+							for (const [kind, url] of bad) {
+								await k.scrollTo(p, '.set-add', -40);
+								await pick('#add-type', kind);
+								await p.locator('#add-url').fill(url);
+								await p.waitForTimeout(50);
+								const y0 = await p.locator('#add-name').evaluate((e) => e.getBoundingClientRect().top + scrollY);
+								await p.getByRole('button', { name: 'Add', exact: true }).click();
+								await p.waitForTimeout(150);
+								const y1 = await p.locator('#add-name').evaluate((e) => e.getBoundingClientRect().top + scrollY);
+								const msg = await said('url-said');
+								if (Math.abs(y1 - y0) > 0.5 || !msg) worst.push(`${w} ${url.slice(0, 30)}: ${(y1 - y0).toFixed(1)} px, "${msg}"`);
+							}
+						}
+						await p.setViewportSize({ width: 390, height: 844 });
+						await p.locator('#add-url').fill('');
+						await pick('#add-type', 'A blog or feed');
+						claim('impeccable app-7 d: no refusal of an address moves the Name field, at 320 and 390 wide', worst.length === 0, where, worst.join(' | '));
+					}
 					claim('settings: after a refusal no earlier "Added" line or its Undo is left', (await p.getByRole('button', { name: 'Undo' }).count()) === 0 && !/Added vercel/.test(await p.locator('main').innerText()), where);
 					for (const [bad, why] of [['https://u:p@a.org/', /name or password/], ['javascript:alert(1)', /web links/], [`https://a.org/${'x'.repeat(2001)}`, /2,000 characters/]] as const) {
 						await p.locator('#add-url').fill(bad);
@@ -980,51 +1080,117 @@ export async function widen(k: Kit) {
 		if (want('flow-late')) {
 			await serve(dirs.flow, { key: WALK_KEY });
 			writeFileSync(join(dirs.flow, 'reader/settings.json'), fx('settings.json'));
-			const late = async (name: string, fn: (p: Page, held: () => number, puts: () => number) => Promise<void>) => {
+			// the two chunks a control waits for, by name from the build's manifest (app-7 11: the
+			// walk holds the very import, from the start, until after the keystrokes)
+			const manifest = JSON.parse(readFileSync(join(k.web, '.svelte-kit/output/client/.vite/manifest.json'), 'utf8')) as Record<string, { file: string }>;
+			const chunkOf = (src: string) => manifest[src].file.split('/').pop()!;
+			const TARGETS = { select: chunkOf('src/lib/components/ValueSelect.svelte'), zones: chunkOf('src/lib/components/ZoneList.svelte') };
+			type Late = { p: Page; held: (c: keyof typeof TARGETS) => boolean; puts: () => number; release: () => Promise<void> };
+			const late = async (name: string, fn: (l: Late) => Promise<void>) => {
 				const where = `flow-late 390-light ${name}`;
 				console.log(where);
-				await open(390, 'light', '/rest', where, async (p, ctx) => {
-					let hold = false;
-					let held = 0;
+				// its own context, the routes set before the first page: no service worker ever
+				// registers, so the held chunks can only come over the network
+				const ctx = await k.context(browser, 390, 'light');
+				try {
+					await keyed(ctx);
+					const p = await ctx.newPage();
+					k.watch(p, where);
+					let open_!: () => void;
+					const gate = new Promise<void>((r) => (open_ = r));
+					const seen = { select: false, zones: false };
 					let puts = 0;
-					// no service worker here, so every chunk comes over the network, and every one is held
-					await ctx.route('**/service-worker.js', (r) => r.fulfill({ status: 404, body: '' }));
+					// no service worker here, so every chunk comes over the network
+					// a worker that does nothing: it caches nothing and answers nothing
+					await ctx.route('**/service-worker.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
 					await ctx.route('**/_app/immutable/**', async (r) => {
-						if (hold) { held++; await new Promise((ok) => setTimeout(ok, 1500)); }
+						const hit = (Object.keys(TARGETS) as (keyof typeof TARGETS)[]).find((c) => r.request().url().endsWith(`/${TARGETS[c]}`));
+						if (hit) {
+							seen[hit] = true;
+							await gate;
+						}
 						await r.continue().catch(() => {});
 					});
 					p.on('request', (r) => void (r.method() === 'PUT' && r.url().endsWith('/api/settings') && puts++));
-					await p.goto(BASE + '/settings', { waitUntil: 'networkidle' });
-					hold = true;
-					await fn(p, () => held, () => puts);
-				}, { key: true });
+					await p.goto(BASE + '/settings', { waitUntil: 'load' });
+					// the page is alive once it has asked for the zones (it does on mount, with the key)
+					for (let i = 0; i < 100 && !seen.zones; i++) await p.waitForTimeout(50);
+					await fn({ p, held: (c) => seen[c], puts: () => puts, release: async () => { await p.waitForTimeout(300); open_(); } });
+					open_();
+				} finally {
+					await ctx.close();
+				}
 			};
-			await late('depth click', async (p, held) => {
+			await late('depth click', async ({ p, held, release }) => {
 				await k.scrollTo(p, '#depth', -60);
 				await p.locator('#depth').click();
+				await release();
 				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
-				claim('A2: one click on the stories control while its code loads opens it when it comes', (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth click', `${held()} held`);
+				claim('A2: one click on the stories control while its code loads opens it when it comes', held('select') && (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth click', `held: ${held('select')}`);
 			});
-			await late('depth keys', async (p, held) => {
+			await late('depth keys', async ({ p, held, release }) => {
 				await k.scrollTo(p, '#depth', -60);
 				await p.locator('#depth').focus();
 				await p.keyboard.press('ArrowDown');
+				await release();
 				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
-				claim('A2: ArrowDown on the stories control while its code loads opens it when it comes', (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth keys', `${held()} held`);
+				claim('A2: ArrowDown on the stories control while its code loads opens it when it comes', held('select') && (await p.locator('[role="listbox"]').count()) === 1, 'flow-late depth keys', `held: ${held('select')}`);
 			});
-			await late('zone typing', async (p, held) => {
+			await late('depth escape', async ({ p, held, release }) => {
+				await k.scrollTo(p, '#depth', -60);
+				await p.locator('#depth').focus();
+				await p.keyboard.press('ArrowDown');
+				await p.keyboard.press('Escape');
+				await release();
+				await p.waitForTimeout(1200);
+				claim('app-7 11: ArrowDown then Escape while the code loads: the list does not open when it comes', held('select') && (await p.locator('[role="listbox"]').count()) === 0 && (await p.evaluate(() => document.activeElement?.id)) === 'depth', 'flow-late depth escape', `held: ${held('select')}, focus on ${await p.evaluate(() => document.activeElement?.id)}`);
+			});
+			// R1 (impeccable app-7): the list that opens late takes focus on its value; keys work, and a pick puts focus back on the field
+			const depthNow = (p: Page) => p.locator('#depth').innerText().then((t) => t.trim());
+			await late('depth click then keys', async ({ p, held, puts, release }) => {
+				await k.scrollTo(p, '#depth', -60);
+				const was = await depthNow(p);
+				await p.locator('#depth').click();
+				await release();
+				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
+				await p.waitForTimeout(200);
+				const inList = await p.evaluate(() => { const a = document.activeElement; const list = document.querySelector('[role="listbox"]'); const hi = document.querySelector('[role="option"][data-highlighted]')?.textContent?.trim(); const inside = !!a && !!list && (list.contains(a) || !!a.closest('[data-slot="select-content"]')); const onTrigger = a?.id === 'depth' && a.getAttribute('aria-expanded') === 'true'; return (inside || onTrigger) && hi === (document.querySelector('#depth')?.textContent?.trim()) ? 'yes' : `${a?.tagName}.${a?.id} highlighted ${hi}`; });
+				await p.keyboard.press('ArrowDown');
+				await p.keyboard.press('Enter');
+				await p.waitForLoadState('networkidle');
+				await p.waitForTimeout(200);
+				const at = await p.evaluate(() => document.activeElement?.id);
+				claim('R1: a list that opens late takes focus on its value; ArrowDown and Enter pick, once, and focus is back on the field', held('select') && inList === 'yes' && puts() === 1 && at === 'depth' && (await depthNow(p)) !== was, 'flow-late depth click then keys', `held: ${held('select')}, in list: ${inList}, ${puts()} PUTs, focus on ${at}, ${was} -> ${await depthNow(p)}`);
+			});
+			await late('depth keyboard only', async ({ p, held, puts, release }) => {
+				await k.scrollTo(p, '#depth', -60);
+				const was = await depthNow(p);
+				await p.locator('#depth').focus();
+				await p.keyboard.press('ArrowDown');
+				await release();
+				await p.locator('[role="listbox"]').waitFor({ timeout: 5000 }).catch(() => {});
+				await p.waitForTimeout(200);
+				await p.keyboard.press('ArrowDown');
+				await p.keyboard.press('Enter');
+				await p.waitForLoadState('networkidle');
+				await p.waitForTimeout(200);
+				const at = await p.evaluate(() => document.activeElement?.id);
+				claim('R1: by keys alone (focus, ArrowDown, wait, ArrowDown, Enter) a late list picks once, and focus is back on the field', held('select') && puts() === 1 && at === 'depth' && (await depthNow(p)) !== was, 'flow-late depth keyboard only', `held: ${held('select')}, ${puts()} PUTs, focus on ${at}, ${was} -> ${await depthNow(p)}`);
+			});
+			await late('zone typing', async ({ p, held, release }) => {
 				await k.scrollTo(p, '#timezone', -60);
 				await p.locator('#timezone').click();
 				await p.keyboard.type('berl');
 				const early = await p.evaluate(() => ({ id: document.activeElement?.id, value: (document.activeElement as HTMLInputElement | null)?.value }));
+				await release();
 				await p.locator('[role="option"]').first().waitFor({ timeout: 5000 }).catch(() => {});
 				await p.waitForTimeout(200);
 				const opts = await p.locator('[role="option"]:visible').allInnerTexts();
 				const after = await p.evaluate(() => ({ id: document.activeElement?.id, value: (document.activeElement as HTMLInputElement | null)?.value }));
-				claim('A2: the zone panel shows its search field at once and keeps what is typed', early.id === 'zone-find' && early.value === 'berl', 'flow-late zone', `${JSON.stringify(early)}, ${held()} held`);
+				claim('A2: the zone panel shows its search field at once and keeps what is typed', held('zones') && early.id === 'zone-find' && early.value === 'berl', 'flow-late zone', `${JSON.stringify(early)}, held: ${held('zones')}`);
 				claim('A2: when the list comes it is filtered by what was typed, and the typing is still there', opts.length >= 1 && opts.every((x) => /berl/i.test(x)) && after.id === 'zone-find' && after.value === 'berl', 'flow-late zone', `${JSON.stringify(after)} ${opts.slice(0, 3).join(' | ')}`);
 			});
-			await late('focus elsewhere', async (p, held, puts) => {
+			await late('focus elsewhere', async ({ p, held, puts, release }) => {
 				await k.scrollTo(p, '#depth', -60);
 				await p.locator('#depth').focus();
 				const t = p.locator('.topic:nth-child(1) .topic-open');
@@ -1032,9 +1198,10 @@ export async function widen(k: Kit) {
 				await p.locator('#name-0').click();
 				await p.keyboard.press('End');
 				await p.keyboard.type(' and more', { delay: 120 });
-				await p.waitForTimeout(1800);
+				await release();
+				await p.waitForTimeout(1500);
 				const at = await p.evaluate(() => document.activeElement?.id);
-				claim('A2: focus on the stories control, then typing in a topic name: no partial name is sent, and focus stays in the name', puts() === 0 && at === 'name-0' && (await p.locator('[role="listbox"]').count()) === 0, 'flow-late focus', `${puts()} PUTs, focus on ${at}, ${held()} held`);
+				claim('A2: focus on the stories control, then typing in a topic name: no partial name is sent, and focus stays in the name', held('select') && puts() === 0 && at === 'name-0' && (await p.locator('[role="listbox"]').count()) === 0, 'flow-late focus', `${puts()} PUTs, focus on ${at}, held: ${held('select')}`);
 			});
 		}
 

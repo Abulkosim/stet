@@ -17,8 +17,8 @@ import { join, resolve } from 'node:path';
 import { validateSettings, validateInboxLink, isPublicHttpUrl, SETTINGS_SCHEMA, type Settings, type Catalog, type RunStatus, type InboxState, type InboxLink, type SourceStatus } from '../../../../shared/settings.ts';
 import { validateCatalog, validateRunStatus, validateInboxState } from '../settings/files.ts';
 import { linkRows, type LinkRow, type Shown } from '../settings/model.ts';
-import { rename } from 'node:fs/promises';
-import { writeAtomic, appendLine, readJsonFile, scanLines, serial, fileBytes } from './files.ts';
+import { lstat, unlink } from 'node:fs/promises';
+import { writeAtomic, appendLine, readJsonFile, scanLines, serial, fileBytes, linkNew, installNew } from './files.ts';
 import { dataDir } from '../edition/source.server.ts';
 
 const SETTINGS = (p: Paths) => join(p.data, 'reader', 'settings.json');
@@ -122,7 +122,8 @@ export function readSettings(p: Paths): SettingsRead {
   if (r.state === 'damaged') return { settings: defaults(p), from: 'unreadable', problems: r.problems, revision: revisionOf(r.text ?? r.problems.join('\n')) };
   const problems = validateSettings(r.value);
   if (problems.length) return { settings: defaults(p), from: 'unreadable', problems: problems.map((x) => `settings.json: ${x}`), revision: revisionOf(r.text) };
-  return { settings: r.value as Settings, from: 'file', problems: [], revision: revisionOf(r.text) };
+  // only the fields of the contract go to the page; the revision stays that of the bytes (app-7 5)
+  return { settings: pick(r.value as Settings), from: 'file', problems: [], revision: revisionOf(r.text) };
 }
 
 /** Only the fields of the contract, in its order: nothing else a request carries is written. */
@@ -138,7 +139,7 @@ function pick(s: Settings): Settings {
   };
 }
 
-export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409 | 413 | 423; problems: string[]; current?: SettingsRead };
+export type SettingsWrite = { ok: true; settings: Settings; revision: string } | { ok: false; status: 400 | 409 | 413 | 423 | 500; problems: string[]; current?: SettingsRead };
 
 export function writeSettings(p: Paths, next: Settings, base: string, maxBytes = MAX_SETTINGS_BYTES): Promise<SettingsWrite> {
   const file = SETTINGS(p);
@@ -162,12 +163,23 @@ export function writeSettings(p: Paths, next: Settings, base: string, maxBytes =
 /** Where a settings file that could not be read is kept when the reader starts again. */
 export const unreadableName = (at: Date) => `settings.unreadable-${at.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}.json`;
 
+/** For tests: a step between moving the old file aside and putting the defaults in its place. */
+export interface ResetSteps {
+  afterArchive?: () => Promise<void>;
+  install?: (path: string, text: string) => Promise<boolean>;
+}
+
 /**
  * "Start again from the defaults": only for a file that could not be read, and only from the
- * revision the reader saw. The old file is moved aside, whole, beside the new one; then the
- * defaults the page showed are written (D P1 1).
+ * revision the reader saw (D P1 1). Nothing is ever lost (app-7 1):
+ * - the defaults are checked, and sized, before anything on disk is touched;
+ * - the old file gets a second name no file has yet (a link never replaces), and only then
+ *   loses the name settings.json, if it is still the same file;
+ * - the defaults go in only if settings.json is still absent: a repair made meanwhile stays,
+ *   and the answer is a conflict;
+ * - if the defaults cannot be written, the old file is put back under settings.json.
  */
-export function resetSettings(p: Paths, base: string, at = new Date()): Promise<SettingsWrite & { keptAs?: string }> {
+export function resetSettings(p: Paths, base: string, at = new Date(), steps: ResetSteps = {}): Promise<SettingsWrite & { keptAs?: string }> {
   const file = SETTINGS(p);
   return serial(file, async () => {
     const now = readSettings(p);
@@ -175,9 +187,32 @@ export function resetSettings(p: Paths, base: string, at = new Date()): Promise<
     if (now.from !== 'unreadable') return { ok: false, status: 409, problems: ['readable'], current: now };
     const clean = pick(now.settings);
     const text = JSON.stringify(clean, null, 2) + '\n';
-    const keptAs = unreadableName(at);
-    await rename(file, join(p.data, 'reader', keptAs));
-    await writeAtomic(file, text);
+    const bad = validateSettings(clean);
+    if (bad.length) return { ok: false, status: 500, problems: bad.map((x) => `the defaults in config/: ${x}`) };
+    if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES) return { ok: false, status: 500, problems: ['the defaults in config/ are too large'] };
+    // a name of its own for the old file
+    const first = unreadableName(at);
+    let keptAs = '';
+    for (let n = 1; n <= 50 && !keptAs; n++) {
+      const name = n === 1 ? first : first.replace(/\.json$/, `-${n}.json`);
+      if (await linkNew(file, join(p.data, 'reader', name))) keptAs = name;
+    }
+    if (!keptAs) return { ok: false, status: 409, problems: ['no free name for the old file'], current: now };
+    const kept = join(p.data, 'reader', keptAs);
+    // settings.json loses its name only if it is still the file just kept
+    const [a, b] = await Promise.all([lstat(file).catch(() => null), lstat(kept)]);
+    if (!a || a.ino !== b.ino || a.dev !== b.dev) return { ok: false, status: 409, problems: ['repaired'], current: readSettings(p) };
+    await unlink(file);
+    await steps.afterArchive?.();
+    let installed: boolean;
+    try {
+      installed = await (steps.install ?? installNew)(file, text);
+    } catch (e) {
+      // the old file back where the reader looks for it (the kept copy stays too)
+      await linkNew(kept, file).catch(() => {});
+      throw e;
+    }
+    if (!installed) return { ok: false, status: 409, problems: ['repaired'], current: readSettings(p) };
     return { ok: true, settings: clean, revision: revisionOf(text), keptAs };
   });
 }

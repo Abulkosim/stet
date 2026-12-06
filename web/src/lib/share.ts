@@ -42,3 +42,17 @@ export function titleFrom(params: URLSearchParams): string | null {
 		.slice(0, 300);
 	return t || null;
 }
+
+/** The most the native Send form may post, encoded (the inbox reads no more: inbox.ts). */
+export const NATIVE_FORM_LIMIT = 4 * 1024;
+
+/**
+ * The fields the native Send form posts: the link, the installation, and the title only
+ * when all of it, encoded, stays within the limit; the title is the one to go (app-7 8).
+ */
+export function formFields(url: string, title: string | null, installation: string | null): { url: string; title?: string; installation?: string } {
+  const base: { url: string; title?: string; installation?: string } = { url, ...(installation ? { installation } : {}) };
+  if (!title) return base;
+  const withTitle = { ...base, title };
+  return new URLSearchParams(withTitle).toString().length <= NATIVE_FORM_LIMIT ? withTitle : base;
+}

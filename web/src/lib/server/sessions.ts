@@ -14,7 +14,7 @@
 
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
-import { readJsonFile, serial, writeAtomic } from './files.ts';
+import { linkNew, readJsonFile, serial, writeAtomic } from './files.ts';
 
 export const MAX_SESSIONS = 20;
 /** how long a session lasts, on the server and in its cookie: 400 days, the most a browser keeps one */
@@ -66,10 +66,16 @@ function verifierOf(key: string, salt: string): string {
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+/** How the file is read: replaced in tests, to fail a read on purpose (app-7 2). */
+export const io = { read: (path: string, max: number) => readJsonFile(path, max) };
+
 function readFile(p: P): File | null {
-  const r = readJsonFile(FILE(p), MAX_FILE);
-  if (r.state !== 'ok') return null;
-  const v = r.value as Partial<File> | null;
+  const r = io.read(FILE(p), MAX_FILE);
+  return r.state === 'ok' ? fileOf(r.value) : null;
+}
+
+function fileOf(value: unknown): File | null {
+  const v = value as Partial<File> | null;
   if (!v || v.schema !== 2 || typeof v.salt !== 'string' || !HEX(32).test(v.salt) || typeof v.verifier !== 'string' || !HEX(64).test(v.verifier) || !Array.isArray(v.sessions)) return null;
   return v as File;
 }
@@ -84,12 +90,28 @@ function read(p: P, key: string): Rec[] {
 /** Changes the sessions under this key, one change at a time; a file under another key starts again with a new salt. */
 function change(p: P, key: string, fn: (s: Rec[]) => Rec[]): Promise<void> {
   return serial(FILE(p), async () => {
-    const f = readFile(p);
+    const r = io.read(FILE(p), MAX_FILE);
+    const f = r.state === 'ok' ? fileOf(r.value) : null;
+    // a file there but damaged or not understood: a copy of it is kept before it is written over (impeccable app-7 b)
+    if (r.state !== 'missing' && !f) await keepDamaged(p, new Date());
     const ours = !!f && same(f.verifier, verifierOf(key, f.salt));
     const salt = ours ? f!.salt : randomBytes(16).toString('hex');
     const file: File = { schema: 2, salt, verifier: verifierOf(key, salt), sessions: fn(ours ? read(p, key) : []) };
     await writeAtomic(FILE(p), JSON.stringify(file, null, 1) + '\n');
   });
+}
+
+/** Links the damaged file to sessions.unreadable-<time>.json, a name not taken; never replaces a file. */
+async function keepDamaged(p: P, at: Date): Promise<void> {
+  const first = `sessions.unreadable-${at.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}.json`;
+  for (let n = 1; n <= 50; n++) {
+    const name = n === 1 ? first : first.replace(/\.json$/, `-${n}.json`);
+    if (await linkNew(FILE(p), join(p.data, 'reader', name))) {
+      console.error(`stet: reader/sessions.json could not be read; kept as reader/${name}, and a new one is written`);
+      return;
+    }
+  }
+  throw new SessionsUnreadable();
 }
 
 const live = (s: Rec, now: Date) => now.getTime() - Date.parse(s.createdAt) < SESSION_MAX_AGE_S * 1000;
@@ -144,7 +166,7 @@ export class SessionsUnreadable extends Error {
 
 /** False when the sessions file is there and cannot be read whole: not the same as "no sessions". */
 export function sessionsReadable(p: P): boolean {
-  return readJsonFile(FILE(p), MAX_FILE).state !== 'damaged';
+  return io.read(FILE(p), MAX_FILE).state !== 'damaged';
 }
 
 /**
@@ -152,14 +174,25 @@ export function sessionsReadable(p: P): boolean {
  * the writer calls this. A file that is there and cannot be read is a failure, never "no
  * such session": once it reads again, a copy of the cookie would work (D P1 2).
  */
-function drop(p: P, keep: (s: Rec) => boolean): Promise<void> {
+function drop(p: P, keep: (s: Rec) => boolean, check?: (sessions: Rec[]) => void): Promise<void> {
   return serial(FILE(p), async () => {
-    if (!sessionsReadable(p)) throw new SessionsUnreadable('sessions.json could not be read');
-    const f = readFile(p);
+    // one read, inside the change: no file is "no sessions"; a file that cannot be read is a failure (app-7 2)
+    const r = io.read(FILE(p), MAX_FILE);
+    if (r.state === 'missing') return;
+    if (r.state !== 'ok') throw new SessionsUnreadable('sessions.json could not be read');
+    const f = fileOf(r.value);
+    // a file not understood holds no session that works
     if (!f) return;
-    const sessions = f.sessions.filter((s) => s && typeof s.hash === 'string' && keep(s));
+    const all = f.sessions.filter((s) => s && typeof s.hash === 'string');
+    check?.(all);
+    const sessions = all.filter(keep);
     await writeAtomic(FILE(p), JSON.stringify({ ...f, sessions }, null, 1) + '\n');
   });
+}
+
+/** The device asking is no longer signed in, seen inside the change itself (app-7 3). */
+export class NotSignedIn extends Error {
+  code = 'no-key';
 }
 
 /** Signs this device out, on the server: its cookie no longer works anywhere. */
@@ -174,13 +207,21 @@ export function endDevice(p: P, handle: string): Promise<void> {
   return drop(p, (s) => handleOf(s.hash) !== handle);
 }
 
-/** Signs every device out. */
-/** Signs out every device but this one (app-6, E). */
-export function endOtherSessions(p: P, id: unknown): Promise<void> {
-  if (typeof id !== 'string' || !ID.test(id)) return Promise.resolve();
+/**
+ * Signs out every device but this one (app-6, E). That this one is still signed in is checked
+ * in the same read that picks who stays, so two devices doing this at once never sign each
+ * other out (app-7 3).
+ */
+export function endOtherSessions(p: P, id: unknown, now = new Date()): Promise<void> {
+  if (typeof id !== 'string' || !ID.test(id)) return Promise.reject(new NotSignedIn());
   const hash = sha(id);
-  return drop(p, (s) => s.hash === hash);
+  return drop(p, (s) => s.hash === hash, (all) => {
+    const me = all.find((s) => same(s.hash, hash));
+    if (!me || !isIso(me.createdAt) || !live(me, now)) throw new NotSignedIn();
+  });
 }
+
+/** Signs every device out. */
 
 export function endAllSessions(p: P): Promise<void> {
   return drop(p, () => false);

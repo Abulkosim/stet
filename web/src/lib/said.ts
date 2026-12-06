@@ -2,7 +2,7 @@
 // The server's answer carries a sentence for each cause; it is said as it is. What the
 // server cannot say (no answer, no connection, a failure with no sentence) is said here.
 
-import { linkFrom } from './share.ts';
+import { linkFrom, titleFrom } from './share.ts';
 
 export type Answer = { error?: string; message?: string } | null;
 
@@ -10,7 +10,8 @@ export type Answer = { error?: string; message?: string } | null;
 export function refusal(did: string, status: number, body: Answer, origin: string): string {
 	if (body?.error === 'cross-origin')
 		return `${did}. Stet takes changes only from its own address, and this page was opened at ${origin}. If that is Stet's address, the server's STET_ORIGIN names another; open Stet at that address, or change it.`;
-	if (body?.message) return `${did}. ${body.message}`;
+	// a message that already says what did not happen is said once (impeccable app-7 a)
+	if (body?.message) return body.message.startsWith(`${did}:`) || body.message.startsWith(`${did}.`) ? body.message : `${did}. ${body.message}`;
 	if (status === 502 || status === 503 || status === 504) return `${did}: Stet did not answer (error ${status}). Try again.`;
 	if (status >= 500) return `${did}: Stet failed on its side (error ${status}). Try again; if it keeps failing, its log says why.`;
 	return `${did}: Stet refused it (error ${status}).`;
@@ -50,9 +51,10 @@ export function keyNotice(q: URLSearchParams): string | null {
 	}
 }
 
-/** Where the key form on this page goes back to: the page itself; the share page with its link only. */
+/** Where the key form on this page goes back to: the page itself; the share page with its link and its title (app-7 9). */
 export function keyBack(url: URL): string {
 	if (url.pathname !== '/share') return url.pathname;
 	const { url: link } = linkFrom(url.searchParams);
-	return link ? `/share?url=${encodeURIComponent(link)}` : '/share';
+	const title = titleFrom(url.searchParams);
+	return link ? `/share?url=${encodeURIComponent(link)}${title && title !== link ? `&title=${encodeURIComponent(title)}` : ''}` : '/share';
 }

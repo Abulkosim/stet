@@ -12,6 +12,7 @@
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
+	import { noteOwner } from '$lib/keyed.ts';
 
 	let { id = 'owner-key', onkeyed }: { id?: string; onkeyed?: () => void } = $props();
 	let key = $state('');
@@ -45,8 +46,10 @@
 		said = 'Checking.';
 		try {
 			const res = await fetch('/api/owner', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ key }) });
-			const body = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+			const body = (await res.json().catch(() => null)) as { ok?: unknown; error?: string; message?: string } | null;
 			if (res.ok) {
+				// a confirmed sign-in, on whatever page: the offline hint knows (app-7 11)
+				if (body?.ok === true) noteOwner('ok');
 				key = '';
 				phase = 'idle';
 				said = '';

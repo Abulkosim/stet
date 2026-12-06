@@ -97,3 +97,11 @@ test('app-6: the start-up line names an address that answers', async () => {
   assert.equal(answersAt([], '0.0.0.0', 3000), 'http://localhost:3000');
   assert.equal(answersAt([], '192.0.2.4', 3000), null, 'listening where no loopback name reaches it');
 });
+
+test('app-7 10: origins that one Host could match are refused at start, judged as the matcher judges', () => {
+  for (const pair of ['https://reader.example.org,http://reader.example.org:443', 'http://reader.example.org:443,https://reader.example.org', 'http://reader.example.org,https://reader.example.org:80'])
+    assert.ok(allowedOrigins({ STET_ORIGIN: pair }).problems.some((x) => /listed under both http and https/.test(x)), pair);
+  // two that no Host can confuse are fine
+  for (const pair of ['https://reader.example.org,http://reader.example.org:8080', 'https://a.example.org,http://b.example.org'])
+    assert.deepEqual(allowedOrigins({ STET_ORIGIN: pair }).problems, [], pair);
+});

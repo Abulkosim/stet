@@ -420,6 +420,8 @@
 			signingOut = false;
 			await invalidateAll();
 			await tick();
+			// a confirmed sign-out of this device: the offline hint goes too (app-7 11)
+			if (ok && (which === 'this' || which === 'all')) noteOwner('none');
 			const to = !ok ? null
 				: which === 'this' || which === 'all' ? document.querySelector<HTMLElement>('#owner-key')
 				: next ? document.querySelector<HTMLElement>(`li.device[data-device="${next}"] button`) : null;
@@ -554,6 +556,8 @@
 		})());
 	}
 	onMount(() => {
+		// read-only, there is no select to swap in: its code is not fetched (impeccable app-7 e)
+		if (!canChange) return;
 		const idle = (f: () => void) => ((window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 50)))(f, { timeout: 3000 });
 		const order = ['depth', 'kind'];
 		let i = 0;
@@ -622,7 +626,12 @@
 		<h1>Settings</h1>
 		{#if owner === 'none' && !view.noData && !lockedOut}
 			<!-- the read-only state first, above everything (review 4, l) -->
-			<p class="settings-sub settings-sub--lead">You can read settings on this device. Enter the owner key to make changes or send links.</p>
+			{#if view.devicesUnknown}
+				<!-- the list of devices could not be read: whether this one has the key is not known (impeccable app-7 a) -->
+				<p class="settings-sub settings-sub--lead">You can read settings on this device. Stet could not read its list of signed-in devices, so whether this device has the owner key is not known. Try again in a moment; if it goes on, Stet's log says why.</p>
+			{:else}
+				<p class="settings-sub settings-sub--lead">You can read settings on this device. Enter the owner key to make changes or send links.</p>
+			{/if}
 			<div class="set-key" id="key">
 				<OwnerKey onkeyed={keyed} />
 			</div>
@@ -643,7 +652,8 @@
 		{/if}
 		{#if unreadable}
 			<div class="notice set-unreadable" id="unreadable">
-				<p>Changes are off: the settings file could not be read, so Stet writes nothing over it. These are the defaults, shown for reference; the next edition uses them too. The file is <code>{view.settingsFile ?? 'reader/settings.json'}</code>{view.settingsFile ? '' : ' in the data folder'}.</p>
+				<!-- only what the app knows: the pipeline reads the file on its own terms (app-7 6) -->
+				<p>Stet's app could not read this file: <code>{view.settingsFile ?? 'reader/settings.json'}</code>{view.settingsFile ? '' : ' in the data folder'}. Changes are off here, so nothing is written over it. The settings below are the defaults, shown for reference.</p>
 				<Problems problems={view.settingsProblems} file="settings.json" />
 				{#if canReset}
 					<p><Button variant="quiet" class="said-undo" aria-haspopup="dialog" onclick={(e) => confirmFirst(e, { title: 'Start again from the defaults?', description: 'Stet keeps the file it could not read beside the new one, named settings.unreadable- and the time, then saves these defaults in its place.', action: 'Start again', cancel: 'Keep the file', run: startAgain })}>Start again from the defaults</Button></p>
@@ -682,7 +692,7 @@
 		{#if canChange}
 		<div class="field field--narrow">
 			<span class="field-label" id="time-l">Ready by</span>
-			<TimeInput id="time" labelledby="time-l" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} onincomplete={() => { const t = `Not a time: it is back to ${current.time}, unchanged. Type it as 09:30 or 0930.`; errors = { ...errors, time: t }; receipt = null; announce = t; }} />
+			<TimeInput id="time" labelledby="time-l" value={current.time} describedby="time-said" invalid={!!errors.time} disabled={!canChange} onchange={(v) => edit('time', (s) => setTime(s, v), (n) => `Changed: ready by ${n.time}.`)} onincomplete={() => { const t = `Not a time: it is back to ${current.time}, unchanged. Type it as 09:30 or 0930.`; errors = { ...errors, time: t }; receipt = null; announce = t; }} onvalid={() => { if (errors.time) { const { time: _gone, ...rest } = errors; errors = rest; } }} />
 			{@render said('time')}
 		</div>
 		<div class="field">
@@ -707,7 +717,7 @@
 		<div class="field field--narrow">
 			<Label for="depth" id="depth-l">Stories in an edition</Label>
 			{#if !up.depth || !ValueSelect}
-				<LightTrigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger" onwake={preloadSelect} onpress={() => void wake('depth', { press: true })}>{current.depth}</LightTrigger>
+				<LightTrigger id="depth" aria-labelledby="depth-l depth" aria-describedby="depth-help depth-said" class="depth-trigger" onwake={preloadSelect} onpress={() => void wake('depth', { press: true })} oncancel={() => (want.depth = false)}>{current.depth}</LightTrigger>
 			{:else}
 			<ValueSelect id="depth" labelledby="depth-l depth" describedby="depth-help depth-said" class="depth-trigger" value={String(current.depth)} shown={String(current.depth)} items={DEPTHS.map((n) => ({ value: n, label: n }))} open={!!want.depth} onchange={(v) => edit('depth', (s) => setDepth(s, Number(v)), (n) => `Changed: at most ${n.depth} stories.`)} />
 			{/if}
@@ -801,7 +811,7 @@
 			<div class="field field--kind">
 				<Label for="add-type" id="add-type-l">Kind of source</Label>
 				{#if !up.kind || !ValueSelect}
-					<LightTrigger id="add-type" aria-labelledby="add-type-l add-type" onwake={preloadSelect} onpress={() => void wake('kind', { press: true })}>{KINDS.find((k) => k.value === addType)?.label}</LightTrigger>
+					<LightTrigger id="add-type" aria-labelledby="add-type-l add-type" onwake={preloadSelect} onpress={() => void wake('kind', { press: true })} oncancel={() => (want.kind = false)}>{KINDS.find((k) => k.value === addType)?.label}</LightTrigger>
 				{:else}
 				<ValueSelect id="add-type" labelledby="add-type-l add-type" value={addType} shown={KINDS.find((k) => k.value === addType)?.label ?? ''} items={KINDS} open={!!want.kind} onchange={(v) => (addType = v as AddedType)} />
 				{/if}
@@ -970,7 +980,8 @@
 				{#if devicesOrdered.length > 1}<Button variant="bare" class="device-all" aria-haspopup="dialog" disabled={signingOut || offline} onclick={(e) => confirmFirst(e, { title: 'Sign out all other devices?', description: 'Every device but this one needs the owner key again before it can change settings or send links.', action: 'Sign out the others', cancel: 'Keep them', run: () => signOut('others') })}>Sign out all other devices</Button>{/if}
 			</div>
 		{:else}
-			<p class="set-fact">This device does not have the owner key. <a href="#key">Enter it</a> at the top of this page.</p>
+			{#if view.devicesUnknown}<p class="set-fact">Whether this device has the owner key is not known: Stet could not read its list of signed-in devices.</p>
+			{:else}<p class="set-fact">This device does not have the owner key. <a href="#key">Enter it</a> at the top of this page.</p>{/if}
 		{/if}
 	</section>
 	<p class="vh" aria-live="polite">{announce}</p>

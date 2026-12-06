@@ -225,3 +225,106 @@ test('app-6 E: sign out all other devices: every session but this one ends; this
 	const stranger = await DELETE(event({ method: 'DELETE', url: `https://${HOST}/api/owner?others=1` }).ev);
 	assert.equal(stranger.status, 401);
 });
+
+test('app-7 2: whichever read of the list of devices fails, sign-out never says yes while the session still works', async () => {
+	const { io } = await import('../../src/lib/server/sessions.ts');
+	const { ownerOf } = await import('../../src/lib/server/owner.ts');
+	const real = io.read;
+	for (let k = 1; k <= 4; k++) {
+		const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+		await POST(a.ev);
+		const id = a.jar.get('stet_owner')!.value;
+		// from the k-th read on, the file cannot be read (an I/O error, say)
+		let n = 0;
+		io.read = (path, max) => (++n >= k ? { state: 'damaged', problems: ['sessions.json: EIO'] } : real(path, max));
+		let res: Response;
+		try {
+			res = await DELETE(event({ method: 'DELETE', jar: a.jar }).ev);
+		} finally {
+			io.read = real;
+		}
+		if (res.status === 200) assert.equal(ownerOf(id), 'none', `read ${k} failed: a yes means the session is gone`);
+		else {
+			assert.equal(res.status, 503, `read ${k}`);
+			assert.equal(a.jar.get('stet_owner')?.value, id, `read ${k} failed: the cookie is kept`);
+			assert.equal(ownerOf(id), 'ok', `read ${k} failed: and the session is alive`);
+		}
+	}
+});
+
+test('app-7 2: with no data folder set, sign-out cannot reach the list of devices: 503, the cookie kept', async () => {
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+	await POST(a.ev);
+	const id = a.jar.get('stet_owner')!.value;
+	const was = process.env.STET_DATA_DIR;
+	delete process.env.STET_DATA_DIR;
+	try {
+		const res = await DELETE(event({ method: 'DELETE', jar: a.jar }).ev);
+		assert.equal(res.status, 503);
+		assert.equal((await res.json()).error, 'no-data');
+		assert.equal(a.jar.get('stet_owner')?.value, id, 'the cookie is kept');
+	} finally {
+		process.env.STET_DATA_DIR = was;
+	}
+});
+
+test('app-7 3: two devices signing out "all others" at once never empty the list: one wins, the other is told it is signed out', async () => {
+	const { ownerOf } = await import('../../src/lib/server/owner.ts');
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.8' });
+	const b = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.8' });
+	await POST(a.ev);
+	await POST(b.ev);
+	const [ra, rb] = await Promise.all([
+		DELETE(event({ method: 'DELETE', jar: a.jar, url: `https://${HOST}/api/owner?others=1` }).ev),
+		DELETE(event({ method: 'DELETE', jar: b.jar, url: `https://${HOST}/api/owner?others=1` }).ev),
+	]);
+	const alive = [a, b].filter((x) => x.jar.get('stet_owner') && ownerOf(x.jar.get('stet_owner')!.value) === 'ok');
+	assert.equal(alive.length, 1, 'one device keeps the key');
+	assert.deepEqual([ra.status, rb.status].sort(), [200, 401], 'one call wins; the other is refused, not told it succeeded');
+});
+
+test('app-7 9: a wrong key from /share without JavaScript keeps a 1,200-character address and its title', async () => {
+	const { keyBack } = await import('../../src/lib/said.ts');
+	const link = `https://example.org/${'path/'.repeat(236)}end`;
+	assert.ok(link.length >= 1200);
+	const title = 'A title with 語 in it, '.repeat(12).trim();
+	const at = new URL(`https://${HOST}/share?url=${encodeURIComponent(link)}&title=${encodeURIComponent(title)}`);
+	const back = keyBack(at);
+	const res = await POST(event({ body: form('not-the-key-at-all', back), type: 'application/x-www-form-urlencoded', addr: '198.51.100.5' }).ev);
+	assert.equal(res.status, 303);
+	const to = new URL(res.headers.get('location')!, `https://${HOST}`);
+	assert.equal(to.pathname, '/share');
+	assert.equal(to.searchParams.get('url'), link, 'the address survives');
+	assert.equal(to.searchParams.get('title'), title, 'and its title');
+	assert.equal(to.searchParams.get('key'), 'wrong');
+});
+
+test('impeccable app-7 a: with the list of devices unreadable, a device that sent its cookie is "not known", not "no key"', async () => {
+	const { chmodSync } = await import('node:fs');
+	const { devicesUnknown } = await import('../../src/lib/server/owner.ts');
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+	await POST(a.ev);
+	const id = a.jar.get('stet_owner')!.value;
+	assert.equal(devicesUnknown(id), false, 'readable: known');
+	const file = join(data, 'reader/sessions.json');
+	chmodSync(file, 0o000);
+	try {
+		assert.equal(devicesUnknown(id), true);
+		assert.equal(devicesUnknown(undefined), false, 'no cookie: no key, as before');
+	} finally {
+		chmodSync(file, 0o600);
+	}
+});
+
+test('impeccable app-7 b: signing in over a damaged list of devices keeps a copy of it before a new one is written', async () => {
+	const { writeFileSync } = await import('node:fs');
+	const file = join(data, 'reader/sessions.json');
+	writeFileSync(file, '{"schema": 2, "salt": "cut sho');
+	const a = event({ body: JSON.stringify({ key: KEY }), type: 'application/json', addr: '198.51.100.4' });
+	const res = await POST(a.ev);
+	assert.equal(res.status, 200);
+	const kept = readdirSync(join(data, 'reader')).filter((f) => /^sessions\.unreadable-.*\.json$/.test(f));
+	assert.equal(kept.length, 1, kept.join(' '));
+	assert.equal(readFileSync(join(data, 'reader', kept[0]), 'utf8'), '{"schema": 2, "salt": "cut sho', 'the damaged bytes, whole');
+	assert.ok(JSON.parse(readFileSync(file, 'utf8')).sessions.length === 1, 'and a new list with this device');
+});

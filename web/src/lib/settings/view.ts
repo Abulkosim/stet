@@ -35,6 +35,8 @@ export interface SettingsView {
 	settingsProblems: string[];
 	/** where settings.json is, for a device with the key, when it could not be read */
 	settingsFile?: string;
+	/** this device sent its cookie, and the list of signed-in devices could not be read (impeccable app-7 a) */
+	devicesUnknown?: boolean;
 	catalog: { state: 'ok' | 'missing' | 'damaged'; generatedAt?: string; limits: string[]; problems?: string[] };
 	groups: SourceGroup[];
 	status: { state: 'ok' | 'missing' | 'damaged'; value?: RunStatus; problems?: string[] };

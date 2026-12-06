@@ -28,7 +28,15 @@ export async function POST(event: Pick<RequestEvent, 'request' | 'cookies'>): Pr
 	if (!g.ok) return g.response;
 	const b = g.body as { reset?: unknown; base?: unknown } | null;
 	if (!b || typeof b !== 'object' || b.reset !== 'defaults' || typeof b.base !== 'string') return json({ error: 'invalid', message: 'Stet could not read that request.', fields: {} }, 400);
-	const r = await resetSettings(g.paths, b.base);
+	let r: Awaited<ReturnType<typeof resetSettings>>;
+	try {
+		r = await resetSettings(g.paths, b.base);
+	} catch {
+		// the old file was put back under settings.json (app-7 1)
+		return json({ error: 'failed', message: 'Nothing was replaced: the defaults could not be written. The old file is still in place.' }, 500);
+	}
 	if (r.ok) return json({ settings: r.settings, revision: r.revision, keptAs: r.keptAs });
+	if (r.status === 500) return json({ error: 'defaults', message: `Nothing was changed: the defaults in config/ do not pass Stet's checks (${r.problems.join('; ')}). Mend config/ first.` }, 500);
+	if (r.problems.includes('repaired')) return json({ error: 'changed', message: 'The file changed; nothing was replaced. Reload to see it as it is now.', current: r.current ? { settings: r.current.settings, revision: r.current.revision } : undefined }, 409);
 	return json({ error: 'changed', message: 'Nothing was changed: the settings file is not as it was when this page was loaded. Reload to see it as it is now.', current: r.current ? { settings: r.current.settings, revision: r.current.revision } : undefined }, 409);
 }

@@ -99,3 +99,20 @@ test('D P3 11: an address is checked in the form it is sent in, against the inbo
   assert.equal(r.url, null, 'not offered: the inbox would refuse its href');
   assert.match(linkProblem(long) ?? '', /longer than 2,000/);
 });
+
+test('app-7 8: the native form leaves the optional title out when, encoded, it would pass the limit', async () => {
+  const { formFields, NATIVE_FORM_LIMIT } = await import('../../src/lib/share.ts');
+  const url = `https://example.org/${'a'.repeat(1480)}`;
+  const long = '語'.repeat(300);
+  const f = formFields(url, long, 'inst-1');
+  assert.equal(f.title, undefined, 'the title is left out');
+  assert.equal(f.url, url);
+  assert.ok(new URLSearchParams(f as Record<string, string>).toString().length <= NATIVE_FORM_LIMIT);
+  assert.equal(formFields(url, 'A short title', 'inst-1').title, 'A short title', 'a title that fits is kept');
+});
+
+test('app-7 8: a refusal that comes back with no link still says why', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../../src/routes/share/+page.svelte', import.meta.url), 'utf8');
+  const empty = src.slice(src.indexOf('{#if !link}'), src.indexOf('{:else}\n\t\t<div class="share-page">'));
+  assert.match(empty, /came0/, 'the empty page reads what came back');
+});

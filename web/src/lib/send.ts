@@ -110,6 +110,16 @@ export async function sendLink(url: string, installation: string | null): Promis
  * is nothing. A page opened for another Stet than the one answering now sends nothing: the
  * addresses never leave the device (`stale`, P2 5).
  */
+/**
+ * What the replay did with one link: the one /share shows, never the batch's total (app-7 7).
+ * Sent only when it went and was let go; null while it waits.
+ */
+export function ownResult(r: { done: Done[] } | null, url: string, installation: string | null): 'sent' | { refused: string } | null {
+	const d = r?.done.find((x) => x.url === url && x.installation === installation);
+	if (!d || !d.removed) return null;
+	return d.outcome === 'sent' ? 'sent' : { refused: d.why ?? 'Not sent.' };
+}
+
 export async function flushOutbox(installation: string | null): Promise<{ sent: number; refused: { url: string; why: string }[]; ask: number; done: Done[]; stale?: boolean } | null> {
 	const box = outbox();
 	if (!box || !navigator.onLine || !box.list().length) return null;

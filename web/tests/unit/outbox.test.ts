@@ -169,3 +169,16 @@ test('D P2 5: a stale page asks which Stet answers before sending a queued addre
   assert.equal(s?.sent, 1);
   assert.deepEqual(c.calls.find((x) => x.method === 'POST')?.body, { url: 'https://a.org/x', installation: 'inst000000000001' });
 });
+
+test('app-7 7: /share speaks for the link it shows: A sent and B kept is not "B is sent"', async () => {
+  const { ownResult } = await import('../../src/lib/send.ts');
+  const r = { sent: 1, refused: [], ask: 1, done: [{ url: 'https://a.example.org/1', installation: 'i1', outcome: 'sent' as const, removed: true }] };
+  assert.equal(ownResult(r, 'https://b.example.org/2', 'i1'), null, 'B has no result of its own: it is still waiting');
+  assert.equal(ownResult(r, 'https://a.example.org/1', 'i1'), 'sent');
+  assert.equal(ownResult(r, 'https://a.example.org/1', 'i2'), null, 'the same address for another Stet is another entry');
+  const refused = { ...r, sent: 0, done: [{ url: 'https://b.example.org/2', installation: 'i1', outcome: 'refused' as const, removed: true, why: 'Not sent: not a public address.' }] };
+  assert.deepEqual(ownResult(refused, 'https://b.example.org/2', 'i1'), { refused: 'Not sent: not a public address.' });
+  // a sent entry storage would not let go of is not said to be sent
+  assert.equal(ownResult({ ...r, done: [{ ...r.done[0], removed: false }] }, 'https://a.example.org/1', 'i1'), null);
+  assert.equal(ownResult(null, 'https://a.example.org/1', 'i1'), null);
+});

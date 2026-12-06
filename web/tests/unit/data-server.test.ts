@@ -320,3 +320,82 @@ test('F, app-6: the inbox admission counts the cut-short last line the append wo
   assert.equal(!r.ok && r.full, true);
   rmSync(p.data, { recursive: true });
 });
+
+// ------------------------------------------------------------------ app-7 1: "Start again" never loses a file
+
+const damagedAt = (p: { data: string }) => {
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  const file = join(p.data, 'reader/settings.json');
+  writeFileSync(file, '{"schemaVersion": 1, "time": ');
+  return file;
+};
+
+test('app-7 1: defaults that would not pass the checks are refused before anything on disk is touched', async () => {
+  const cfg = mkdtempSync(join(tmpdir(), 'stet-config-'));
+  for (const f of readdirSync(CONFIG)) writeFileSync(join(cfg, f), readFileSync(join(CONFIG, f)));
+  writeFileSync(join(cfg, 'edition.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(CONFIG, 'edition.json'), 'utf8')), depth: 12 }));
+  const p = { data: mkdtempSync(join(tmpdir(), 'stet-data-')), config: cfg };
+  const file = damagedAt(p);
+  const r = readSettings(p);
+  const reset = await resetSettings(p, r.revision, NOW);
+  assert.equal(reset.ok, false);
+  assert.equal(!reset.ok && reset.status, 500);
+  assert.equal(readFileSync(file, 'utf8'), '{"schemaVersion": 1, "time": ', 'the file is where it was');
+  assert.deepEqual(readdirSync(join(p.data, 'reader')), ['settings.json'], 'nothing archived, nothing written');
+  rmSync(p.data, { recursive: true });
+  rmSync(cfg, { recursive: true });
+});
+
+test('app-7 1: an archive name already taken is never written over: the old file gets a name of its own', async () => {
+  const p = folder();
+  const file = damagedAt(p);
+  const taken = join(p.data, 'reader', 'settings.unreadable-2026-12-06T08-00-00Z.json');
+  writeFileSync(taken, 'an earlier archive');
+  const r = readSettings(p);
+  const reset = await resetSettings(p, r.revision, NOW);
+  assert.ok(reset.ok);
+  assert.equal(readFileSync(taken, 'utf8'), 'an earlier archive', 'the earlier archive is as it was');
+  assert.ok(reset.ok && reset.keptAs && reset.keptAs !== 'settings.unreadable-2026-12-06T08-00-00Z.json');
+  assert.equal(readFileSync(join(p.data, 'reader', reset.ok ? reset.keptAs! : ''), 'utf8'), '{"schemaVersion": 1, "time": ');
+  assert.equal(readSettings(p).from, 'file');
+  void file;
+  rmSync(p.data, { recursive: true });
+});
+
+test('app-7 1: a repair that appears between the archive and the defaults is kept: nothing is replaced, and it says so', async () => {
+  const p = folder();
+  const file = damagedAt(p);
+  const r = readSettings(p);
+  const repaired = fx('settings.json');
+  const reset = await resetSettings(p, r.revision, NOW, { afterArchive: async () => writeFileSync(file, repaired) });
+  assert.equal(reset.ok, false);
+  assert.equal(!reset.ok && reset.status, 409);
+  assert.ok(!reset.ok && reset.problems.includes('repaired'));
+  assert.equal(readFileSync(file, 'utf8'), repaired, 'the repair stays');
+  rmSync(p.data, { recursive: true });
+});
+
+test('app-7 1: when the defaults cannot be written, the old file is back where the reader finds it', async () => {
+  const p = folder();
+  const file = damagedAt(p);
+  const r = readSettings(p);
+  await assert.rejects(resetSettings(p, r.revision, NOW, { install: async () => { throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); } }));
+  assert.equal(readFileSync(file, 'utf8'), '{"schemaVersion": 1, "time": ', 'the old file is at settings.json again');
+  assert.equal(readSettings(p).from, 'unreadable');
+  rmSync(p.data, { recursive: true });
+});
+
+test('app-7 5: a valid file with a large field Stet does not know is handed to the page without it, and can be changed', async () => {
+  const p = folder();
+  mkdirSync(join(p.data, 'reader'), { mode: 0o700 });
+  const mine = JSON.parse(fx('settings.json')) as Settings;
+  writeFileSync(join(p.data, 'reader/settings.json'), JSON.stringify({ ...mine, note: 'x'.repeat(600 * 1024) }));
+  const r = readSettings(p);
+  assert.equal(r.from, 'file');
+  assert.ok(!('note' in r.settings), 'only the fields of the contract');
+  assert.ok(Buffer.byteLength(JSON.stringify({ settings: r.settings, base: r.revision })) < MAX_SETTINGS_BYTES, 'a change to it fits the request limit');
+  const w = await writeSettings(p, { ...r.settings, depth: 4 }, r.revision);
+  assert.ok(w.ok, 'the revision is still that of the bytes on disk');
+  assert.deepEqual(JSON.parse(readFileSync(join(p.data, 'reader/settings.json'), 'utf8')), { ...mine, depth: 4 });
+  rmSync(p.data, { recursive: true });
+});

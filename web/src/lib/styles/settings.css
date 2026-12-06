@@ -89,7 +89,15 @@
 .topics { margin-top: 12px; }
 .topic { padding: 12px 0 4px; border-top: 1px solid var(--rule); }
 .topic-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.topic-name { font: 400 1rem/1.4 var(--sans); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+/* a column narrow for its text (200% text on a phone): Edit goes under the name, so neither
+   is broken mid-word; at 100% this never applies (impeccable app-7 f) */
+.topic { container-type: inline-size; }
+@container (max-width: 14em) {
+  .topic-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 0; }
+  .topic-row > .topic-open { grid-column: 2; justify-self: start; margin: 0; padding: 0; text-align: left; }
+}
+/* words stay whole; only a word wider than the line breaks; Edit never shrinks (impeccable app-7 f) */
+.topic-name { font: 400 1rem/1.4 var(--sans); color: var(--ink); cursor: pointer; overflow-wrap: break-word; min-width: 0; }
 .topic--off .topic-name { color: var(--ink-2); }
 .topic-words { margin: 0 0 0 30px; font: 400 0.875rem/1.45 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
 /* the overview: one line of a topic's words, so five topics fit a phone's screen; the whole list is in Edit (app-6, E) */
@@ -100,7 +108,7 @@
 /* Edit: a text control at the right end of the name row (H) */
 .topic-open {
   appearance: none; border: 0; background: none; margin: 0 0 0 auto; padding: 0 2px;
-  min-height: 44px; min-width: 44px;
+  min-height: 44px; min-width: 44px; flex-shrink: 0; white-space: nowrap;
   font: 400 0.875rem/1 var(--sans); color: var(--ink-2);
   text-decoration: underline 1px var(--underline); text-underline-offset: 0.25em;
   cursor: pointer;

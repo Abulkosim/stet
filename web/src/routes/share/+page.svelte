@@ -34,9 +34,10 @@
 	import Name from '$lib/components/Name.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-	import { linkFrom, titleFrom } from '$lib/share.ts';
+	import { formFields, linkFrom, titleFrom } from '$lib/share.ts';
 	import { linkProblem } from '$lib/settings/model.ts';
-	import { flushOutbox, sendLink } from '$lib/send.ts';
+	import { flushOutbox, ownResult, sendLink } from '$lib/send.ts';
+	import { noteOwner } from '$lib/keyed.ts';
 
 	let { data } = $props();
 	// what came, read from the address this page was opened at (the same on the server)
@@ -47,6 +48,8 @@
 		const t = titleFrom(page.url.searchParams);
 		return t && t !== link ? t : null;
 	});
+	// the title only when the whole form, encoded, fits what the inbox reads (app-7 8)
+	const fields = $derived(formFields(link ?? '', title, data.installation ?? null));
 	const host = $derived(link ? new URL(link).hostname.replace(/^www\./, '') : '');
 	const why = $derived(!link && came.given ? linkProblem(came.given.trim()) : null);
 	const off = $derived(
@@ -84,6 +87,10 @@
 		limited: ['no-key', ''],
 		bad: ['no-key', ''],
 	};
+	// a sign-in made without JavaScript came back confirmed: the offline hint knows (app-7 11)
+	onMount(() => {
+		if (data.keyCame === 'ok') noteOwner('ok');
+	});
 	const came0 = untrack(() => (data.sent ? CAME[data.sent] : data.keyCame ? KEY_CAME[data.keyCame] : undefined));
 	let phase = $state<Phase>(came0?.[0] ?? 'confirm');
 	let said = $state(came0?.[1] ?? '');
@@ -101,15 +108,16 @@
 		saidEl?.focus();
 	}
 	async function keyed() {
-		const r = await flushOutbox(data.installation);
-		phase = r && r.sent ? 'sent' : 'confirm';
-		said = r && r.sent ? 'The key is taken, and the link is sent. It waits for the next edition.' : r?.refused[0]?.why ?? 'The key is taken.';
+		// what became of this page's own link, not the batch's total (app-7 7)
+		const own = ownResult(await flushOutbox(data.installation), link ?? "", data.installation);
+		phase = own === 'sent' ? 'sent' : own ? 'refused' : 'confirm';
+		said = own === 'sent' ? 'The key is taken, and the link is sent. It waits for the next edition.' : own ? own.refused : 'The key is taken.';
 		await tick();
 		saidEl?.focus();
 	}
 	onMount(() => {
 		const back = () => {
-			if (phase === 'kept') void flushOutbox(data.installation).then((r) => r?.sent && ((phase = 'sent'), (said = 'The connection is back, and the link is sent.')));
+			if (phase === 'kept') void flushOutbox(data.installation).then((r) => ownResult(r, link ?? "", data.installation) === "sent" && ((phase = 'sent'), (said = 'The connection is back, and the link is sent.')));
 		};
 		addEventListener('online', back);
 		return () => removeEventListener('online', back);
@@ -129,8 +137,11 @@
 <main id="content" class="state share">
 	<p class="share-kicker">Send to Stet</p>
 	{#if !link}
-		<h1>{came.given ? 'Stet does not take this address.' : 'Nothing came to send.'}</h1>
-		{#if came.given}
+		<!-- a refusal that came back without its link still says why (app-7 8) -->
+		<h1>{came.given ? 'Stet does not take this address.' : came0 && data.sent ? 'Not sent.' : 'Nothing came to send.'}</h1>
+		{#if !came.given && came0 && data.sent}
+			<p class="share-said" role="status">{came0[1]}</p>
+		{:else if came.given}
 			<p class="share-given"><code>{came.given}</code></p>
 			<p>{why ?? 'Stet takes one whole web address, starting with https:// or http://, on a public site.'}</p>
 		{:else}
@@ -156,9 +167,10 @@
 				<div class="share-do">
 					<!-- a form, so Send works before the script has loaded or without it (N15) -->
 					<form method="post" action="/api/inbox" onsubmit={(e) => { e.preventDefault(); void send(); }}>
-						<input type="hidden" name="url" value={link} />
-						{#if title}<input type="hidden" name="title" value={title} />{/if}
-						{#if data.installation}<input type="hidden" name="installation" value={data.installation} />{/if}
+						<!-- the title only when the whole form, encoded, fits what the inbox reads (app-7 8) -->
+						<input type="hidden" name="url" value={fields.url} />
+						{#if fields.title}<input type="hidden" name="title" value={fields.title} />{/if}
+						{#if fields.installation}<input type="hidden" name="installation" value={fields.installation} />{/if}
 						<Button type="submit" disabled={phase === 'sending'}>Send for the next edition</Button>
 					</form>
 					<Button variant="quiet" href="/" class="share-not">Not now</Button>

@@ -34,9 +34,13 @@ export function allowedOrigins(env: Env): { origins: string[]; problems: string[
   }
   // one host under two schemes: a request's Host cannot say which was meant, so a sign-in at
   // one would be refused as from the other (P2 9). Said at start, never guessed.
+  // Judged as matchOrigin judges a Host (app-7 10): https://name and http://name:443 are both
+  // what "Host: name:443" matches.
+  const hostsOf = (u: URL) => [u.host, ...(u.port ? [] : [`${u.host}:${u.protocol === 'https:' ? 443 : 80}`, `${u.host}:${u.protocol === 'https:' ? 80 : 443}`])];
+  const overlap = (u: URL, v: URL) => [...hostsOf(u), ...hostsOf(v)].some((h) => norm(u.protocol, h) === u.host && norm(v.protocol, h) === v.host);
   for (const [i, o] of origins.entries()) {
     const u = new URL(o);
-    const twin = origins.slice(i + 1).find((x) => { const v = new URL(x); return v.protocol !== u.protocol && v.host === u.host; });
+    const twin = origins.slice(i + 1).find((x) => { const v = new URL(x); return v.protocol !== u.protocol && overlap(u, v); });
     if (twin) problems.push(`${u.host} is listed under both http and https (${o}, ${twin}); give it once, with the scheme the reader opens it at`);
   }
   return { origins, problems };

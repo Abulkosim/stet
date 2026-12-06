@@ -12,7 +12,7 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Owner } from '../owner.ts';
-import { hasSession, SESSION_MAX_AGE_S } from './sessions.ts';
+import { hasSession, sessionsReadable, SESSION_MAX_AGE_S } from './sessions.ts';
 import { dataDir } from '../edition/source.server.ts';
 
 export const COOKIE = 'stet_owner';
@@ -49,6 +49,16 @@ export function ownerOf(cookie: string | undefined, env: Env = process.env, now 
   const dir = dataDir(env).dir;
   if (!dir) return 'none';
   return hasSession({ data: dir }, key, cookie, now) ? 'ok' : 'none';
+}
+
+/**
+ * True when this device sent its cookie but the list of signed-in devices cannot be read: it
+ * may well have the key, so the page says that is not known, never "no key" (impeccable app-7 a).
+ */
+export function devicesUnknown(cookie: string | undefined, env: Env = process.env): boolean {
+  if (!cookie || !serverKey(env)) return false;
+  const dir = dataDir(env).dir;
+  return !!dir && !sessionsReadable({ data: dir });
 }
 
 // ------------------------------------------------------------------ rate limit

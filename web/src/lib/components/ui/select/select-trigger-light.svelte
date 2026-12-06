@@ -11,7 +11,7 @@
 	// it says whether that list is open, and which one it is. A press (a click, Enter, Space,
 	// an arrow key) is never lost while the real select is on its way: `onpress` says it, and
 	// the page opens the real one when it comes (app-6, A2).
-	let { id, class: className, children, onwake, onopen, onpress, expanded = false, controls, ...rest }: { id: string; class?: string; children?: Snippet; onwake?: () => void; onopen?: () => void; onpress?: () => void; expanded?: boolean; controls?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-label'?: string } = $props();
+	let { id, class: className, children, onwake, onopen, onpress, oncancel, expanded = false, controls, ...rest }: { id: string; class?: string; children?: Snippet; onwake?: () => void; onopen?: () => void; onpress?: () => void; oncancel?: () => void; expanded?: boolean; controls?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-label'?: string } = $props();
 	const press = () => (onopen ?? onpress)?.();
 </script>
 
@@ -32,6 +32,8 @@
 			e.preventDefault();
 			press();
 		}
+		// Escape takes back a press whose list is still on its way (app-7 11)
+		if (e.key === 'Escape') oncancel?.();
 	}}
 	{...rest}
 >

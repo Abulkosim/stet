@@ -6,7 +6,7 @@ import { gate, json } from '../guard.ts';
 import { readForm } from '../request.ts';
 import { appendLink, ensureInstallation, readInstallation, paths, MAX_LINKS } from '../data.ts';
 import { isPublicHttpUrl } from '../../../../../shared/settings.ts';
-import { linkFrom, titleFrom } from '../../share.ts';
+import { linkFrom, titleFrom, NATIVE_FORM_LIMIT } from '../../share.ts';
 
 const isForm = (req: Request) => /^application\/x-www-form-urlencoded\b/i.test(req.headers.get('content-type') ?? '');
 /** What a native form post from /share may be told, as a code in the address it goes back to (N15). */
@@ -56,7 +56,7 @@ export async function POST(event: Pick<RequestEvent, 'request' | 'cookies'>): Pr
 	return go(code, url ? `url=${encodeURIComponent(url)}&${title && title !== url ? `title=${encodeURIComponent(title)}&` : ''}` : '');
 }
 
-const LIMIT = 4 * 1024;
+const LIMIT = NATIVE_FORM_LIMIT;
 
 async function answer(event: Pick<RequestEvent, 'request' | 'cookies'>, form?: Record<string, string>): Promise<Response> {
 	const g = await gate(event, LIMIT, form ? { body: form } : {});

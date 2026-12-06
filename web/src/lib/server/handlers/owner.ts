@@ -12,7 +12,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { sameOrigin, readJson, readForm } from '../request.ts';
 import { COOKIE, SESSION_MAX_AGE_S, keyMatches, keyTooShort, limiter, serverKey, ownerOf } from '../owner.ts';
-import { newSession, endSession, endAllSessions, endOtherSessions, endDevice, sessionsReadable, SessionsUnreadable } from '../sessions.ts';
+import { newSession, endSession, endAllSessions, endOtherSessions, endDevice, NotSignedIn, sessionsReadable, SessionsUnreadable } from '../sessions.ts';
 import { takeWriter } from '../lock.ts';
 import { paths } from '../data.ts';
 import { json, SAY, cookieOpts, notWriter } from '../guard.ts';
@@ -27,8 +27,15 @@ type Ev = Pick<RequestEvent, 'request' | 'url' | 'cookies' | 'getClientAddress'>
  * path made from what was sent. Settings by default; the share page with its link, when
  * the link is still one Stet takes.
  */
+/**
+ * The key form's way back has its own room, apart from the key's (app-7 9): a shared address
+ * of 2,000 characters and its title, encoded, fit in it.
+ */
+export const BACK_MAX = 12 * 1024;
+const KEY_FORM_MAX = 1024 + 3 * BACK_MAX;
+
 export function backPath(v: unknown): string {
-	if (typeof v !== 'string' || v.length > 2400 || !/^\/(settings|share)(\?|$)/.test(v)) return '/settings';
+	if (typeof v !== 'string' || v.length > BACK_MAX || !/^\/(settings|share)(\?|$)/.test(v)) return '/settings';
 	if (v === '/settings' || v.startsWith('/settings?')) return '/settings';
 	const q = new URLSearchParams(v.slice('/share'.length));
 	const { url } = linkFrom(q);
@@ -98,10 +105,12 @@ export async function POST(event: Ev): Promise<Response> {
 	let given: unknown;
 	let back = '/settings';
 	if (form) {
-		const f = await readForm(event.request, 1024);
+		const f = await readForm(event.request, KEY_FORM_MAX);
 		if (!f.ok) return asRedirect({ kind: 'bad', status: f.status, error: f.error }, back);
-		given = f.value.get('key') ?? undefined;
 		back = backPath(f.value.get('back'));
+		given = f.value.get('key') ?? undefined;
+		// the key itself keeps its own limit
+		if (typeof given === 'string' && given.length > 1024) return asRedirect({ kind: 'bad', status: 413, error: 'too-big' }, back);
 	} else {
 		const body = await readJson(event.request, 1024);
 		if (!body.ok) return asJson({ kind: 'bad', status: body.status, error: body.error });
@@ -134,6 +143,7 @@ export async function POST(event: Ev): Promise<Response> {
 	return out({ kind: 'ok' });
 }
 
+const SAY_NO_DATA = 'Not signed out: this Stet has no data folder set (STET_DATA_DIR), so it cannot reach its list of signed-in devices. Set it and start Stet again.';
 const SAY_UNREADABLE = "Not signed out: Stet could not read its list of signed-in devices, so it cannot make sure the device is signed out. Try again; if it goes on, Stet's log says why.";
 
 export async function DELETE(event: Ev): Promise<Response> {
@@ -144,7 +154,9 @@ export async function DELETE(event: Ev): Promise<Response> {
 	const others = event.url.searchParams.get('others') === '1';
 	const device = event.url.searchParams.get('device');
 	if (device !== null && !/^[0-9a-f]{12}$/.test(device)) return json({ error: 'invalid', message: 'Stet could not tell which device.' }, 400);
-	if (p) {
+	// no data folder: the list of devices cannot be reached, so no sign-out can be confirmed (app-7 2)
+	if (!p) return json({ error: 'no-data', message: SAY_NO_DATA }, 503);
+	{
 		// a list of devices that cannot be read cannot confirm anyone is signed out (D P1 2)
 		if (!sessionsReadable(p)) return json({ error: 'sessions-unreadable', message: SAY_UNREADABLE }, 503);
 		// signing out other devices takes a device that is signed in
@@ -159,6 +171,7 @@ export async function DELETE(event: Ev): Promise<Response> {
 			else await endSession(p, mine);
 		} catch (e) {
 			if (e instanceof SessionsUnreadable) return json({ error: 'sessions-unreadable', message: SAY_UNREADABLE }, 503);
+			if (e instanceof NotSignedIn) return json({ error: 'no-key', message: SAY.noKey }, 401);
 			throw e;
 		}
 	}

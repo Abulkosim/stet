@@ -35,6 +35,11 @@ test('B4: what the key form says after a post without JavaScript is worked out f
   assert.equal(keyNotice(q('')), null);
   // where the form goes back to: the page it is on, the share page with its link
   assert.equal(keyBack(new URL('http://127.0.0.1:5311/settings?key=wrong')), '/settings');
-  assert.equal(keyBack(new URL('http://127.0.0.1:5311/share?url=https%3A%2F%2Fexample.org%2Fa&title=T&key=wrong')), '/share?url=https%3A%2F%2Fexample.org%2Fa');
+  assert.equal(keyBack(new URL('http://127.0.0.1:5311/share?url=https%3A%2F%2Fexample.org%2Fa&title=T&key=wrong')), '/share?url=https%3A%2F%2Fexample.org%2Fa&title=T');
   assert.equal(keyBack(new URL('http://127.0.0.1:5311/share?text=junk')), '/share');
+});
+
+test('impeccable app-7 a: a refusal whose message already says what did not happen says it once', () => {
+  const s = refusal('Not signed out', 503, { error: 'sessions-unreadable', message: 'Not signed out: Stet could not read its list of signed-in devices.' }, 'http://x');
+  assert.equal(s, 'Not signed out: Stet could not read its list of signed-in devices.');
 });
