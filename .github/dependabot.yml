@@ -10,9 +10,19 @@ updates:
       include: scope
     cooldown:
       default-days: 3
+    # Minor and patch updates arrive together. A major arrives alone, so one
+    # breaking release cannot hold the others back.
     groups:
       dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # SvelteKit needs the TypeScript 6 compiler API; TypeScript 7 has none.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # The types follow the runtime, which is Node 24.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
