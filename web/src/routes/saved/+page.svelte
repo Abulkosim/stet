@@ -7,6 +7,7 @@
 	import LegacyStory from '$lib/components/LegacyStory.svelte';
 	import { untrack } from 'svelte';
 	import { saved } from '$lib/save/saved.svelte.ts';
+	import { checkedStory, checkedTrim } from '$lib/save/check.ts';
 	import type { SavedItem } from '$lib/save/store.ts';
 	import { plural } from '$lib/edition/format.ts';
 	import type { Trim as TrimT } from '$shared/edition.ts';
@@ -33,7 +34,7 @@
 	const removed = $derived(shown.filter((s) => !saved.has(s.id)).length);
 
 	/** A first-version trim, as a whole cut item for display. */
-	const legacyTrim = (it: SavedItem): TrimT => ({ id: it.id, title: it.title, source: it.source, kind: 'post', url: it.url, why: it.why ?? '' });
+	const legacyTrim = (it: SavedItem): TrimT => ({ id: it.id, title: String(it.title ?? ''), source: String(it.source ?? ''), kind: 'post', url: String(it.url ?? ''), why: typeof it.why === 'string' ? it.why : '' });
 </script>
 
 <svelte:head><title>Stet, saved</title></svelte:head>
@@ -48,15 +49,17 @@
 		{#if shown.length}
 			<ol class="saved-list">
 				{#each shown as it (it.id)}
+					{@const story = it.kind === 'story' ? checkedStory(it.story) : null}
+					{@const trim = it.kind === 'trim' ? checkedTrim(it.trim) : null}
 					<li class="saved-item" class:saved-item--off={!saved.has(it.id)}>
-						{#if it.kind === 'story' && it.story}
-							<Story story={it.story} edition={it.edition} from />
-						{:else if it.kind === 'trim' && it.trim}
-							<Trim trim={it.trim} edition={it.edition} from />
+						{#if story}
+							<Story {story} edition={it.edition} from />
+						{:else if trim}
+							<Trim {trim} edition={it.edition} from />
 						{:else if it.kind === 'trim'}
 							<Trim trim={legacyTrim(it)} edition={it.edition} from />
 						{:else}
-							<LegacyStory {it} />
+							<LegacyStory {it} damaged={!!it.story} />
 						{/if}
 					</li>
 				{/each}

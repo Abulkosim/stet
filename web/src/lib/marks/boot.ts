@@ -3,4 +3,10 @@
 // the page before the first paint.
 import { install } from './dom.ts';
 
-install();
+try {
+  install();
+} catch (e) {
+  // no drawn marks: let the printed ones show (see app.css)
+  document.documentElement.removeAttribute('data-js');
+  throw e;
+}

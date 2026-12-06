@@ -80,3 +80,10 @@ test('the fixture is valid and every delta names its subject first (amendment 1)
     assert.match(deltaText(s.delta), /\.$/, s.id);
   }
 });
+
+test('a full stop or comma right after a struck phrase is set tight under its loop', () => {
+  const p = deltaParts({ kind: 'removed', segments: [{ t: 'text', s: 'Codex drops ' }, { t: 'del', s: 'the old prompt' }, { t: 'text', s: '.' }] });
+  assert.equal(p[1].tight, true);
+  const q = deltaParts({ kind: 'removed', segments: [{ t: 'text', s: 'Codex drops ' }, { t: 'del', s: 'the old prompt' }, { t: 'text', s: ' for good.' }] });
+  assert.equal(q[1].tight, false);
+});

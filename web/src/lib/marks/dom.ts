@@ -28,6 +28,8 @@ export interface Engine {
   observe(host: HTMLElement): () => void;
   draw(host: HTMLElement): Stroke[];
   redrawAll(): void;
+  /** Keeps the outbound mark of a title cut off at two lines beside its ellipsis. */
+  clamp(title: HTMLElement): () => void;
 }
 
 const hosts = new Map<HTMLElement, Host>();
@@ -173,6 +175,7 @@ export function redrawAll() {
   for (const host of hosts.keys()) {
     if (host.isConnected) draw(host);
   }
+  for (const t of titles) if (t.isConnected) placeOut(t);
 }
 
 function observer(): ResizeObserver {
@@ -186,6 +189,81 @@ function observer(): ResizeObserver {
   });
   document.fonts?.addEventListener('loadingdone', redrawAll);
   return ro;
+}
+
+// ------------------------------------------------------------------ cut-off titles
+
+// A cut title is cut off at two lines with an ellipsis, and its outbound mark, which
+// follows the last word, goes with the hidden words. For such a title a copy of the mark
+// is set just after the ellipsis, in room the title keeps at its right (app.css), so the
+// mark stays at the end of what the reader sees. Titles that fit keep their own mark.
+const titles = new Set<HTMLElement>();
+let tro: ResizeObserver | null = null;
+let ctx2d: CanvasRenderingContext2D | null = null;
+
+/** The end of the last line of a title the reader sees, and whether words are hidden below it. */
+function visibleEnd(p: HTMLElement, a: Element): { end: DOMRect | null; hidden: boolean } {
+  const o = p.getBoundingClientRect();
+  let end: DOMRect | null = null;
+  let hidden = false;
+  const rg = document.createRange();
+  const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+  for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+    if (!t.data.trim()) continue;
+    rg.selectNodeContents(t);
+    for (const r of rg.getClientRects()) {
+      if (r.width < 0.5) continue;
+      if (r.top >= o.bottom - 1) hidden = true;
+      else if (!end || r.top > end.top + 1 || (Math.abs(r.top - end.top) <= 1 && r.right > end.right)) end = r;
+    }
+  }
+  return { end, hidden };
+}
+
+function placeOut(p: HTMLElement) {
+  const a = p.querySelector('a');
+  const own = a?.querySelector<SVGSVGElement>('.tail > svg.ext');
+  const copy = a?.querySelector<SVGSVGElement>(':scope > svg.ext-cut');
+  // the page is the components': the copy is rendered with the title, and only shown and
+  // placed here, so nothing is added that hydration would not expect
+  if (!a || !own || !copy || !p.getClientRects().length) return;
+  const { end, hidden } = visibleEnd(p, a);
+  if (!hidden || !end) {
+    p.removeAttribute('data-clamped');
+    return;
+  }
+  const o = p.getBoundingClientRect();
+  const cs = getComputedStyle(p);
+  const fs = parseFloat(cs.fontSize);
+  ctx2d ??= document.createElement('canvas').getContext('2d');
+  let ell = fs * 0.85;
+  if (ctx2d) {
+    ctx2d.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    ell = ctx2d.measureText('\u2026').width;
+  }
+  // the ellipsis follows the last word seen, or, when the browser shortened that word to
+  // make room for it, ends at the edge of the text
+  const edge = o.right - parseFloat(cs.paddingRight);
+  const after = Math.min(end.right + ell, edge);
+  const size = own.getBoundingClientRect();
+  copy.style.left = `${Math.round((after - o.left + fs * 0.2) * 10) / 10}px`;
+  copy.style.top = `${Math.round((end.top + (end.height - size.height) / 2 - o.top + fs * 0.03) * 10) / 10}px`;
+  p.setAttribute('data-clamped', '');
+}
+
+export function clamp(title: HTMLElement): () => void {
+  const stop = () => {
+    titles.delete(title);
+    tro?.unobserve(title);
+  };
+  if (titles.has(title)) return stop;
+  titles.add(title);
+  tro ??= new ResizeObserver((entries) => {
+    for (const e of entries) placeOut(e.target as HTMLElement);
+  });
+  tro.observe(title);
+  placeOut(title);
+  return stop;
 }
 
 /** Draws the marks in a block now and keeps them on their words. Returns a stop function. */
@@ -220,9 +298,10 @@ function settle(until: number) {
 export function install(): Engine {
   const w = window as unknown as { __stetMarks?: Engine };
   if (w.__stetMarks) return w.__stetMarks;
-  const engine: Engine = { observe, draw: (h) => draw(h), redrawAll };
+  const engine: Engine = { observe, draw: (h) => draw(h), redrawAll, clamp };
   w.__stetMarks = engine;
   for (const host of document.querySelectorAll<HTMLElement>('[data-marks]')) observe(host);
+  for (const title of document.querySelectorAll<HTMLElement>('.trim-title')) clamp(title);
   settle(performance.now() + 3000);
   return engine;
 }

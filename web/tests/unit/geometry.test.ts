@@ -112,8 +112,11 @@ test('marks keep their hand from draw to draw, and differ between blocks', () =>
 
 test('pencil weight stays between hairline and marker', () => {
   assert.equal(weight(10), 1.25);
-  assert.equal(weight(80), 2.1);
+  assert.equal(weight(80), 4);
   assert.ok(weight(26) > 1.25 && weight(26) < 2.1);
+  // the opener's mark relates to its words as a story's does to its own
+  assert.ok(Math.abs(weight(36) / 36 - weight(26) / 26) < 0.002);
+  assert.ok(Math.abs(weight(52) / 52 - weight(26) / 26) < 0.002);
 });
 
 test('an insert with nothing measured draws nothing', () => {

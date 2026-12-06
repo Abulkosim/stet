@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inline, sentences, splitWhy, plural, longDate, windowLine, isVersionTitle, zonedTime, clock, dayMonthOf, zoneOf, evidenceLine } from '../../src/lib/edition/format.ts';
+import { inline, sentences, splitWhy, plural, longDate, windowLine, isVersionTitle, zonedTime, clock, dayMonthOf, zoneOf, evidenceLine, tail, accountLine, groupTrims, discussionOf } from '../../src/lib/edition/format.ts';
 
 test('inline splits code between backticks and keeps spaces exactly', () => {
   assert.deepEqual(inline('ends `claude -p` and'), [
@@ -74,4 +74,37 @@ test('evidence reads as what was read, not as a link', () => {
 test('version-only titles are recognised', () => {
   for (const t of ['v0.2.190', '0.13.13', 'ai@6.0.343', 'v2.4.5-rc.1']) assert.ok(isVersionTitle(t), t);
   for (const t of ['anthropic-sdk-python 2.17.0', 'Vercel CLI supports OIDC']) assert.ok(!isVersionTitle(t), t);
+});
+
+test('tail splits before the last word, never inside code', () => {
+  assert.deepEqual(tail('Copilot usage metrics API'), { head: 'Copilot usage metrics ', last: 'API' });
+  assert.deepEqual(tail('Run `codex resume --cloud`'), { head: 'Run ', last: '`codex resume --cloud`' });
+  assert.deepEqual(tail('one'), { head: '', last: 'one' });
+  assert.deepEqual(tail('odd ` tick'), { head: 'odd ` ', last: 'tick' });
+});
+
+test('the account line adds up to the items seen', () => {
+  const line = accountLine({ itemsSeen: 122, kept: 6, routine: 76, merged: 21 }, 19);
+  assert.equal(line, '122 items: 6 kept, 19 cut with a reason, 76 routine releases, 21 repeats of the same news.');
+  const [total, ...parts] = line.match(/\d+/g)!.map(Number);
+  assert.equal(parts.reduce((a, b) => a + b, 0), total);
+  // parts that are none are left out; one is singular
+  assert.equal(accountLine({ itemsSeen: 8, kept: 6, routine: 1, merged: 0 }, 1), '8 items: 6 kept, 1 cut with a reason, 1 routine release.');
+});
+
+test('cut items that share a reason three or more times come together under it', () => {
+  const t = (id: string, why: string) => ({ id, why });
+  const blocks = groupTrims([t('a', 'minor update'), t('b', 'own reason'), t('c', 'Minor update'), t('d', 'outside'), t('e', 'minor update '), t('f', 'outside')]);
+  assert.deepEqual(
+    blocks.map((b) => [b.why, b.trims.map((x) => x.id)]),
+    [['minor update', ['a', 'c', 'e']], ['own reason', ['b']], ['outside', ['d']], ['outside', ['f']]],
+  );
+});
+
+test('a discussion line only from a whole discussion', () => {
+  assert.deepEqual(discussionOf({ points: 1234, comments: 1, url: 'https://news.ycombinator.com/item?id=1' }), { url: 'https://news.ycombinator.com/item?id=1', line: '1,234 points, 1 comment' });
+  assert.equal(discussionOf(undefined), null);
+  assert.equal(discussionOf({ points: '12', comments: 3, url: 'https://x.y' }), null);
+  assert.equal(discussionOf({ points: 12, comments: 3 }), null);
+  assert.equal(discussionOf({ points: 12, comments: 3, url: 'javascript:alert(1)' }), null);
 });

@@ -1,8 +1,10 @@
 <script lang="ts">
 	// What was cut: deleted matter, below the end of the edition, closed until asked for.
-	// The items with their reasons, then the routine releases as counts that add up.
+	// First the opener's item count, accounted for; then the items with their reasons (a
+	// reason three or more share is said once, over its titles); then the routine
+	// releases as counts that add up.
 	import type { Edition } from '$shared/edition.ts';
-	import { plural } from '$lib/edition/format.ts';
+	import { plural, accountLine, groupTrims } from '$lib/edition/format.ts';
 	import Trim from './Trim.svelte';
 
 	let { edition }: { edition: Edition } = $props();
@@ -10,11 +12,11 @@
 	const t = $derived(edition.trims.length);
 	const sum = $derived(edition.noise.reduce((s, n) => s + n.count, 0));
 	const capped = $derived(edition.noise.filter((n) => n.atLeast));
-	const intro = $derived.by(() => {
-		const a = t ? `${plural(t, 'item', 'items')} with the reason each was cut` : '';
-		const b = c.routine ? `${plural(c.routine, 'routine release', 'routine releases')}, counted` : '';
-		return [a, b].filter(Boolean).join(', and ') + '.';
-	});
+	// the opener's item count, accounted for in one sentence
+	const intro = $derived(accountLine(c, t));
+	// rows that share a reason with two or more others are listed under it, so the reason
+	// is read once; the rest keep their own reason, in the order the edition gives
+	const blocks = $derived(groupTrims(edition.trims));
 	const ed = $derived({ number: edition.number, date: edition.date, timezone: edition.timezone });
 
 	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -36,7 +38,18 @@
 		<p class="cut-intro">{intro}</p>
 		{#if t}
 			<ol class="trims">
-				{#each edition.trims as trim (trim.id)}<li><Trim {trim} edition={ed} /></li>{/each}
+				{#each blocks as b (b.key)}
+					{#if b.trims.length > 1}
+						<li class="trim-group">
+							<h3 class="group-why"><span>{b.why}</span> <span class="group-n">{b.trims.length}</span></h3>
+							<ol>
+								{#each b.trims as trim (trim.id)}<li><Trim {trim} edition={ed} reason={false} /></li>{/each}
+							</ol>
+						</li>
+					{:else}
+						<li><Trim trim={b.trims[0]} edition={ed} /></li>
+					{/if}
+				{/each}
 			</ol>
 		{/if}
 		{#if edition.noise.length}

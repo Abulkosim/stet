@@ -52,9 +52,13 @@ export function hand(key: string): () => number {
 
 const jitter = (r: () => number, amount: number) => (r() - 0.5) * amount;
 
-/** Pencil weight for a font size: heavier on large type, never hairline. */
+/**
+ * Pencil weight for a font size: in proportion to the type, so a mark on the opener
+ * relates to its words as a mark on a story does to its own; never hairline, and capped
+ * only on display sizes past what any page sets.
+ */
 export function weight(fs: number): number {
-  return n(Math.max(1.25, Math.min(2.1, fs * 0.068)));
+  return n(Math.max(1.25, Math.min(4, fs * 0.068)));
 }
 
 /**

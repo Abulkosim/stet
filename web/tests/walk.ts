@@ -1,11 +1,13 @@
-// The walk: every state of the app, at 390, 1280 and 1600 wide, light and dark, on the
-// built server (server.js). Takes a named screenshot of each into web/shots/ and fails
+// The walk: every state of the app, at 320, 390, 1280 and 1600 wide, light and dark, on the
+// built server (server.js), with data laid out as the pipeline publishes it (a manifest
+// naming each edition file and its digest). Takes a named screenshot of each into web/shots/ and fails
 // on console errors, horizontal overflow, any layout shift, marks off their words or
 // touching each other, small targets, and every claim the review fixes make (see the
 // `claim` calls: each is one assertion, listed in shots/walk.json).
 //
 //   pnpm build && pnpm walk            all states
 //   pnpm walk --only=today,saved       states whose name starts with these
+//   STET_WALK_REAL=<dir> pnpm walk --only=real    the real section on another data folder
 //
 // Uses the Chromium already in ~/.cache/ms-playwright (see browser.ts). One browser,
 // one context at a time.
@@ -17,9 +19,11 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
 import http from 'node:http';
-import type { Browser, BrowserContext, Page } from 'playwright-core';
+import type { Browser, BrowserContext, Page, Route } from 'playwright-core';
 import { launch } from './browser.ts';
 import { validateEdition, deltaText } from '../../shared/edition.ts';
+import { validateManifest, MANIFEST_SCHEMA } from '../../shared/manifest.ts';
+import { createHash } from 'node:crypto';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = join(web, 'shots');
@@ -28,7 +32,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
 const want = (name: string) => !only.length || only.some((o) => name.startsWith(o));
 
-const WIDTHS = [390, 1280, 1600] as const;
+const WIDTHS = [320, 390, 1280, 1600] as const;
 const SCHEMES = ['light', 'dark'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
@@ -48,6 +52,7 @@ function claim(name: string, ok: boolean, where: string, detail = '') {
   }
 }
 const metrics: Record<string, unknown> = {};
+let outboundChecked = 0;
 
 if (!existsSync(join(web, 'build/handler.js'))) {
   console.error('No build. Run `pnpm build` first.');
@@ -60,16 +65,33 @@ mkdirSync(shots, { recursive: true });
 type Ed = ReturnType<typeof JSON.parse>;
 const fixture: Ed = JSON.parse(readFileSync(join(web, 'tests/fixtures/edition.json'), 'utf8'));
 const tmp = mkdtempSync(join(tmpdir(), 'stet-walk-'));
-function dataDir(name: string, files: Record<string, unknown>): string {
+const sha = (b: string) => createHash('sha256').update(b).digest('hex');
+/**
+ * A data folder as the pipeline publishes it: each edition in archive/, named by its run,
+ * and manifest.json naming the current one and its digest, then the earlier ones.
+ * Every edition the walk serves is valid, except the ones that are broken on purpose.
+ * `manifest: false` writes none; a string is written as the manifest, as it is.
+ */
+function dataDir(name: string, eds: Ed[], opts: { manifest?: false | string; tamper?: boolean } = {}): string {
   const dir = join(tmp, name);
   mkdirSync(join(dir, 'editions'), { recursive: true });
-  for (const [f, v] of Object.entries(files)) {
+  const published = eds.map((v, i) => {
     const { __broken, ...body } = v as Ed;
-    // every edition the walk serves is valid, except the one that is broken on purpose
     const problems = validateEdition(body);
-    if (problems.length && !__broken) throw new Error(`walk data ${name}/${f} is not valid: ${problems.join('; ')}`);
-    writeFileSync(join(dir, 'editions', f), JSON.stringify(body));
-  }
+    if (problems.length && !__broken) throw new Error(`walk data ${name}[${i}] is not valid: ${problems.join('; ')}`);
+    const json = JSON.stringify(body);
+    const rel = `archive/${body.date}/run-${i}.json`;
+    mkdirSync(join(dir, 'editions/archive', body.date), { recursive: true });
+    // tamper: the current file changes after its digest was taken
+    writeFileSync(join(dir, 'editions', rel), i === 0 && opts.tamper ? json.replace('"number":', '"number": ') : json);
+    const pv = `archive/${body.date}/run-${i}.provenance.json`;
+    writeFileSync(join(dir, 'editions', pv), '{}');
+    return { date: body.date, number: body.number, runId: `run-${i}`, generatedAt: body.generatedAt, edition: { file: rel, sha256: sha(json) }, provenance: { file: pv, sha256: sha('{}') } };
+  });
+  if (opts.manifest === false) return dir;
+  const m = typeof opts.manifest === 'string' ? opts.manifest : JSON.stringify({ schema: MANIFEST_SCHEMA, ...published[0], previous: published.slice(1) });
+  if (typeof opts.manifest !== 'string' && validateManifest(JSON.parse(m)).length) throw new Error(`walk manifest ${name} is not valid`);
+  writeFileSync(join(dir, 'editions/manifest.json'), m);
   return dir;
 }
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
@@ -77,6 +99,7 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString
 const ZONE = 'Asia/Tashkent';
 const ZONE_NAME = 'GMT+5';
 const fresh = { ...fixture, timezone: ZONE, date: '2026-12-06', generatedAt: hoursAgo(1) };
+const yesterday = { ...fresh, date: '2026-12-05', generatedAt: hoursAgo(26) };
 const broken = structuredClone(fresh);
 broken.stories[0].delta.segments = broken.stories[0].delta.segments.filter((g: { t: string }) => g.t !== 'del');
 broken.counts.kept = 7;
@@ -91,17 +114,39 @@ next.number = 2;
 next.date = '2026-12-07';
 next.stories = next.stories.slice(3);
 next.counts.kept = 3;
+next.counts.merged += 3;
+// a long cut list, as the pipeline now writes it: every item not kept has a row, and
+// many share a short reason
+const long = structuredClone(fresh);
+{
+  const reasons = ['minor update', 'ranked below the stories kept', 'outside the topics', 'roundup of older news', 'duplicate of a story above'];
+  const extra = Array.from({ length: 16 }, (_, i) => ({
+    id: `trim-long-${i}`,
+    title: [`Vercel AI Gateway adds model fallbacks for region ${i}`, `uv 0.13.${i}`, `Hugging Face Spaces gets persistent storage tier ${i}`, `LangGraph Platform: cron jobs for long-running agents, part ${i}`][i % 4],
+    source: ['Vercel blog + changelog', 'astral-sh/uv releases', 'Hugging Face blog', 'LangChain blog'][i % 4],
+    kind: 'post',
+    url: `https://example.com/long/${i}`,
+    why: reasons[i % reasons.length],
+  }));
+  long.trims = [...long.trims.map((t: Ed, i: number) => ({ ...t, why: i % 3 ? reasons[i % reasons.length] : t.why })), ...extra];
+  long.counts.cut = long.trims.length + long.counts.routine;
+  long.counts.merged -= extra.length;
+}
 const dirs = {
-  fresh: dataDir('fresh', { 'latest.json': fresh }),
-  next: dataDir('next', { 'latest.json': next }),
-  kinds: dataDir('kinds', { 'latest.json': kinds }),
-  stale: dataDir('stale', { 'latest.json': { ...fresh, generatedAt: hoursAgo(50) } }),
-  none: dataDir('none', {}),
-  invalid: dataDir('invalid', { 'latest.json': broken }),
-  fallback: dataDir('fallback', { 'latest.json': broken, '2026-12-05.json': { ...fresh, date: '2026-12-05', generatedAt: hoursAgo(26) } }),
+  fresh: dataDir('fresh', [fresh]),
+  next: dataDir('next', [next, fresh]),
+  kinds: dataDir('kinds', [kinds]),
+  long: dataDir('long', [long]),
+  stale: dataDir('stale', [{ ...fresh, generatedAt: hoursAgo(50) }]),
+  none: dataDir('none', [fresh], { manifest: false }),
+  invalid: dataDir('invalid', [broken]),
+  fallback: dataDir('fallback', [broken, yesterday]),
+  digest: dataDir('digest', [fresh, yesterday], { tamper: true }),
+  damaged: dataDir('damaged', [fresh], { manifest: '{"schema": 2, "date": "2026-12-06", ' }),
 };
-const realDir = resolve(web, '../data');
-const realFile = join(realDir, 'editions/latest.json');
+// the pipeline's data folder; STET_WALK_REAL points the walk at another one laid out the same way
+const realDir = resolve(process.env.STET_WALK_REAL ?? resolve(web, '../data'));
+const realManifest = join(realDir, 'editions/manifest.json');
 
 // ------------------------------------------------------------------ server
 
@@ -177,6 +222,8 @@ async function context(browser: Browser, width: number, scheme: Scheme, opts: { 
 function watch(page: Page, where: string) {
   page.on('console', (m) => {
     if (m.type() === 'error' && !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(m.text())) fail(where, `console error: ${m.text()}`);
+    // the page the server sent must be the page the app hydrates, or it is thrown away and built again
+    if (/hydration_mismatch/.test(m.text())) fail(where, `hydration mismatch: ${m.text()}`);
   });
   page.on('pageerror', (e) => fail(where, `page error: ${e.message}`));
 }
@@ -239,6 +286,30 @@ const MARKS = () => {
   let count = 0;
   let gaps = 0;
   let minGap = Infinity;
+  /** The first visible character after a struck phrase, in the same block. */
+  const afterText = (host: Element, del: Element) => {
+    const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    let past = false;
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      if (!past) {
+        if (del.contains(t) || !(del.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        past = true;
+      }
+      if (t.parentElement?.closest('.vh')) continue;
+      const c = t.data.trimStart()[0];
+      if (c) return c;
+    }
+    return '';
+  };
+  /** The baseline of an element's last line, in the coordinates of its block. */
+  const baseline = (el: Element) => {
+    const probe = document.createElement('i');
+    probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+    el.append(probe);
+    const y = probe.getBoundingClientRect().top - el.closest('[data-marks]')!.getBoundingClientRect().top;
+    probe.remove();
+    return y;
+  };
   for (const host of document.querySelectorAll<HTMLElement>('[data-marks]')) {
     const name = host.id || host.className;
     if (!host.hasAttribute('data-drawn')) {
@@ -288,7 +359,16 @@ const MARKS = () => {
       const lastI = g.map((x) => x.mark).lastIndexOf(del);
       const after = g[lastI + 1];
       const gap = Math.max(1.5, fs * 0.06);
-      if (loop && after && sameLine(after, loop) && after.mark !== del) {
+      // a full stop or comma sits low, under the loop: it must clear the loop from below
+      const ch = after ? afterText(host, del) : '';
+      if (loop && after && sameLine(after, loop) && after.mark !== del && (ch === '.' || ch === ',')) {
+        const base = baseline(del);
+        const top = base - fs * 0.16; // the top of a full stop or comma, generously
+        const d = top - loop.bottom;
+        gaps++;
+        minGap = Math.min(minGap, d / fs);
+        if (d < gap) problems.push(`${name}: the loop is ${d.toFixed(1)}px above the "${ch}" after it (needs ${gap.toFixed(1)})`);
+      } else if (loop && after && sameLine(after, loop) && after.mark !== del) {
         const d = after.left - loop.right;
         gaps++;
         minGap = Math.min(minGap, d / fs);
@@ -392,6 +472,112 @@ const WORDS = () => {
   return out;
 };
 
+/**
+ * Words broken across two lines: each word (letters and digits between spaces, hyphens,
+ * slashes and punctuation of the source) whose letters sit on more than one line. Code is
+ * left out: it has break points of its own. A word broken where the source has no hyphen
+ * is either hyphenated by the browser or split without a hyphen; `hyphens` says which.
+ */
+const BREAKS = () => {
+  const out: { word: string; hyphens: string; in: string }[] = [];
+  const rg = document.createRange();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+    const el = t.parentElement;
+    if (!el || el.closest('.vh, code, script, style, svg, [hidden]') || !el.getClientRects().length) continue;
+    const hy = getComputedStyle(el).hyphens;
+    for (const m of t.data.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’]*[\p{L}\p{N}]/gu)) {
+      rg.setStart(t, m.index!);
+      rg.setEnd(t, m.index! + m[0].length);
+      const rects = [...rg.getClientRects()].filter((x) => x.width > 0.5);
+      if (rects.length < 2) continue;
+      const lines = new Set(rects.map((x) => Math.round((x.top + x.bottom) / 2 / 4)));
+      if (lines.size > 1) out.push({ word: m[0], hyphens: hy, in: (el.closest('[class]') as HTMLElement | null)?.className ?? el.tagName });
+    }
+  }
+  return out;
+};
+
+/**
+ * Each outbound mark sits on the line of the word before it, just after it: never alone
+ * at the start of a line, never thrown to the far edge of its column.
+ */
+const OUTBOUND = () => {
+  const out: string[] = [];
+  let n = 0;
+  for (const ext of document.querySelectorAll<SVGElement>('svg.ext')) {
+    const r = ext.getBoundingClientRect();
+    if (!r.width) continue;
+    // the last letter before the mark, in document order
+    const host = ext.closest('a')!;
+    // a cut title: its own mark went with the hidden words; the copy follows the ellipsis
+    const clampBox = ext.closest<HTMLElement>('.trim-title');
+    const cut = clampBox && (() => {
+      const o = clampBox.getBoundingClientRect();
+      let end: DOMRect | null = null;
+      let hidden = false;
+      const rg = document.createRange();
+      const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode() as Text | null; t; t = tw.nextNode() as Text | null) {
+        if (!t.data.trim()) continue;
+        rg.selectNodeContents(t);
+        for (const x of rg.getClientRects()) {
+          if (x.width <= 0.5) continue;
+          if (x.top >= o.bottom - 1) hidden = true;
+          else if (!end || x.top > end.top + 1 || (Math.abs(x.top - end.top) <= 1 && x.right > end.right)) end = x;
+        }
+      }
+      return hidden && end ? { o, end } : null;
+    })();
+    if (clampBox && (cut ? !ext.classList.contains('ext-cut') : ext.classList.contains('ext-cut'))) {
+      if (!cut) out.push(`"${host.textContent?.trim().slice(0, 24)}": a second mark on a title that is not cut off`);
+      continue;
+    }
+    if (cut) {
+      const { o, end } = cut;
+      const cs = getComputedStyle(clampBox!);
+      const fs = parseFloat(cs.fontSize);
+      const c2 = document.createElement('canvas').getContext('2d')!;
+      c2.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const ellEnd = Math.min(end.right + c2.measureText('\u2026').width, o.right - parseFloat(cs.paddingRight));
+      n++;
+      const dx = r.left - ellEnd;
+      const inside = r.right <= o.right + 0.5 && r.bottom <= o.bottom + 0.5;
+      const sameLine = Math.abs((r.top + r.bottom) / 2 - (end.top + end.bottom) / 2) < end.height / 2;
+      if (!sameLine || !inside || dx < 0 || dx > fs * 0.6) out.push(`cut title "${host.textContent?.trim().slice(0, 24)}": mark ${Math.round(dx)}px after the ellipsis${sameLine ? '' : ', on another line'}${inside ? '' : ', clipped'}`);
+      continue;
+    }
+    const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    let last: Text | null = null;
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh') || !t.data.trim()) continue;
+      if (ext.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_PRECEDING) last = t;
+    }
+    if (!last) continue;
+    const end = last.data.trimEnd().length;
+    const cr = document.createRange();
+    cr.setStart(last, end - 1);
+    cr.setEnd(last, end);
+    const c = cr.getBoundingClientRect();
+    if (!c.width) continue; // clamped away, with its word
+    n++;
+    const fs = parseFloat(getComputedStyle(host).fontSize);
+    const dx = r.left - c.right;
+    const sameLine = Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < c.height / 2;
+    if (!sameLine || dx < 0 || dx > fs * 0.6) out.push(`"${host.textContent?.trim().slice(-24)}": mark ${Math.round(dx)}px after its word${sameLine ? '' : ', on another line'}`);
+  }
+  // (without JavaScript there is no copy: a cut-off title's mark goes with its hidden words)
+  for (const t of document.querySelectorAll<HTMLElement>('.trim-title')) {
+    if (!t.getClientRects().length || !document.documentElement.hasAttribute('data-js')) continue;
+    const o = t.getBoundingClientRect();
+    const rg = document.createRange();
+    rg.selectNodeContents(t);
+    const hidden = [...rg.getClientRects()].some((x) => x.width > 0.5 && x.top >= o.bottom - 1);
+    if (hidden && !(t.querySelector('svg.ext-cut')?.getBoundingClientRect().width)) out.push(`cut title "${t.textContent?.slice(0, 24)}" shows no outbound mark`);
+  }
+  return { n, out };
+};
+
 const contrast = (fg: string, bg: string) => {
   const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
   const lum = (c: number[]) => {
@@ -420,6 +606,12 @@ async function check(page: Page, where: string, opts: { marks?: boolean } = {}) 
   const cls = r.shifts.reduce((s, e) => s + e.value, 0);
   claim('no layout shift', !r.shifts.length, where, `${cls.toFixed(4)} from ${[...new Set(r.shifts.flatMap((s) => s.nodes))].join(', ')}`);
   claim('targets at least 44px', !r.small.length, where, r.small.join('; '));
+  // at the default text size, nothing is hyphenated and no word is split
+  const br = await page.evaluate(BREAKS);
+  claim('default text size: no word broken across lines, no hyphen the source lacks', !br.length, where, br.slice(0, 4).map((b) => `${b.word} (${b.in})`).join('; '));
+  const ob = await page.evaluate(OUTBOUND);
+  claim('the outbound mark stays on the line of its last word, just after it', !ob.out.length, where, ob.out.slice(0, 3).join('; '));
+  outboundChecked += ob.n;
   if (opts.marks !== false) {
     const m = await page.evaluate(MARKS);
     claim('marks on their words, loop and caret clear', !m.problems.length, where, m.problems.join(' | '));
@@ -477,11 +669,12 @@ const browser = await launch();
 const each = async (fn: (w: number, s: Scheme, tag: string) => Promise<void>, widths: readonly number[] = WIDTHS) => {
   for (const w of widths) for (const s of SCHEMES) await fn(w, s, `${w}-${s}`);
 };
-async function visit(w: number, s: Scheme, path: string, where: string, fn: (p: Page, ctx: BrowserContext) => Promise<void>, opts: { js?: boolean; motion?: boolean; init?: () => void } = {}) {
+async function visit(w: number, s: Scheme, path: string, where: string, fn: (p: Page, ctx: BrowserContext) => Promise<void>, opts: { js?: boolean; motion?: boolean; init?: () => void; route?: (r: Route) => Promise<void> } = {}) {
   const ctx = await context(browser, w, s, opts);
   try {
     const page = await ctx.newPage();
     watch(page, where);
+    if (opts.route) await page.route(BASE + path, opts.route);
     await page.goto(BASE + path, { waitUntil: 'networkidle' });
     await fn(page, ctx);
   } finally {
@@ -531,7 +724,7 @@ async function expand(p: Page, sel: string, where: string, tag: string, low: boo
 }
 
 try {
-  if (['today', 'focus', 'saved', 'migrate', 'offline', 'nojs', 'text', 'measure', 'nav', 'fail'].some(want)) {
+  if (['today', 'focus', 'saved', 'migrate', 'offline', 'nojs', 'text', 'measure', 'nav', 'fail', 'norender'].some(want)) {
     await serve(dirs.fresh);
 
     if (want('today'))
@@ -583,6 +776,15 @@ try {
                 const navTop = document.querySelector('.tabs')!.getBoundingClientRect().top;
                 return { labelTop: lab.top, labelBottom: lab.bottom, barBottom: parseFloat(bar.bottom), navTop, content: bar.content };
               })(),
+              carets: [document.querySelector('.tally')!, ...document.querySelectorAll('.story .delta')]
+                .filter((h) => h.querySelector('svg.marks path.caret'))
+                .map((h) => {
+                  const c = h.querySelector<SVGPathElement>('svg.marks path.caret')!;
+                  const ins = h.querySelector('ins[data-mark]')!;
+                  const fs = parseFloat(getComputedStyle(ins).fontSize);
+                  const b = c.getBoundingClientRect();
+                  return { fs, left: b.left, edge: h.getBoundingClientRect().left, stroke: parseFloat(c.getAttribute('stroke-width')!) / fs, size: b.height / fs };
+                }),
               cutOpen: (document.querySelector('details.cut') as HTMLDetailsElement | null)?.open,
               cutLine: document.querySelector('details.cut > summary')?.textContent,
               endAfterStories: document.querySelector('.end')!.getBoundingClientRect().top >= document.querySelector('.stories')!.getBoundingClientRect().bottom,
@@ -614,6 +816,13 @@ try {
           claim('one time zone: times carry the edition zone once', facts.times.filter((t) => /\d\d:\d\d/.test(t)).every((t) => t.split(ZONE_NAME).length === 2) && !/\bUTC\b/.test(facts.body), where, facts.times.join(' | '));
           claim('struck words readable (4.5:1)', contrast(facts.struck, facts.bg) >= 4.5, where, contrast(facts.struck, facts.bg).toFixed(2));
           claim('the edition ends at the end sign; what was cut is closed', facts.endAfterStories && facts.cutOpen === false && facts.cutLine === `${fresh.counts.cut} items were cut to make it`, where, `${facts.cutOpen} ${facts.cutLine}`);
+          {
+            // amendment 7 and the comp: the opener's caret is one hand's mark, like a story's
+            const [op, ...st] = facts.carets;
+            const near = (a: number, b: number) => Math.abs(a - b) / b <= 0.12;
+            claim("opener: the caret sits inside the text edge", op.left >= op.edge - 0.5, where, `${Math.round(op.left)} vs ${Math.round(op.edge)}`);
+            claim("opener: the caret's size and stroke match a story caret's, in proportion to its words", st.every((x) => near(op.stroke, x.stroke) && near(op.size, x.size)), where, JSON.stringify(facts.carets.map((x) => [x.fs, x.stroke.toFixed(3), x.size.toFixed(3)])));
+          }
           claim('wordmark dots sit just under the letters', facts.wordmark.gap >= 2 && facts.wordmark.gap <= 8, where, `${facts.wordmark.gap}`);
           metrics.wordmarkDotGap = facts.wordmark.gap;
           await shot(p, `today-first-${tag}`);
@@ -641,13 +850,14 @@ try {
               titles: trims.map((t) => {
                 const title = t.querySelector<HTMLElement>('.trim-title')!;
                 const a = title.querySelector('a')!;
-                const why = t.querySelector('.trim-why')!.getBoundingClientRect();
+                const whyEl = t.querySelector('.trim-why');
+                const why = whyEl?.getBoundingClientRect();
                 const lh = parseFloat(getComputedStyle(title).lineHeight);
                 return {
                   lines: Math.round(title.getBoundingClientRect().height / lh),
                   underline: getComputedStyle(a).textDecorationLine.includes('underline'),
                   color: getComputedStyle(title).color,
-                  below: why.top - title.getBoundingClientRect().bottom,
+                  below: why ? why.top - title.getBoundingClientRect().bottom : null,
                 };
               }),
               bg,
@@ -655,16 +865,26 @@ try {
               rows: [...document.querySelectorAll('.noise tbody td')].map((x) => Number(x.textContent!.replace(/\D/g, ''))),
               total: Number(document.querySelector('.noise tfoot td')!.textContent!.replace(/\D/g, '')),
               intro: document.querySelector('.cut-intro')!.textContent,
+              openerItems: Number(document.querySelector('.tally del')!.textContent!.replace(/\D/g, '')),
+              reasoned: document.querySelectorAll('.trim').length,
+              groups: [...document.querySelectorAll('.trim-group')].map((g) => ({ n: g.querySelectorAll('.trim').length, shown: Number(g.querySelector('.group-n')!.textContent), reasons: g.querySelectorAll('.trim-why').length })),
               trimSaves: [...document.querySelectorAll('.trim .save')].map((b) => b.getBoundingClientRect().left),
               storySaves: [...document.querySelectorAll('.story .save')].map((b) => b.getBoundingClientRect().left),
             };
           });
           claim('cut titles: at most two lines, links that look like links', cut.titles.every((t) => t.lines <= 2 && t.underline), where, JSON.stringify(cut.titles.find((t) => t.lines > 2 || !t.underline)));
           claim('cut titles in readable ink (4.5:1)', cut.titles.every((t) => contrast(t.color, cut.bg) >= 4.5), where);
-          claim('the reason sits directly below the title', cut.titles.every((t) => t.below >= -1 && t.below <= 8), where);
+          claim('the reason sits directly below the title', cut.titles.every((t) => t.below === null || (t.below >= -1 && t.below <= 8)), where);
+          claim('a shared reason is read once, over three or more titles', cut.groups.every((g) => g.n >= 3 && g.shown === g.n && g.reasons === 0), where, JSON.stringify(cut.groups));
           claim('the dele beside a cut item is a mark, not a button', cut.dele, where);
           claim('routine counts add up to the total', cut.rows.reduce((a, b) => a + b, 0) === cut.total && cut.total === fresh.counts.routine, where, `${cut.rows.join('+')} = ${cut.total}`);
-          claim('the cut list says what adds up to the total', !!cut.intro && cut.intro.includes(`${fresh.trims.length} items`) && cut.intro.includes(`${fresh.counts.routine} routine releases`), where, cut.intro ?? '');
+          {
+            // the opener's struck count, accounted for: the numbers in the cut list's first line add up to it
+            const nums = (cut.intro ?? '').match(/\d[\d,]*/g)?.map((x) => Number(x.replace(/,/g, ''))) ?? [];
+            const [total, ...parts] = nums;
+            const ok = total === cut.openerItems && parts.reduce((a, b) => a + b, 0) === total && parts[0] === fresh.counts.kept && parts[1] === cut.reasoned;
+            claim("the cut list's first line adds up to the opener's item count", ok, where, `${cut.intro} (opener ${cut.openerItems}, ${cut.reasoned} with a reason)`);
+          }
           const allSaves = [...cut.trimSaves, ...cut.storySaves];
           claim('save controls share one axis', Math.max(...allSaves) - Math.min(...allSaves) <= 1, where, `${Math.min(...allSaves)}-${Math.max(...allSaves)}`);
           await scrollTo(p, '.cut-body', -80);
@@ -741,6 +961,39 @@ try {
       }, { motion: true });
     }
 
+    if (want('norender')) {
+      // Safari has no render blocking (rel=expect): it may paint before the marks engine at
+      // the end of the page has run. Simulated here by serving the page without the link
+      // and with the engine held back 600ms. The first frame must show no printed strike or
+      // caret (only the words), and the drawn marks must follow.
+      for (const motion of [false, true])
+        await visit(390, 'light', '/', `norender ${motion ? 'motion' : 'reduced'}`, async (p) => {
+          const where = `norender ${motion ? 'motion' : 'reduced'}`;
+          await p.waitForTimeout(800);
+          const ff = await p.evaluate(() => (window as unknown as { __firstFrame: { hosts: number; drawn: number; cssStrikes: number } }).__firstFrame);
+          const cssCarets = await p.evaluate(() => (window as unknown as { __cssCarets: number }).__cssCarets);
+          claim('without render blocking: the first frame has no printed strike or caret to swap', !!ff && ff.drawn === 0 && ff.cssStrikes === 0 && cssCarets === 0, where, JSON.stringify({ ...ff, cssCarets }));
+          const after = await p.evaluate(() => [...document.querySelectorAll('[data-marks]')].every((h) => h.hasAttribute('data-drawn')));
+          claim('without render blocking: the drawn marks follow', after, where);
+          await check(p, where);
+        }, {
+          motion,
+          init: () => {
+            requestAnimationFrame(() => {
+              (window as unknown as { __cssCarets: number }).__cssCarets = [...document.querySelectorAll('ins[data-mark]')].filter((i) => getComputedStyle(i, '::before').content !== 'none').length;
+            });
+          },
+          route: async (r) => {
+            const res = await r.fetch();
+            const html = (await res.text())
+              .replace(/<link rel="expect"[^>]*>/, '')
+              .replace(/<script id="stet-marks">([\s\S]*?)<\/script>/, (_m, code: string) => `<script id="stet-marks">setTimeout(function(){${code}}, 600)</script>`);
+            const { 'content-encoding': _e, 'content-length': _l, ...headers } = res.headers();
+            await r.fulfill({ status: res.status(), body: html, headers });
+          },
+        });
+    }
+
     if (want('focus'))
       for (const w of [390, 1280]) {
         console.log(`focus ${w}`);
@@ -803,6 +1056,15 @@ try {
           claim('200%: marks on their words, loop and caret clear', !m.problems.length, where, m.problems.join(' | '));
           const words = await p.evaluate(WORDS);
           claim('200%: no word broken mid-word (each fits its column)', !words.length, where, words.slice(0, 4).join('; '));
+          const hy = async (stage: string) => {
+            const b = await p.evaluate(BREAKS);
+            const bare = b.filter((x) => x.hyphens !== 'auto');
+            claim('200%: a word breaks only with a hyphen, never bare', !bare.length, `${where} ${stage}`, bare.slice(0, 4).map((x) => `${x.word} (${x.in})`).join('; '));
+            claim('200%: a cut title is never hyphenated', !b.some((x) => /trim-title/.test(x.in)), `${where} ${stage}`);
+            (metrics.hyphenated200 ??= {} as Record<string, number>) as Record<string, number>;
+            (metrics.hyphenated200 as Record<string, number>)[`${w} ${stage}`] = b.length;
+          };
+          await hy('first');
           const head = await p.evaluate(() => {
             const wm = document.querySelector('.wordmark')!.getBoundingClientRect();
             const d = document.querySelector('.runhead-date')!.getBoundingClientRect();
@@ -833,10 +1095,12 @@ try {
           await p.waitForTimeout(300);
           const words2 = await p.evaluate(WORDS);
           claim('200%: no word broken mid-word in an opened story', !words2.length, where, words2.slice(0, 4).join('; '));
+          await hy('opened');
           await p.locator('details.cut > summary').click();
           await p.waitForTimeout(300);
           const words3 = await p.evaluate(WORDS);
           claim('200%: no word broken mid-word in what was cut', !words3.length, where, words3.slice(0, 4).join('; '));
+          await hy('cut');
           await scrollTo(p, '.trims');
           await shot(p, `text-200-cut-${w}-light`);
           if (w === 390)
@@ -850,7 +1114,7 @@ try {
         });
       }
       await visit(390, 'light', '/', 'resize', async (p) => {
-        for (const width of [320, 360, 414, 768, 1024, 1440, 1920]) {
+        for (const width of [320, 340, 360, 375, 414, 600, 768, 1024, 1280, 1440, 1600, 1920]) {
           await p.setViewportSize({ width, height: 844 });
           await p.waitForTimeout(120);
           const mm = await p.evaluate(MARKS);
@@ -859,6 +1123,8 @@ try {
           claim('no horizontal overflow', o <= 0, `resize ${width}`, `${o}px`);
           const words = await p.evaluate(WORDS);
           claim('no word broken mid-word', !words.length, `resize ${width}`, words.slice(0, 3).join('; '));
+          const b = await p.evaluate(BREAKS);
+          claim('default text size: no word broken across lines, no hyphen the source lacks', !b.length, `resize ${width}`, b.slice(0, 4).map((x) => `${x.word} (${x.in})`).join('; '));
         }
       });
     }
@@ -1055,7 +1321,7 @@ try {
           await check(p, `offline-empty ${tag}`);
           await shot(p, `offline-empty-${tag}`);
         });
-      }, [390, 1280]);
+      });
 
     if (want('nav')) {
       console.log('nav: loading and retry');
@@ -1171,7 +1437,36 @@ try {
         await scrollTo(p, '#codex-cli-0-174-0', -20);
         await shot(p, `kinds-${tag}`);
       });
-    }, [390, 1280]);
+    });
+  }
+
+  // a long cut list, as the pipeline now writes it: rows that share a reason come under it
+  if (want('long')) {
+    await serve(dirs.long);
+    await each(async (w, s, tag) => {
+      console.log(`long ${tag}`);
+      await visit(w, s, '/', `long ${tag}`, async (p) => {
+        await p.locator('details.cut > summary').click();
+        await p.waitForTimeout(350);
+        const g = await p.evaluate(() => ({
+          groups: [...document.querySelectorAll('.trim-group')].map((x) => ({ why: x.querySelector('.group-why span')!.textContent, n: x.querySelectorAll('.trim').length, reasons: x.querySelectorAll('.trim-why').length })),
+          single: [...document.querySelectorAll('.trims > li:not(.trim-group) .trim')].map((x) => !!x.querySelector('.trim-why')),
+          rows: document.querySelectorAll('.trim').length,
+          height: document.querySelector('.cut-body')!.getBoundingClientRect().height,
+        }));
+        const shared = new Map<string, number>();
+        for (const t of long.trims) shared.set(t.why.toLowerCase(), (shared.get(t.why.toLowerCase()) ?? 0) + 1);
+        const expectGroups = [...shared.values()].filter((n) => n >= 3).length;
+        claim('long cut list: each reason shared by three or more is read once, over its titles', g.groups.length === expectGroups && g.groups.every((x) => x.n >= 3 && x.reasons === 0) && g.single.every(Boolean) && g.rows === long.trims.length, `long ${tag}`, JSON.stringify(g.groups));
+        (metrics.longCutHeight ??= {} as Record<string, number>) as Record<string, number>;
+        (metrics.longCutHeight as Record<string, number>)[tag] = Math.round(g.height);
+        await check(p, `long ${tag}`);
+        await scrollTo(p, '.cut-body', -40);
+        await shot(p, `long-cut-${tag}`);
+        await scrollTo(p, '.trim-group >> nth=1', -40);
+        await shot(p, `long-cut-2-${tag}`);
+      });
+    });
   }
 
   // the next day: yesterday's saved story is still whole
@@ -1206,6 +1501,10 @@ try {
     ['none', dirs.none, 'No edition yet'],
     ['invalid', dirs.invalid, 'failed its checks'],
     ['fallback', dirs.fallback, 'this is the last good one'],
+    // the file the manifest names was changed after it was published: its digest no longer matches
+    ['digest', dirs.digest, 'this is the last good one'],
+    // the manifest itself is damaged
+    ['damaged', dirs.damaged, 'failed its checks'],
   ];
   for (const [name, dir, text] of states) {
     if (!want(name)) continue;
@@ -1217,20 +1516,29 @@ try {
         claim(`state ${name}: says so`, body.includes(text), `${name} ${tag}`, `missing "${text}"`);
         claim('states speak to the reader: no server command', !/pnpm|npm run|run .* on the server/.test(body), `${name} ${tag}`);
         if (name === 'none') claim('no edition: no caret pointing at nothing', (await p.locator('main svg').count()) === 0, `${name} ${tag}`);
-        if (name === 'invalid' || name === 'fallback') {
+        if (name === 'digest') claim('state digest: the last good edition is the earlier one', body.includes('No. 1, 5 December') && body.includes('sha256'), `${name} ${tag}`);
+        if (name === 'invalid' || name === 'fallback' || name === 'digest' || name === 'damaged') {
           await p.locator('.problems summary').click();
           await p.waitForTimeout(100);
         }
         await check(p, `${name} ${tag}`);
-        await shot(p, `${name}-${tag}`, name === 'none' || name === 'invalid');
+        await shot(p, `${name}-${tag}`, name === 'none' || name === 'invalid' || name === 'damaged');
       });
-    }, [390, 1280]);
+    });
   }
 
   if (want('real')) {
-    let problems: string[] = ['no data/editions/latest.json yet'];
+    // the pipeline's edition, read the way the app reads it: through the manifest
+    let problems: string[] = ['no data/editions/manifest.json yet'];
     try {
-      problems = existsSync(realFile) ? validateEdition(JSON.parse(readFileSync(realFile, 'utf8'))) : problems;
+      if (existsSync(realManifest)) {
+        const m = JSON.parse(readFileSync(realManifest, 'utf8'));
+        problems = validateManifest(m);
+        if (!problems.length) {
+          const body = readFileSync(join(realDir, 'editions', m.edition.file));
+          problems = sha(body.toString('utf8')) === m.edition.sha256 ? validateEdition(JSON.parse(body.toString('utf8'))) : ['digest does not match'];
+        }
+      }
     } catch (e) {
       problems = [(e as Error).message];
     }
@@ -1242,13 +1550,14 @@ try {
         await visit(w, s, '/', `real ${tag}`, async (p) => {
           await check(p, `real ${tag}`);
           await shot(p, `real-first-${tag}`);
-          if (w === 390) {
-            await p.locator('details.cut > summary').click();
-            await p.waitForTimeout(300);
-            const h = await p.evaluate(() => document.documentElement.scrollHeight);
-            for (let y = 0, i = 1; y < h; y += 1600, i++) {
-              await p.screenshot({ path: join(shots, `real-page-${tag}-${i}.png`), fullPage: true, clip: { x: 0, y, width: w, height: Math.min(1600, h - y) } });
-            }
+          // the whole page, what was cut open, in pieces a screen or two tall
+          await p.locator('details.cut > summary').click();
+          await p.waitForTimeout(300);
+          await check(p, `real cut open ${tag}`);
+          const h = await p.evaluate(() => document.documentElement.scrollHeight);
+          const step = w < 700 ? 1600 : 1800;
+          for (let y = 0, i = 1; y < h; y += step, i++) {
+            await p.screenshot({ path: join(shots, `real-page-${tag}-${i}.png`), fullPage: true, clip: { x: 0, y, width: w, height: Math.min(step, h - y) } });
           }
         });
       });
@@ -1260,6 +1569,7 @@ try {
   rmSync(tmp, { recursive: true, force: true });
 }
 
+metrics.outboundMarksChecked = outboundChecked;
 writeFileSync(join(shots, 'walk.json'), JSON.stringify({ at: new Date().toISOString(), failures, claims, metrics }, null, 2));
 const tally = Object.entries(claims).map(([k, v]) => `${v.fail ? 'FAIL' : 'ok  '} ${k} (${v.pass}${v.fail ? `, ${v.fail} failed` : ''})`);
 console.log('\n' + tally.join('\n'));

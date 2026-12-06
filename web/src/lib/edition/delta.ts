@@ -14,6 +14,8 @@ export interface DeltaPart {
   runs: Inline[];
   /** del: whitespace follows the struck words, so the loop needs less room of its own */
   spaced?: boolean;
+  /** del: a full stop or comma follows: it sits low, under the loop, with no gap before it */
+  tight?: boolean;
 }
 
 export function deltaParts(delta: Delta): DeltaPart[] {
@@ -22,7 +24,7 @@ export function deltaParts(delta: Delta): DeltaPart[] {
     if (g.t === 'del') {
       const next = segs[i + 1]?.s ?? '';
       const label = delta.kind === 'removed' ? 'removed: ' : 'was: ';
-      return { tag: 'del', label, runs: inline(g.s), spaced: /\s$/.test(g.s) || /^\s/.test(next) };
+      return { tag: 'del', label, runs: inline(g.s), spaced: /\s$/.test(g.s) || /^\s/.test(next), tight: !/\s$/.test(g.s) && /^[.,]/.test(next) };
     }
     if (g.t === 'ins') return { tag: 'ins', label: delta.kind === 'changed' ? 'now: ' : '', runs: inline(g.s) };
     if (g.t === 'keep') return { tag: 'keep', label: '', runs: inline(g.s) };

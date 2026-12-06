@@ -10,4 +10,4 @@
 	const parts = $derived(deltaParts(delta));
 </script>
 
-{#each parts as p}{#if p.tag === 'del'}<del data-mark="strike" class:spaced={p.spaced}><span class="vh">{' ' + p.label}</span><Runs runs={p.runs} /></del>{:else if p.tag === 'ins'}<ins data-mark="caret">{#if p.label}<span class="vh">{' ' + p.label}</span>{/if}<Runs runs={p.runs} /></ins>{:else if p.tag === 'keep'}<span class="keep" data-mark="stet"><Runs runs={p.runs} /></span>{:else}<Runs runs={p.runs} />{/if}{/each}
+{#each parts as p}{#if p.tag === 'del'}<del data-mark="strike" class:spaced={p.spaced} class:tight={p.tight}><span class="vh">{' ' + p.label}</span><Runs runs={p.runs} /></del>{:else if p.tag === 'ins'}<ins data-mark="caret">{#if p.label}<span class="vh">{' ' + p.label}</span>{/if}<Runs runs={p.runs} /></ins>{:else if p.tag === 'keep'}<span class="keep" data-mark="stet"><Runs runs={p.runs} /></span>{:else}<Runs runs={p.runs} />{/if}{/each}

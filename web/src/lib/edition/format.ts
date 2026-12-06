@@ -175,3 +175,74 @@ export function evidenceLine(e: 'full' | 'partial' | 'listing'): string {
 export function isVersionTitle(title: string): boolean {
   return /^(?:[\w.-]+@)?v?\d+(?:\.\d+)+(?:[-+][\w.]+)?$/.test(title.trim());
 }
+
+/**
+ * Text split before its last word, for joining a mark to that word. Code between
+ * backticks is one word, so the split never falls inside it.
+ */
+export function tail(text: string): { head: string; last: string } {
+  let inCode = false;
+  let at = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '`') inCode = !inCode;
+    else if (!inCode && /\s/.test(c) && i + 1 < text.length && !/\s/.test(text[i + 1])) at = i + 1;
+  }
+  // an unmatched backtick: split as plain words
+  if (inCode) at = Math.max(0, text.search(/\S+$/));
+  return { head: text.slice(0, at), last: text.slice(at) };
+}
+
+/** A story's discussion line, or null when it is missing or not whole. */
+export function discussionOf(d: unknown): { url: string; line: string } | null {
+  if (typeof d !== 'object' || d === null) return null;
+  const { points, comments, url } = d as Record<string, unknown>;
+  if (!Number.isInteger(points) || !Number.isInteger(comments) || typeof url !== 'string' || !/^https?:\/\//.test(url)) return null;
+  return { url, line: `${plural(points as number, 'point', 'points')}, ${plural(comments as number, 'comment', 'comments')}` };
+}
+
+/**
+ * Every item seen, accounted for: "122 items: 6 kept, 37 cut with a reason, 76 routine
+ * releases, 3 repeats of the same news." Parts that are none are left out; the numbers
+ * shown always add up to the first.
+ */
+export function accountLine(c: { itemsSeen: number; kept: number; routine: number; merged?: number }, trims: number): string {
+  const merged = c.merged ?? 0;
+  const parts = [
+    `${c.kept.toLocaleString('en-GB')} kept`,
+    trims ? `${trims.toLocaleString('en-GB')} cut with a reason` : '',
+    c.routine ? plural(c.routine, 'routine release', 'routine releases') : '',
+    merged ? plural(merged, 'repeat of the same news', 'repeats of the same news') : '',
+  ].filter(Boolean);
+  return `${plural(c.itemsSeen, 'item', 'items')}: ${parts.join(', ')}.`;
+}
+
+/** The smallest number of rows that share a reason for them to be listed under it once. */
+export const GROUP_AT = 3;
+
+/**
+ * Cut items in blocks: those whose reason is shared by GROUP_AT or more come together
+ * under it, where the first of them stood; the others stand alone, each with its own.
+ */
+export function groupTrims<T extends { id: string; why: string }>(trims: T[], at = GROUP_AT): { key: string; why: string; trims: T[] }[] {
+  const norm = (w: string) => w.trim().toLowerCase();
+  const n = new Map<string, number>();
+  for (const t of trims) n.set(norm(t.why), (n.get(norm(t.why)) ?? 0) + 1);
+  const out: { key: string; why: string; trims: T[] }[] = [];
+  const groups = new Map<string, { key: string; why: string; trims: T[] }>();
+  for (const t of trims) {
+    const k = norm(t.why);
+    if ((n.get(k) ?? 0) < at) {
+      out.push({ key: t.id, why: t.why, trims: [t] });
+      continue;
+    }
+    let g = groups.get(k);
+    if (!g) {
+      g = { key: `why:${k}`, why: t.why.trim(), trims: [] };
+      groups.set(k, g);
+      out.push(g);
+    }
+    g.trims.push(t);
+  }
+  return out;
+}

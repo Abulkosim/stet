@@ -73,6 +73,8 @@ const edition: Edition = {
     routine: src.edition.counts.releaseNoise,
     kept: src.stories.length,
     cut: src.trims.length + src.edition.counts.releaseNoise,
+    // every other item seen was another report of a story or a cut item, folded into it
+    merged: src.edition.counts.itemsSeen - src.stories.length - src.trims.length - src.edition.counts.releaseNoise,
   },
   stories: src.stories.map((s: any) => {
     const order = whyOrder[s.id];

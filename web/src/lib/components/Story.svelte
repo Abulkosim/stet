@@ -5,13 +5,12 @@
 	import type { SavedEdition } from '$lib/save/store.ts';
 	import { storyItem } from '$lib/save/store.ts';
 	import { deltaText } from '$shared/edition.ts';
-	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf } from '$lib/edition/format.ts';
+	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf, discussionOf } from '$lib/edition/format.ts';
 	import { marks } from '$lib/marks/attach.ts';
 	import DeltaLine from './DeltaLine.svelte';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';
-	import ExternalMark from './ExternalMark.svelte';
 	import Name from './Name.svelte';
 
 	let {
@@ -24,6 +23,9 @@
 	const zone = $derived(zoneOf(edition));
 	const item = $derived(storyItem(story, edition));
 	const name = $derived(plain(deltaText(story.delta)));
+	// a saved story was checked when it was saved, by the validator of that day: read its
+	// optional parts defensively
+	const discussion = $derived(discussionOf(story.discussion));
 	let failed = $state(false);
 	let details: HTMLDetailsElement;
 
@@ -88,7 +90,7 @@
 	<SaveError {failed} />
 	<p class="why"><Inline text={why.lead} /></p>
 	<div class="notes">
-		<p class="note-src"><a class="primary" href={story.primary.url}><Name text={story.primary.name} /><span class="vh">, the primary source</span><ExternalMark /></a></p>
+		<p class="note-src"><a class="primary" href={story.primary.url}><Name text={story.primary.name} out /><span class="vh">, the primary source</span></a></p>
 		{#if story.alsoIn.length}<p class="note">Merged with {plural(story.alsoIn.length, 'other source', 'other sources')}</p>{/if}
 		<p class="note"><span>{story.topic}</span> <span class="evidence">{evidenceLine(story.evidence)}</span></p>
 		{#if from}<p class="note nb">From No. {edition.number}, {dayMonth(edition.date)}</p>{/if}
@@ -112,9 +114,9 @@
 			{/if}
 			<h3>Sources</h3>
 			<ul class="sources">
-				<li><a href={story.primary.url}><Name text={story.primary.name} /><ExternalMark /></a><span>Primary source{#if story.primary.published}, {dayMonthOf(story.primary.published, zone)}{/if}. {evidenceLine(story.evidence)}.</span></li>
-				{#each story.alsoIn as s}<li><a href={s.url}><Name text={s.name} /><ExternalMark /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
-				{#if story.discussion}<li><a href={story.discussion.url}>Hacker News<ExternalMark /></a><span>{story.discussion.points.toLocaleString('en-GB')} points, {story.discussion.comments.toLocaleString('en-GB')} comments</span></li>{/if}
+				<li><a href={story.primary.url}><Name text={story.primary.name} out /></a><span>Primary source{#if story.primary.published}, {dayMonthOf(story.primary.published, zone)}{/if}. {evidenceLine(story.evidence)}.</span></li>
+				{#each story.alsoIn as s}<li><a href={s.url}><Name text={s.name} out /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
+				{#if discussion}<li><a href={discussion.url}><Name text="Hacker News" out /></a><span>{discussion.line}</span></li>{/if}
 			</ul>
 			<button class="more-close" type="button" onclick={closeFromEnd}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg><span>Close details</span></button>
 		</div>

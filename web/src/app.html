@@ -15,9 +15,13 @@
 		<link rel="preload" href="%sveltekit.assets%/fonts/literata-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="%sveltekit.assets%/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="%sveltekit.assets%/fonts/fragment-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin />
-		<!-- Paint nothing until the marks engine at the end of the page has run, so the first frame has its marks. -->
+		<!-- Where supported (Chromium), paint nothing until the marks engine at the end of the page has run, so the
+		     first frame has its marks. Correctness does not depend on it: see data-js below and app.css. -->
 		<link rel="expect" href="#stet-marked" blocking="render" />
 		<script>
+			// Parser-blocking, before any of the body: from here on the page is drawn by the
+			// marks engine, so the CSS printed marks (for no JavaScript) never paint.
+			document.documentElement.setAttribute('data-js', '');
 			// Saved state lives on this device. Show it before any other script runs, so a saved
 			// story never flashes as unsaved. The ids mirror what IndexedDB holds.
 			try {
