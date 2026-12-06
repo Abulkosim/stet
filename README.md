@@ -49,3 +49,11 @@ node pipeline/scripts/probe-writer.ts 2   # after any claude CLI upgrade: no acc
 - `docs/JOURNAL.md`: what was tried, measured and decided, by date.
 - `docs/known-issues.md`: what is not done or not tested.
 - `docs/reviews/`: the reviews this build answered.
+
+## Credits
+
+- Type: Literata, Schibsted Grotesk and Fragment Mono, self-hosted under the SIL Open Font License.
+- Pipeline: `feedsmith` (feeds), `@mozilla/readability` and `linkedom` (article text), Node's built-in SQLite. Hacker News points come from the Algolia HN search API.
+- App: SvelteKit and Svelte.
+- Design process: the impeccable skill (critique, audit, detector) and the unslop rules.
+- Reviews: Codex read the code, the screenshots and the edition; findings are in `docs/reviews/`.
