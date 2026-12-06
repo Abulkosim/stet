@@ -74,5 +74,15 @@ It is the literal reading of the name, and proof or newspaper looks are a common
 14. Every time on screen is in one zone, the edition's.
 15. A saved story keeps its whole text, so it reads later and offline.
 
+16. In what was cut, a reason shared by three or more items is said once as a heading with the deletion sign, and the titles follow. A reason that stands alone sits directly below its title. A group of more than eight shows five, then the rest on request.
+17. The deletion sign sits in the left gutter beside a cut item. The right margin holds only the save control.
+18. Code is set in one monospace face at one weight. Code inside an insertion is not made heavier.
+19. A dark scheme follows the system: the same marks, a lighter pencil, the same single meaning.
+20. The reader's own selection and text cursor may take a tint of the pencil. Nothing else outside the marks is blue.
+21. The opener is drawn once on the first look at each edition; every other visit, and every story mark, is already drawn at first paint. Hover and focus changes may ease in under 200ms.
+22. The topic sits with the source notes, after the story, not above the headline.
+23. The text column holds still at normal sizes. At large text sizes the margin gives its room back and the save control moves under the headline.
+24. This slice ships Today and Saved. The rest and Settings join the navigation when they exist.
+
 FORM: grounded candidate 1 of 7 (the owner's pick card). seed:b711ea1fc9d3efa5
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

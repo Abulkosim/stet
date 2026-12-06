@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T02:37:32Z",
+  "title": "Design System: Stet",
+  "extensions": {
+    "colorMeta": {
+      "pencil": {
+        "role": "primary",
+        "displayName": "Blue Pencil",
+        "canonical": "#2a4dc8",
+        "tonalRamp": [
+          "oklch(15% 0.082 266)",
+          "oklch(26% 0.113 266)",
+          "oklch(37% 0.144 266)",
+          "oklch(48% 0.175 266)",
+          "oklch(59% 0.184 266)",
+          "oklch(70% 0.152 266)",
+          "oklch(82% 0.118 266)",
+          "oklch(95% 0.082 266)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Proofing Stock",
+        "canonical": "#f4f6f7",
+        "tonalRamp": [
+          "oklch(15% 0.001 229)",
+          "oklch(26% 0.002 229)",
+          "oklch(37% 0.002 229)",
+          "oklch(48% 0.003 229)",
+          "oklch(59% 0.003 229)",
+          "oklch(70% 0.002 229)",
+          "oklch(82% 0.002 229)",
+          "oklch(95% 0.001 229)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Galley Ink",
+        "canonical": "#16181b",
+        "tonalRamp": [
+          "oklch(15% 0.003 258)",
+          "oklch(26% 0.004 258)",
+          "oklch(37% 0.005 258)",
+          "oklch(48% 0.006 258)",
+          "oklch(59% 0.007 258)",
+          "oklch(70% 0.005 258)",
+          "oklch(82% 0.004 258)",
+          "oklch(95% 0.003 258)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Second Ink",
+        "canonical": "#3d4249",
+        "tonalRamp": [
+          "oklch(15% 0.006 257)",
+          "oklch(26% 0.008 257)",
+          "oklch(37% 0.010 257)",
+          "oklch(48% 0.013 257)",
+          "oklch(59% 0.013 257)",
+          "oklch(70% 0.011 257)",
+          "oklch(82% 0.009 257)",
+          "oklch(95% 0.006 257)"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Third Ink",
+        "canonical": "#565b63",
+        "tonalRamp": [
+          "oklch(15% 0.006 260)",
+          "oklch(26% 0.008 260)",
+          "oklch(37% 0.010 260)",
+          "oklch(48% 0.013 260)",
+          "oklch(59% 0.013 260)",
+          "oklch(70% 0.011 260)",
+          "oklch(82% 0.009 260)",
+          "oklch(95% 0.006 260)"
+        ]
+      },
+      "struck": {
+        "role": "neutral",
+        "displayName": "Struck Ink",
+        "canonical": "#5d626a",
+        "tonalRamp": [
+          "oklch(15% 0.006 260)",
+          "oklch(26% 0.008 260)",
+          "oklch(37% 0.010 260)",
+          "oklch(48% 0.013 260)",
+          "oklch(59% 0.013 260)",
+          "oklch(70% 0.011 260)",
+          "oklch(82% 0.009 260)",
+          "oklch(95% 0.006 260)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "rgb(22 24 27 / 0.13)"
+      },
+      "underline": {
+        "role": "neutral",
+        "displayName": "Underline",
+        "canonical": "rgb(22 24 27 / 0.38)"
+      },
+      "select": {
+        "role": "neutral",
+        "displayName": "Selection",
+        "canonical": "rgb(42 77 200 / 0.16)"
+      },
+      "pencil-dark": {
+        "role": "primary",
+        "displayName": "Blue Pencil, dark scheme",
+        "canonical": "#8ea5ff",
+        "tonalRamp": [
+          "oklch(15% 0.056 272)",
+          "oklch(26% 0.077 272)",
+          "oklch(37% 0.098 272)",
+          "oklch(48% 0.119 272)",
+          "oklch(59% 0.125 272)",
+          "oklch(70% 0.104 272)",
+          "oklch(82% 0.081 272)",
+          "oklch(95% 0.056 272)"
+        ]
+      },
+      "ground-dark": {
+        "role": "neutral",
+        "displayName": "Proofing Stock, dark scheme",
+        "canonical": "#131619",
+        "tonalRamp": [
+          "oklch(15% 0.003 248)",
+          "oklch(26% 0.005 248)",
+          "oklch(37% 0.006 248)",
+          "oklch(48% 0.007 248)",
+          "oklch(59% 0.008 248)",
+          "oklch(70% 0.006 248)",
+          "oklch(82% 0.005 248)",
+          "oklch(95% 0.003 248)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Galley Ink, dark scheme",
+        "canonical": "#e3e6e9",
+        "tonalRamp": [
+          "oklch(15% 0.002 248)",
+          "oklch(26% 0.003 248)",
+          "oklch(37% 0.004 248)",
+          "oklch(48% 0.004 248)",
+          "oklch(59% 0.005 248)",
+          "oklch(70% 0.004 248)",
+          "oklch(82% 0.003 248)",
+          "oklch(95% 0.002 248)"
+        ]
+      },
+      "ink-2-dark": {
+        "role": "neutral",
+        "displayName": "Second Ink, dark scheme",
+        "canonical": "#bfc4cb",
+        "tonalRamp": [
+          "oklch(15% 0.005 257)",
+          "oklch(26% 0.006 257)",
+          "oklch(37% 0.008 257)",
+          "oklch(48% 0.010 257)",
+          "oklch(59% 0.010 257)",
+          "oklch(70% 0.009 257)",
+          "oklch(82% 0.007 257)",
+          "oklch(95% 0.005 257)"
+        ]
+      },
+      "ink-3-dark": {
+        "role": "neutral",
+        "displayName": "Third Ink, dark scheme",
+        "canonical": "#a3a9b1",
+        "tonalRamp": [
+          "oklch(15% 0.005 256)",
+          "oklch(26% 0.008 256)",
+          "oklch(37% 0.010 256)",
+          "oklch(48% 0.012 256)",
+          "oklch(59% 0.012 256)",
+          "oklch(70% 0.010 256)",
+          "oklch(82% 0.008 256)",
+          "oklch(95% 0.005 256)"
+        ]
+      },
+      "struck-dark": {
+        "role": "neutral",
+        "displayName": "Struck Ink, dark scheme",
+        "canonical": "#878d96",
+        "tonalRamp": [
+          "oklch(15% 0.006 258)",
+          "oklch(26% 0.009 258)",
+          "oklch(37% 0.011 258)",
+          "oklch(48% 0.013 258)",
+          "oklch(59% 0.014 258)",
+          "oklch(70% 0.012 258)",
+          "oklch(82% 0.009 258)",
+          "oklch(95% 0.006 258)"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Rule, dark scheme",
+        "canonical": "rgb(227 230 233 / 0.15)"
+      },
+      "underline-dark": {
+        "role": "neutral",
+        "displayName": "Underline, dark scheme",
+        "canonical": "rgb(227 230 233 / 0.42)"
+      },
+      "select-dark": {
+        "role": "neutral",
+        "displayName": "Selection, dark scheme",
+        "canonical": "rgb(142 165 255 / 0.24)"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The opener's tally, the masthead set as an edit."
+      },
+      "headline-lead": {
+        "displayName": "Headline, lead",
+        "purpose": "The first story's delta line."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Every other delta line, and deltas on Saved."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Headings of Saved, empty and error pages."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Why it matters and the opened story."
+      },
+      "trim-title": {
+        "displayName": "Cut title",
+        "purpose": "Titles of cut items, cut off at two lines."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "\"Stet\" in the running head, with the stet dots under it."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "The editor's notes, the edition line, the date, cut sources."
+      },
+      "label-heading": {
+        "displayName": "Label heading",
+        "purpose": "Small headings inside an opened story and over the routine-release table."
+      },
+      "nav": {
+        "displayName": "Nav and controls",
+        "purpose": "Tabs, disclosure labels, \"Show N more\"."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "The Retry button on error pages, the one bordered button."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Inline code and version numbers. One weight, 400."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.22, 0.8, 0.3, 1)",
+        "purpose": "The one easing curve, for every transition and animation."
+      },
+      {
+        "name": "opener-strike",
+        "value": "260ms, delay 0ms",
+        "purpose": "The pencil's strike through the items seen, once per edition per device."
+      },
+      {
+        "name": "opener-loop",
+        "value": "190ms, delay 230ms",
+        "purpose": "The closing loop after the strike."
+      },
+      {
+        "name": "opener-caret",
+        "value": "170ms, delay 390ms",
+        "purpose": "The caret before the stories kept."
+      },
+      {
+        "name": "stet-draw",
+        "value": "300ms",
+        "purpose": "The circle around \"stet\" drawing when the reader saves."
+      },
+      {
+        "name": "reveal",
+        "value": "240ms",
+        "purpose": "A story or the cut list opening: fade and a 6px slide."
+      },
+      {
+        "name": "conceal",
+        "value": "150ms",
+        "purpose": "Closing: fade and a 4px slide."
+      },
+      {
+        "name": "underline",
+        "value": "160ms",
+        "purpose": "Underline and Save word colour on hover."
+      },
+      {
+        "name": "remove-hint",
+        "value": "120ms",
+        "purpose": "\"Remove from Saved\" beside the circled stet, from 1000px."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "0px",
+        "purpose": "24px insets, 52px margin, fixed bottom navigation."
+      },
+      {
+        "name": "tablet",
+        "value": "720px",
+        "purpose": "48px and 36px insets, 92px margin, 820px page, sections in the running head."
+      },
+      {
+        "name": "wide",
+        "value": "1000px",
+        "purpose": "640px column, 64px gap, 224px notes column for the apparatus."
+      },
+      {
+        "name": "widest",
+        "value": "1440px",
+        "purpose": "688px, 80px and 256px; type a step larger."
+      },
+      {
+        "name": "large-text",
+        "value": "container item, max-width 15em",
+        "purpose": "Save moves under the headline; the margin gives its room back."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Save",
+      "kind": "button",
+      "refersTo": "save",
+      "description": "The reader's mark, unsaved: the word \"Save\" in the margin, on stories and cut items alike.",
+      "html": "<button class=\"ds-save\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-save-word\">Save</span></button>",
+      "css": ".ds-save { appearance: none; border: 0; padding: 0; margin: 0; background: none; width: 48px; min-height: 44px; display: grid; place-items: center end; color: var(--ink-2, #3d4249); font: 400 0.8125rem/1 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; cursor: pointer; } .ds-save-word { text-decoration: underline 1px var(--underline, rgb(22 24 27 / 0.38)); text-underline-offset: 0.25em; transition: color 160ms cubic-bezier(0.22, 0.8, 0.3, 1); } .ds-save:hover .ds-save-word { color: var(--ink, #16181b); } .ds-save:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; border-radius: 2px; }"
+    },
+    {
+      "name": "Saved (circled stet)",
+      "kind": "button",
+      "refersTo": "save-saved",
+      "description": "The reader's mark, saved: a circled \"stet\" drawn in pencil. Pressing it again removes the item.",
+      "html": "<button class=\"ds-saved\" type=\"button\" aria-pressed=\"true\" aria-label=\"Saved. Remove\"><span class=\"ds-stet-mark\"><span class=\"ds-stet-word\">stet</span><svg viewBox=\"0 0 48 28\" aria-hidden=\"true\"><path d=\"M40.6 6.4C34.8 1.9 12.6 1.6 6.3 8.1 1.9 12.7 5.1 22.6 20.4 23.6c12.8.8 22.4-2.9 22.2-10.1C42.4 8.3 35.7 4.6 27.4 4.4\" /></svg></span></button>",
+      "css": ".ds-saved { appearance: none; border: 0; padding: 0; background: none; width: 48px; min-height: 44px; display: grid; place-items: center end; cursor: pointer; } .ds-stet-mark { position: relative; display: grid; place-items: center; width: 46px; height: 28px; } .ds-stet-word { position: relative; z-index: 1; font: 400 15px/1 \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; color: var(--pencil, #2a4dc8); padding-bottom: 2px; } .ds-stet-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--pencil, #2a4dc8); stroke-width: 1.3; stroke-linecap: round; } .ds-saved:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; border-radius: 2px; }"
+    },
+    {
+      "name": "Delta line (printed fallback)",
+      "kind": "custom",
+      "refersTo": "delta-line",
+      "description": "A headline set as an edited sentence. In the app the marks are drawn SVG from measured text; this snippet uses the no-script printed fallback from app.css.",
+      "html": "<h2 class=\"ds-delta\">GitHub <del class=\"ds-del\">allows an opt-out from </del><ins class=\"ds-ins\">requires</ins> expiring user tokens for new apps.</h2>",
+      "css": ".ds-delta { margin: 0; font: 400 calc(0.75rem + 9px)/1.75rem \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; letter-spacing: -0.005em; color: var(--ink, #16181b); max-width: 34ch; } .ds-del, .ds-ins { text-decoration: none; } .ds-del { color: var(--struck, #5d626a); margin-right: 0.2em; text-decoration: line-through var(--pencil, #2a4dc8) 0.075em; text-decoration-skip-ink: none; } .ds-ins { position: relative; font-weight: 500; } .ds-del + .ds-ins { margin-left: 0.46em; } .ds-ins::before { content: \"\"; position: absolute; left: -0.44em; top: 1.15em; width: 0.3em; height: 0.34em; background: var(--pencil, #2a4dc8); -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E\") center / 100% 100% no-repeat; mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M1 10Q3 5.5 5 1Q6.6 5.6 9 9.6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E\") center / 100% 100% no-repeat; }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-tab",
+      "description": "The sections, Today and Saved. The current tab is ink at 500 with a 2px underline under its label.",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"Sections\"><a href=\"#\" aria-current=\"page\"><span class=\"ds-tab\">Today</span></a><a href=\"#\"><span class=\"ds-tab\">Saved<span class=\"ds-count\">2</span></span></a></nav>",
+      "css": ".ds-tabs { display: grid; grid-template-columns: repeat(2, 1fr); background: var(--ground, #f4f6f7); border-top: 1px solid var(--rule, rgb(22 24 27 / 0.13)); } .ds-tabs a { display: flex; align-items: center; justify-content: center; min-height: 44px; font: 400 0.875rem/1 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; color: var(--ink-3, #565b63); text-decoration: none; } .ds-tab { position: relative; padding-block: 6px; } .ds-tabs a[aria-current=\"page\"] { color: var(--ink, #16181b); font-weight: 500; } .ds-tabs a[aria-current=\"page\"] .ds-tab::after { content: \"\"; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: currentColor; } .ds-count { position: absolute; left: 100%; top: 0; bottom: 0; padding: 6px 0 6px 6px; font-weight: 400; color: var(--ink-3, #565b63); font-variant-numeric: tabular-nums; } .ds-tabs a:hover { color: var(--ink, #16181b); } .ds-tabs a:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; border-radius: 2px; }"
+    },
+    {
+      "name": "Disclosure",
+      "kind": "button",
+      "refersTo": "disclosure",
+      "description": "\"Details and N sources\": text with a drawn plus that becomes a minus. No chevrons, no boxes.",
+      "html": "<details class=\"ds-more\"><summary><svg viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M1.5 6h9\" /><path class=\"ds-v\" d=\"M6 1.5v9\" /></svg><span>Details and 3 sources</span></summary><p class=\"ds-more-body\">What changed, the facts, a quotation, and every source.</p></details>",
+      "css": ".ds-more summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font: 400 0.875rem/1 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; color: var(--ink-2, #3d4249); cursor: pointer; } .ds-more summary::-webkit-details-marker { display: none; } .ds-more summary svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; } .ds-more[open] .ds-v { display: none; } .ds-more summary:hover { color: var(--ink, #16181b); } .ds-more summary:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; border-radius: 2px; } .ds-more-body { margin: 0; font: 400 1.0625rem/1.53 \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; color: var(--ink, #16181b); animation: ds-reveal 240ms cubic-bezier(0.22, 0.8, 0.3, 1) both; } @keyframes ds-reveal { from { opacity: 0; transform: translateY(-6px); } }"
+    },
+    {
+      "name": "Cut item",
+      "kind": "custom",
+      "refersTo": "trim-title",
+      "description": "One item that was cut: the deletion sign in the gutter, the title as a link, the reason directly below, the source, Save in the margin.",
+      "html": "<article class=\"ds-trim\"><svg class=\"ds-dele\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><path d=\"M16.9 16.2C15.8 13.5 9.6 14.4 9.5 18.6C9.3 22.9 15.2 23.7 17.3 19.9C19.6 16.2 19.9 9.1 17.6 5.6C16.2 3.7 12.9 4.3 12.5 7.0\" /></svg><p class=\"ds-trim-head\"><a href=\"#\">StepFun Step 5 API: pricing, context window and code</a></p><p class=\"ds-trim-why\">below the cut on substance</p><p class=\"ds-trim-src\">Together AI blog</p><button class=\"ds-trim-save\" type=\"button\">Save</button></article>",
+      "css": ".ds-trim { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 52px; margin-left: 24px; } .ds-trim > p { grid-column: 1; margin: 0; } .ds-dele { position: absolute; left: -20px; top: 3px; width: 15px; height: 15px; fill: none; stroke: var(--pencil, #2a4dc8); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .ds-trim-head { font: 400 calc(0.5rem + 8px)/calc(0.75rem + 12px) \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; color: var(--ink, #16181b); } .ds-trim-head a { color: inherit; text-decoration: underline 1px var(--underline, rgb(22 24 27 / 0.38)); text-underline-offset: 0.22em; transition: text-decoration-color 160ms cubic-bezier(0.22, 0.8, 0.3, 1); } .ds-trim-head a:hover { text-decoration-color: currentColor; } .ds-trim-head a:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 2px; border-radius: 2px; } .ds-trim-why { margin-top: 4px; font: 400 1rem/1.5rem \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; color: var(--ink-2, #3d4249); } .ds-trim-why::first-letter { text-transform: uppercase; } .ds-trim-src { margin-top: 4px; font: 400 0.8125rem/1.45 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; color: var(--ink-3, #565b63); } .ds-trim-save { grid-column: 2; grid-row: 1; justify-self: end; appearance: none; border: 0; background: none; padding: 0; min-height: 44px; margin-top: -10px; font: 400 0.8125rem/1 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; color: var(--ink-2, #3d4249); text-decoration: underline 1px var(--underline, rgb(22 24 27 / 0.38)); text-underline-offset: 0.25em; cursor: pointer; } .ds-trim-save:hover { color: var(--ink, #16181b); }"
+    },
+    {
+      "name": "End sign",
+      "kind": "custom",
+      "refersTo": "end-mark",
+      "description": "The journalist's end sign in pencil, centred, then one line in second ink.",
+      "html": "<section class=\"ds-end\"><svg class=\"ds-endmark\" viewBox=\"0 0 128 52\" aria-hidden=\"true\"><path d=\"M9.5 27.6c6.6-.7 13.4-.9 21.2-1.2\" /><path d=\"M45.2 15.1c3.3-5.2 13.5-5.8 14.8.4.9 4.6-3.6 7.7-9.4 8.7 6.1-.7 12.4 2.1 11.9 8.4-.6 7.4-12.9 9.9-18.4 3.8\" /><path d=\"M84.3 11.2c-8.6-.9-13.6 7.6-13.6 15.8 0 7.9 4.3 14 10.6 13.9 7.2-.1 11.6-7.4 11.4-15.6-.2-8-4.6-14-10.8-13.3-1.5.2-2.6.8-3.4 1.6\" /><path d=\"M100.4 26.1c5.9-.4 11.6-.4 18-.9\" /></svg><p class=\"ds-end-line\">That is the edition.</p></section>",
+      "css": ".ds-end { display: grid; justify-items: center; padding: 45px 24px 8px; text-align: center; } .ds-endmark { width: 112px; height: 46px; fill: none; stroke: var(--pencil, #2a4dc8); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; } .ds-end-line { margin: 16px 0 0; font: 400 1.0625rem/1.53 \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; color: var(--ink-2, #3d4249); }"
+    },
+    {
+      "name": "Retry button",
+      "kind": "button",
+      "refersTo": "retry-button",
+      "description": "The one bordered button, on pages that did not load.",
+      "html": "<button class=\"ds-retry\" type=\"button\">Try again</button>",
+      "css": ".ds-retry { appearance: none; min-height: 44px; padding: 0 18px; border: 1px solid var(--ink, #16181b); border-radius: 2px; background: none; color: var(--ink, #16181b); font: 500 0.9375rem/1 \"Schibsted Grotesk\", \"Schibsted fb1\", \"Schibsted fb2\", sans-serif; cursor: pointer; } .ds-retry:hover { background: color-mix(in srgb, var(--ink, #16181b) 6%, transparent); } .ds-retry:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; } .ds-retry:disabled { color: var(--ink-3, #565b63); border-color: var(--rule, rgb(22 24 27 / 0.13)); cursor: default; }"
+    },
+    {
+      "name": "Wordmark",
+      "kind": "custom",
+      "refersTo": "wordmark",
+      "description": "\"Stet\" with the stet dots under it. The dots are the logo.",
+      "html": "<a class=\"ds-wordmark\" href=\"#\"><span>Stet</span><svg class=\"ds-wordmark-dots\" viewBox=\"0 0 40 6\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><circle cx=\"3.2\" cy=\"3\" r=\"1.55\" /><circle cx=\"11.6\" cy=\"3.3\" r=\"1.4\" /><circle cx=\"20.3\" cy=\"2.8\" r=\"1.6\" /><circle cx=\"28.6\" cy=\"3.2\" r=\"1.45\" /><circle cx=\"36.9\" cy=\"2.9\" r=\"1.5\" /></svg></a>",
+      "css": ".ds-wordmark { display: inline-grid; justify-items: start; row-gap: 3px; padding: 8px 0 10px; font: 500 calc(0.5rem + 16px)/1 \"Literata\", \"Literata fb1\", \"Literata fb2\", \"Literata fb3\", serif; letter-spacing: -0.01em; text-decoration: none; color: var(--ink, #16181b); } .ds-wordmark-dots { width: 1.64em; height: 4px; margin-left: 0.03em; fill: var(--pencil, #2a4dc8); } .ds-wordmark:focus-visible { outline: 2px solid var(--ink, #16181b); outline-offset: 3px; border-radius: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Marked Proof",
+    "overview": "**Creative North Star: \"The Marked Proof\"**\n\nEach edition is a galley proof that an editor has already marked. The proofreader's marks are the print ancestor of the diff: a strike deletes, a caret inserts, a row of dots under words means \"stet\", let it stand. Stet uses that notation for the one thing it exists to say, which is what changed. The page is cool white proofing stock, near-black ink, and one blue pencil. Everything the pencil touches is drawn by hand; everything else is set type.\n\nThe page is quiet and dense in the way a galley is: a reading serif for the news, a plain grotesque for the apparatus (dates, sources, navigation, counts), rules one pixel thick, and no boxes. The one rich moment on a screen is the edit itself. The opener is the masthead set as an edit: the items read are struck, the stories kept are inserted. Each story's headline is its delta, set as an edited sentence. The edition is finite and ends on the journalist's end sign; what was cut stays reachable below it, closed.\n\nThis is not a feed reader, a dashboard, or a newspaper pastiche. No card per story, no thumbnails, no tags. No cream paper, no red accent, no blackletter, no handwriting font, no small tracked monospace labels.",
+    "keyCharacteristics": [
+      "One colour, one meaning: the blue pencil draws the editor's marks and nothing else.",
+      "Marks are drawn SVG paths, positioned from measured text and in place before the first paint.",
+      "A text column with a right margin that belongs to the reader's Save. On wide screens the margin holds the editor's notes.",
+      "Two weights, 400 and 500. Inserted words are 500.",
+      "Flat. No shadows, no radii beyond a 2px focus ring and one bordered button, no cards, pills or side stripes.",
+      "One authored motion: the pencil draws the opener once per edition. Everything else that moves answers the reader."
+    ],
+    "rules": [
+      {
+        "name": "The Blue Pencil Rule",
+        "body": "Blue means the editor's hand and nothing else. Never use it for links, buttons, focus, the current tab, topics, hover states or emphasis. The focus ring is ink. Links are ink with a grey underline. The only pencil tint outside a mark is the browser's own text selection.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mark, Not Hue Rule",
+        "body": "State is a mark, never a colour. Saved is a circled \"stet\", not a blue button. Topics are plain words in the notes, not coloured labels. There is no second accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Struck Is Gone Rule",
+        "body": "A struck phrase is always gone: what it says is no longer true. The sentence must read whole and true aloud with the struck words skipped. Never strike for emphasis, and never strike words whose removal breaks the sentence that is left.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Weights Rule",
+        "body": "400 and 500 only. Inserted words are one weight heavier than their sentence (500). Nothing is 600 or heavier.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Mono Weight Rule",
+        "body": "Fragment Mono ships at 400 only, on purpose. Code inside an inserted phrase stays at 400 while the words around it are 500. Do not add a second mono weight to fix this, and do not let the browser fake one.",
+        "section": "typography"
+      },
+      {
+        "name": "The Narrow Column Hyphen Rule",
+        "body": "Hyphenation is the remedy for large text only. At the default text size nothing is hyphenated at any width from 320px up. Words may break with a hyphen only when the column is a few words wide, measured in its own em, which grows with the reader's text size: a headline from 13em, running text from 15em, the plain pages from 12em. Cut titles never hyphenate, because a hyphen before the two-line cut-off reads as a word cut in two. Code never hyphenates.",
+        "section": "typography"
+      },
+      {
+        "name": "The Headline Only Rule",
+        "body": "On a story, Save narrows the headline's first line and nothing else. The headline keeps the room with a one-line float as wide as the margin; why it matters, the notes and the opened story use the full text width below it. Save's 44px target reaches up into the space above the headline, never down over its second line. A cut item is a two-column grid: its text, then the margin with its Save.",
+        "section": "layout"
+      },
+      {
+        "name": "The Large Text Rule",
+        "body": "Each story, cut item and saved item knows its own width in ems. When the reader's text size leaves it 15em or less, the margin gives its room back: Save moves under the headline at the start of the line, the deletion sign is hidden, and on wide screens the notes return under the story.",
+        "section": "layout"
+      },
+      {
+        "name": "The Margin Notes Rule",
+        "body": "A wide screen is not a phone column with empty sides. From 1000px the apparatus sits beside the story in the notes column. The notes span the story's rows and any extra height they need goes to the last row, so they never space out the story's lines.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Proof Rule",
+        "body": "Nothing on the page is lifted off the paper. If something needs separating, use a 1px rule or space, never a shadow or a fill.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Authored Motion Rule",
+        "body": "The pencil drawing the opener is the only motion the reader did not ask for. The default state is already drawn. Nothing loops or pulses, and nothing animates on scroll.",
+        "section": "components"
+      },
+      {
+        "name": "The Before First Paint Rule",
+        "body": "Marks and saved state are decided before the first frame. The first painted state is final, except for the opener's one draw. Never ship a mark that appears, jumps or swaps after the text is visible.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do keep blue for the editor's marks only: strike, loop, caret, stet dots, circled stet, deletion sign, end sign, wordmark dots.",
+      "Do write every delta so it reads true aloud with the struck words skipped, and name the product first.",
+      "Do draw marks as SVG strokes from measured text, in place before the first paint, with the CSS printed marks as the no-script fallback only.",
+      "Do give the loop and the caret their own room, so the struck and inserted phrases never touch, on one line or across a break.",
+      "Do keep the margin in pixels (52px phone, 92px from 720px) and let Save narrow only the headline's first line on a phone.",
+      "Do move the apparatus into the notes column from 1000px, and centre the end sign over the reading column there.",
+      "Do hyphenate only when the column is narrow in its own em: a headline from 13em, running text from 15em, plain pages from 12em.",
+      "Do make every count in the cut list add up to the opener's items seen.",
+      "Do keep every target at least 44px and every time in the edition's zone."
+    ],
+    "donts": [
+      "Don't use blue for links, buttons, focus rings, active tabs, topics or emphasis.",
+      "Don't strike words that are still true, or words whose removal leaves a broken sentence.",
+      "Don't put stet dots under a saved headline; saved state is the circled stet in the margin.",
+      "Don't add a second mono weight, or let the browser fake bold.",
+      "Don't use cards, pills, chips, badges, coloured side stripes, thumbnails, tags or shadows.",
+      "Don't use a handwriting font, a rough-sketch filter, or wobble on the layout's own rules.",
+      "Don't add motion on load beyond the opener's draw, and nothing that loops or pulses.",
+      "Don't hyphenate at the default text size, and never hyphenate cut titles or code.",
+      "Don't use cream paper, a red accent, a blackletter masthead or small tracked monospace labels.",
+      "Don't use weights above 500."
+    ]
+  }
+}
