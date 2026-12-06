@@ -1,5 +1,6 @@
 # Stet
 
+[![CI](https://github.com/Abulkosim/stet/actions/workflows/ci.yml/badge.svg)](https://github.com/Abulkosim/stet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Stet is a self-hosted daily briefing for one reader who builds with AI. Once a day it reads the changelogs, release notes, blogs, feeds, posts and video channels about Claude, Codex, new models and agent tooling, and publishes up to six stories by default. Each story says what changed, why it matters and where to read the original, and each of its sentences is checked against the source text Stet fetched.
