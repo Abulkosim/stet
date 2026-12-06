@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 
 process.env.STET_DATA_DIR = mkdtempSync(join(tmpdir(), 'stet-round3-'))
 process.env.STET_ISOLATED = '1'
+import { readFileSync } from 'node:fs'
 const { makeCtx, saveStage } = await import('../src/run.ts')
 const { openDb } = await import('../src/db.ts')
 const { storeBody } = await import('../src/texts.ts')
@@ -87,13 +88,13 @@ class Scripted extends FakeWriter {
   }
 }
 let runs = 0
-async function run(cands: any[], picks: string[], a: Ans = {}, setup?: (w: Scripted) => void) {
+async function run(cands: any[], picks: string[], a: Ans = {}, setup?: (w: Scripted) => void, cutCodes: Record<string, string> = {}) {
   const w = new Scripted(a, `round3-${++runs}`)
   setup?.(w)
   const ctx = makeCtx({ now: new Date('2026-12-05T12:00:00Z'), dry: true, writer: w, verifier: w })
   saveStage(ctx, 'fulltext', { candidates: cands, fetched: cands.length, failed: 0 })
   ctx.reads = {}
-  const cuts = Object.fromEntries(cands.filter((c) => !picks.includes(c.storyId)).map((c) => [c.storyId, 'below-cut']))
+  const cuts = Object.fromEntries(cands.filter((c) => !picks.includes(c.storyId)).map((c) => [c.storyId, cutCodes[c.storyId] ?? 'below-cut']))
   saveStage(ctx, 'edit', { picks: picks.map((id) => ({ id, by: 'editor' })), cuts, duplicateOf: {}, model: 'm', cached: false, filled: 0 })
   const tally = { calls: 0, cachedCalls: 0 }
   const judged = []
@@ -595,4 +596,64 @@ test('C4: a brief keeps the tier of its fetched primary text: a no-fee caching c
   assert.ok(v.pass, JSON.stringify({ pass: v.pass, form: v.form, f: v.failures }))
   assert.ok(!/fee/.test(`${v.story!.headline} ${v.story!.whatChanged} ${v.story!.why}`), 'the written brief has no fee')
   assert.equal(out.tiers![caching.storyId].tier, 1)
+})
+
+// ======================= R1, R2 =======================
+test('R1: replaying the 2026-12-06 rank: the token-expiry requirement scored 2.55 (place 41) and still enters the pool; posts hold at most 10 places; it outranks the benchmark posts on tier', async () => {
+  const { provisionalFor, candidatePool, MAX_POSTS } = await import('../src/stages/rank.ts')
+  const fx = JSON.parse(readFileSync(new URL('./fixtures/rank-2026-12-06.json', import.meta.url), 'utf8')).clusters
+  const ctx = makeCtx({ now: new Date('2026-12-06T08:30:00Z'), dry: true })
+  const cands = fx.map((c: any, i: number) => {
+    const id = `${c.source}:fx-${i}`
+    ins.run(id, c.source, c.title, c.url, c.url, c.text, '[]', Object.keys(c.meta).length ? JSON.stringify(c.meta) : null)
+    const cand: any = { key: id, storyId: c.storyId, title: c.title, primary: id, members: [id], attached: [], versions: [], keys: [], score: c.score, signals: { firstPartySources: 1, weight: 1, hnPoints: 0, hnComments: 0, hnUrl: null, newestHoursAgo: c.newestHoursAgo, topics: [], aggregators: 0 } }
+    cand.provisional = provisionalFor(cand, ctx.sourceById)
+    return cand
+  })
+  const tokens = cands.find((c: any) => c.storyId === 'github-0cd914a3c8')
+  assert.equal(cands.indexOf(tokens), 40, 'scored below 40 others')
+  assert.deepEqual([tokens.provisional.tier, tokens.provisional.firstParty], [0, true])
+  const { head, must, posts } = candidatePool(cands, 25)
+  assert.ok(must.includes(tokens), 'admitted past the cut for its consequence')
+  assert.ok(posts <= MAX_POSTS && head.filter((c: any) => c.provisional.post && !c.provisional.firstParty).length <= MAX_POSTS)
+  assert.equal(head.length, 25)
+  const bench = head.filter((c: any) => /Artificial Analysis/.test(c.title))
+  assert.ok(bench.length && bench.every((c: any) => c.provisional.tier === 3 && c.provisional.tier > tokens.provisional.tier))
+})
+
+test('R1: end to end: a tier-3 listing holds a slot and the must-act change the editor left out ("enterprise admin") is written, verified and swapped in', async () => {
+  const listing = candidate({ title: 'Ergo 1.0 is now available in Token Pass', body: body('Token Pass', ['Amazon Ergo 1.0 is now available in Token Pass as a featured model.']) })
+  const cap = candidate({ title: 'Acme Notes adds a planner', body: body('Acme Notes') })
+  const tokens = candidate({ title: 'New Acme Apps require expiring user tokens', body: body('Acme Apps', ['Starting January 12, 2027, new Acme Apps require expiring user tokens, and apps must refresh tokens with the refresh token grant.']) })
+  const { out } = await run([listing, cap, tokens], [listing.storyId, cap.storyId], {}, undefined, { [tokens.storyId]: 'enterprise-admin' })
+  assert.deepEqual(out.swaps?.filter((x) => x.published).map((x) => [x.out, x.in]), [[listing.storyId, tokens.storyId]], JSON.stringify(out.swaps))
+  assert.equal(out.order[0], tokens.storyId)
+})
+
+test('R2: a why the verifier finds not stated ("post-quantum migration") gets one rewrite in the source\'s own terms ("migration of their own systems") and publishes', async () => {
+  const own = 'Acme brings forward the migration of their own systems to the first half of 2027.'
+  const pq = 'Acme backs the call to speed up the move to post-quantum cryptography.'
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: `${body('Acme Widget')} ${own} ${pq}` })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const added = "Acme's own post-quantum migration ends in the first half of 2027."
+  const { out } = await run([c, other], [c.storyId, other.storyId], { verdict: (s) => (/post-quantum migration/.test(s) ? 'not_stated' : 'supported') }, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode')) {
+        const { sentences: split } = await import('../src/stages/judge.ts')
+        const ws = split(r.why)
+        return { ...r, why: [added, ...ws.slice(1)].join(' '), claims: [...r.claims.filter((x: any) => !(x.field === 'why' && x.sentence === ws[0])), { field: 'why', sentence: added, text: 'T1', snippet: own }] }
+      }
+      if (/^write .*in the source's terms/.test(label ?? '')) {
+        if (!/own terms/.test(prompt)) throw new Error('the writer was not told to use the source\'s own terms')
+        return { why: `${own} ${pq}`, claims: [{ field: 'why', sentence: own, text: 'T1', snippet: own }, { field: 'why', sentence: pq, text: 'T1', snippet: pq }] }
+      }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === c.storyId)!
+  assert.equal(v.sourceTerms, 'pass', JSON.stringify({ f: v.failures, e: v.editorial?.map((x) => x.result) }))
+  assert.equal(v.pass, true)
+  assert.ok(v.story!.why.includes('migration of their own systems') && !v.story!.why.includes('post-quantum migration'))
 })

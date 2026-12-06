@@ -80,6 +80,7 @@ export interface VerifiedStory {
   failures?: TypedFailure[] // what the story failed last, when cut
   rounds: VerifyRound[]
   editorial?: EditorialRound[] // the headline-and-why rewrites
+  sourceTerms?: 'pass' | 'fact' | 'writing' | 'error' // R2: the one rewrite of a marked line or why the verifier found not stated, in the source's own terms
   refill?: { replaces: string } // a candidate written in place of a cut pick
   written?: Pick<JudgedStory, 'attempts' | 'texts' | 'subjects'> // for a refill: what the judge stage records for a pick
   rewrite: { failures: string[]; codes?: TypedFailure[]; codePass: boolean; model: string | null; evidence?: Evidence; error?: string } | null
@@ -267,6 +268,30 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
       } catch (e: any) {
         v.editorial.push({ failures: asked, model: null, cached: false, headline: s.draft.headline, why: s.draft.why, result: 'error', error: `writer-${e?.code ?? 'error'}` })
         break
+      }
+    }
+  }
+  // R2: a marked line, its struck words or a why sentence the verifier found not stated gets one
+  // targeted rewrite in the source's own terms (no added qualifier, no wider subject), with the
+  // verifier's reason, and is verified again; only a second failure cuts it
+  if (s.kind === 'fact' && s.round && !s.round.error && !s.result.codes.some((x) => FACTUAL_CODES.has(x.code) && x.code !== 'not-stated')) {
+    const bad = s.round.verdicts.filter((x) => x.verdict !== 'supported')
+    if (bad.length && bad.every((x) => x.verdict === 'not_stated' && (x.field === 'delta' || x.field === 'deltaOld' || x.field === 'why'))) {
+      const asked: TypedFailure[] = bad.map((x) => ({ code: 'source-terms', field: x.field as Field, ...(x.n ? { n: x.n } : {}), untrusted: x.reason.slice(0, 200) }))
+      const withDelta = touchesDelta(asked)
+      const shown = withDelta ? s.draft.delta.segments.map((g) => (g.t === 'del' ? `{-${g.s}-}` : g.t === 'ins' ? `{+${g.s}+}` : g.s)).join('') : deltaText(s.draft.delta)
+      const prompt = headlineWhyPrompt(inp.base, { headline: s.draft.headline, delta: shown, whatChanged: s.draft.whatChanged, why: s.draft.why, details: s.draft.details }, asked, withDelta)
+      v.editorial = v.editorial ?? []
+      try {
+        const r = await cachedComplete(ctx.writer, 'write', WRITER_SYSTEM, prompt, headlineWhySchema(withDelta), `write ${c.storyId} (in the source's terms)`, ctx.cfg.model, undefined, WRITER_SYSTEM_EARLIER)
+        if (!r.cached) out.writerCalls = (out.writerCalls ?? 0) + 1
+        const next = await check(ctx, c, inp, withHeadlineWhy(s.draft, r.output), `verify ${c.storyId} (in the source's terms)`, out, v)
+        v.editorial.push({ failures: asked, model: r.model, cached: r.cached, evidence: r.evidence, headline: next.draft.headline, why: next.draft.why, result: next.kind })
+        v.sourceTerms = next.kind
+        s = next
+      } catch (e: any) {
+        v.editorial.push({ failures: asked, model: null, cached: false, headline: s.draft.headline, why: s.draft.why, result: 'error', error: `writer-${e?.code ?? 'error'}` })
+        v.sourceTerms = 'error'
       }
     }
   }
@@ -581,13 +606,17 @@ export async function verifyStage(ctx: RunCtx) {
   const rankOf = (v: VerifiedStory) => [tierOfStory(v), datedFirst(storyText(v.story!)), v.refill ? 100 + ft.candidates.findIndex((c) => c.storyId === v.storyId) : pickIndex.get(v.storyId) ?? 50] as const
   const cmp = (a: readonly number[], b: readonly number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
   out.swaps = []
+  const REPEATS = new Set(['duplicate', 'reaction', 'roundup', 'off-topic'])
+  const mustAct = ft.candidates.filter((c) => c.eligible && !picked.has(c.storyId) && !REPEATS.has(edit.cuts[c.storyId] ?? NEUTRAL_CUT))
   const tried = new Set(out.stories.map((x) => x.storyId))
   let swaps = 0
   for (let attempt = 0; swaps < 3 && attempt < 5; attempt++) {
     const alive = out.stories.filter((x) => x.pass && x.story)
     const weak = alive.filter((v) => tierOfStory(v) === 3).sort((a, b) => cmp(rankOf(b), rankOf(a)))[0]
     if (!weak) break
-    const challengers = queue
+    // R1: a first-party change the reader must act on, or in cost, limits or access, is a
+    // challenger whatever reason the editor gave for leaving it out, unless it repeats a story
+    const challengers = [...queue, ...mustAct.filter((c) => !queue.includes(c))]
       .filter((c) => !tried.has(c.storyId) && c.binding?.evidence === 'full')
       .map((c, k) => ({ c, f: factsOf(c.storyId), k }))
       .filter((x) => x.f.tier <= 1 && x.f.firstParty)

@@ -11,7 +11,7 @@
 // A retry gets typed failure codes with a fixed rule each and the sentence's number; the draft
 // and anything the verifier wrote come back only in fields named untrusted_*.
 // Bump PROMPT_VERSION when a prompt changes, so cached answers are not reused.
-export const PROMPT_VERSION = 'p13'
+export const PROMPT_VERSION = 'p14'
 
 import { isReleaseId } from './util.ts'
 import { FAILURE_RULES, type TypedFailure } from './stages/judge.ts'

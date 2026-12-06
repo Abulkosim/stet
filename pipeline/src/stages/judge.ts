@@ -158,6 +158,7 @@ export const FAILURE_RULES = {
   'exclamation': 'No exclamation marks.',
   'topic': 'The topic must be one of the topics given.',
   'contract': 'The story breaks the edition contract.',
+  'source-terms': 'The checking model found this claim not stated in the source (its reason is the untrusted detail). Say the same claim in the source\'s own terms: no qualifier the source does not attach to it, no subject wider than the source\'s. Change nothing else.',
   'not-stated': 'The checking model found this sentence not stated in its cited text. Support it with a snippet that states it, or drop it.',
   'contradicted': 'The checking model found this sentence contradicted by its cited text. Fix it to say what the text says, or drop it.',
   'delta-not-standalone': 'The delta, read without its struck words, is the headline and must stand alone: a reader who has seen nothing else can tell who did what to what. Keep the actors (both organisations when the texts name two), the object, whose it is, and the date or number the story turns on, as the texts state them, with "preview" and the surface when the texts say so. If that does not fit with a strike, write kind "added" with one insertion and no strike.',
