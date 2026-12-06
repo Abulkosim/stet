@@ -1,24 +1,34 @@
 # Known issues
 
-State on 2026-12-06, after the thin slice. Newest findings first within each part.
+State on 2026-12-06, after the widening (X posts, videos, The rest, Settings, sending links, a schedule). Newest findings first within each part. Every review this answers is in `docs/reviews/`.
+
+## Cut
+
+- Saved across devices. It was built and reviewed twice. Codex found four ways it could lose saves (a retried removal erasing a later save, two tabs, a restored server folder emptying every device, records dropped on upgrade). A correct version needs an operation log with retry de-duplication. It was removed; saves stay on the device that made them.
 
 ## Not built yet
 
-- X posts and YouTube videos as sources. The spikes proved the routes (`spikes/x`, `spikes/youtube`); the pipeline does not use them yet.
-- "The rest" (the deeper layer to browse) and Settings (sources, topics, depth, edition time). Sources, topics and depth are files in `config/` for now.
-- A schedule. The edition is built by running `pnpm edition`; nothing runs it at the configured time.
-- Saved items live on one device. No sync.
-- Hosting. The app runs on the server's loopback address only.
-- Alerts when a source stops answering or goes quiet.
+- Following X accounts. Posts arrive through one recap feed's links and through links the reader sends.
+- Video transcripts. Videos are listed and marked "Not transcribed".
+- Alerts when a source fails. Settings shows each source's health; nothing notifies.
+- A way to reach the app from outside this machine. The deploy notes say how; nothing in the repository opens it.
+- CI. Tests run locally.
+
+## Not installed
+
+- The systemd units in `deploy/` (the app and the 15-minute tick). No edition has been built by the timer. The app has been run by hand on the server's loopback address.
 
 ## Not tested
 
-- A real phone: install on iOS and Android, touch, iOS text size, Safari. Only Chromium was driven, plus one WebKit run for first paint.
-- A real screen reader. Names and roles were checked in Chromium's accessibility tree.
-- A service-worker update across a real deploy.
-- More than one day of editions: edition numbering, the stale state and yesterday's saved stories were tested with built data, not lived.
-- The writer's timeout path and an editor outage against the real model.
-- Two tabs saving at once; storage eviction.
+- A real phone: install on iOS and Android, the share sheet, the iOS Shortcut, touch, the on-screen keyboard (emulated with a short viewport only), iOS text size, Safari. Only Chromium was driven.
+- A real screen reader. Names, roles and announcements were checked in Chromium's accessibility tree.
+- Windows High Contrast on hardware (forced colours were emulated).
+- https behind a real proxy or tunnel, and the wrong-key limit behind one. A local proxy was used in tests.
+- More than one day of editions, lived: numbering, the stale state, a settings change taking effect the next morning.
+- The timer on a real day, and the writer's timeout path and an editor outage against the real model.
+- A link sent from a phone ending up in a story. The inbox path was run end to end with two links placed by hand; both ended in the cut list.
+- Two installations at one address (the outbox's installation check has unit tests only).
+- The closing round of app fixes was not reviewed again by Codex or the impeccable reviewer; it has its unit tests and the builder's and the harness's full walk.
 
 ## Pipeline
 
@@ -45,6 +55,21 @@ Codex's final read of the edition published on 2026-12-06 said "not yet" (`docs/
 - From the third code review of the slice, still not done: texts fetched through a page fragment before the rule changed are reused; old rows with a date and no precision are treated as exact; an unanchored changelog heading corrected together with its body gets a new id; the resume check covers dated items only.
 
 ## App
+
+Final verdicts on commit e83d259: Codex on the screens, "clean enough for a first release" for The rest, Settings and Share; the impeccable re-test, "fix" with one P2 (critique 33 of 40, audit 18 of 20); Codex on the code, "fix first" on two narrow cases. A closing round answered the P2 and both cases. What is left:
+
+- Settings is heavy. Its own JavaScript is about 77 KB compressed against a 70 KB aim, and on a slow phone (4x CPU) the longest task at load is 176 to 206 ms on a quiet machine and has gone past the 250 ms budget under load.
+- A select or the zone list loads its code on first use. A click or key during that moment is replayed, but type-ahead on a select is lost until it is live.
+- The rest: the four section links at the top read as plain labels; on changelog rows the summary carries more weight than the release name; a post's title can stop mid-sentence because the source's own text does.
+- Settings: topic word previews are cut mid-word; long page titles in the sent-links list are cut at one line; small uneven gaps remain under the time and zone fields, above "Name (optional)" and below the key-help fold.
+- The app's reader and the pipeline's reader accept different things: a settings file the app calls unreadable (over 8 MiB, or a symlink) may still be read by the pipeline. The app says only that it could not read the file.
+- A request made directly to the app with a forged forwarded-host header is trusted when `HOST_HEADER` is set. The deploy notes say to set it only behind a proxy on loopback.
+- A foreground send from a stale page reaches a replaced installation before that installation refuses it; the address is disclosed to it.
+- A session file copied off the server lets an attacker test guesses of the owner key offline (slowed by scrypt). A long random key, as the deploy notes generate, makes that useless.
+- Two versions of the app on one data folder do not see each other's lock; the folder must be on a filesystem with working locks. Both are in the deploy notes, not in code.
+- The offline "this device has the key" hint can be stale after the device is signed out elsewhere: a link is kept locally and sending it later needs the key again.
+
+From the first slice, still true:
 
 - Code inside an inserted phrase is not heavier than the code around it; the mono face has one weight (amendment 18).
 - At 200% text a long code phrase that holds a hyphenated word wraps inside its own box.
