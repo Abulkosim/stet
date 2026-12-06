@@ -298,13 +298,13 @@ export function shortTitle(t: string, max = 110): string {
   return orig.length <= max ? orig : orig.slice(0, max + 1).replace(/\s+\S*$/, '') || orig.slice(0, max)
 }
 /** A7: a trim's title names the thing: a post by its first sentence that names it, anything else by its title. */
-function trimTitleFor(r: ItemRow, c: Candidate): string {
+export function trimTitleFor(r: ItemRow, c: Candidate): string {
   if (!isPost(r)) return shortTitle(c.title)
   const hints = [...new Set((c.title.match(/\b[A-Za-z][A-Za-z.]*\d[\w.]*(?:-[\w.]+)*\b/g) ?? []))]
   return postTitle(r.content_text ?? '', { max: 110, hints, linkTitle: metaOf(r).linkTitle ?? null, fallback: c.title })
 }
 /** A7: the credit a trim prints, from the item: the repository a release URL names, a guest author on a configured host. */
-function trimCredit(r: ItemRow, src: Source): string {
+export function trimCredit(r: ItemRow, src: Source): string {
   return itemCredit(r, src, cleanByline(getText(r.id)?.page_byline), itemSourceName(r, src))
 }
 /** A post's trim title: its first full sentence (shortened like any title when longer). */

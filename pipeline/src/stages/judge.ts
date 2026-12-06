@@ -143,6 +143,7 @@ export const FAILURE_RULES = {
   'headline-long': 'The headline is longer than 80 characters.',
   'post-attribution': 'The primary source is a post on X: the headline must name its author by handle, as given in untrusted_subject_names, and say what the author says or shows.',
   'attribution-repeated': 'Name the primary text\'s speaker in the marked line and at most once more; a sentence that cites the primary text needs no name. Only a sentence citing another speaker\'s text names that speaker. Rewrite the sentences that open with the same "X says" or "According to X".',
+  'story-meta': 'Write about the change, never about the story or the page: no "The story covers", "This story", "The entry". Say the thing itself.',
   'dangling-referent': 'A field\'s first sentence must stand without the marked line: never "earlier than that", "this change" or a pronoun whose thing is not in the same field. Name the thing.',
   'whatchanged-count': 'whatChanged must have 2 to 4 sentences.',
   'why-count': 'why must have 2 or 3 sentences.',
@@ -806,6 +807,10 @@ export function checkAttributionRepeats(d: StoryDraft, r: JudgeResult) {
 
 /** F5: a field's first sentence leans on a thing named only elsewhere ("earlier than that"). */
 const DANGLING = /\bthan (?:that|this|those|these)\b|\b(?:this|that) (?:same )?(?:change|update|move|deadline|plan)\b|^(?:it|this|that|these|those|they|such)\b|^the (?:\w+ )?(?:feature|change|update|release|fix|reconnect|move|migration|weakness(?:es)?|findings?|issue|problem|flag|setting)\b|\b(?:the|these) (?:\w+ )?(?:weaknesses|findings)\b|\bcalls? (?:the|this) (?:feature|change|update)\b/i
+/** C2: a noun phrase that points back at the marked line, in any sentence of what changed or the details. */
+const POINTS_BACK = /^the (?:\w+ )?(?:feature|change|update|move|migration|weakness(?:es)?|findings?)\b|\bcalls? (?:the|this) (?:feature|change|update)\b/i
+/** C3: a sentence about the story or the page rather than the change. */
+const STORY_META = /^(?:the|this) (?:story|entry|article|piece|summary|changelog entry|post)\b|\b(?:this|the) story (?:covers|is about|describes)\b|\bposted the (?:entry|changelog entry)\b/i
 /** A comparison whose other side only the marked line gives: "will finish the migration earlier." */
 const BARE_COMPARISON = /\b(?:earlier|later|sooner|faster|slower|cheaper|longer|shorter)\s*[.;]$/i
 export function checkReferents(d: StoryDraft, r: JudgeResult) {
@@ -816,8 +821,10 @@ export function checkReferents(d: StoryDraft, r: JudgeResult) {
     ss.forEach((x, k) => {
       const n = k + 1
       const t = x.trim()
-      const m = starts.includes(n) ? t.match(DANGLING) : null
-      if (m) return fail(r, 'dangling-referent', `the first sentence of ${field}${field === 'details' ? ' item' : ''} leans on something not in it ("${m[0]}"): "${clip(t)}"`, { field, n, untrusted: m[0] })
+      const meta = t.match(STORY_META)
+      if (meta) return fail(r, 'story-meta', `${field} sentence ${n} talks about the story, not the change ("${meta[0]}"): "${clip(t)}"`, { field, n, untrusted: meta[0] })
+      const m = starts.includes(n) ? t.match(DANGLING) : field !== 'why' ? t.match(POINTS_BACK) : null
+      if (m) return fail(r, 'dangling-referent', `${starts.includes(n) ? `the first sentence of ${field}${field === 'details' ? ' item' : ''}` : `${field} sentence ${n}`} leans on something not in it ("${m[0]}"): "${clip(t)}"`, { field, n, untrusted: m[0] })
       // a comparison whose other side only the marked line gives, anywhere in the field
       const c = t.match(BARE_COMPARISON) ?? t.match(/\bthan (?:that|this|those|these)\b/i)
       if (c) fail(r, 'dangling-referent', `${field} says "${clip(t)}" and leaves what it is compared with to the marked line`, { field, n, untrusted: c[0] })

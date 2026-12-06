@@ -236,14 +236,15 @@ export async function settleStory(ctx: RunCtx, c: BoundCandidate, inp: StoryInpu
   // F5: a sentence of what changed or the details that leans on the marked line is cut, not the
   // story (the marked line already says it); a first sentence of why goes to the loop below
   if (s.kind === 'writing') {
-    const lean = s.codes.filter((x) => x.code === 'dangling-referent' && (x.field === 'whatChanged' || x.field === 'details') && x.n)
+    // C3: a sentence about the story itself ("The story covers ...") goes the same way, in why too
+    const lean = s.codes.filter((x) => !!x.n && ((x.code === 'dangling-referent' && (x.field === 'whatChanged' || x.field === 'details')) || (x.code === 'story-meta' && (x.field === 'whatChanged' || x.field === 'details' || x.field === 'why'))))
     const rest = s.codes.filter((x) => !lean.includes(x))
     if (lean.length && rest.every((x) => !!x.field && LOOP_FIELDS.has(x.field))) {
       const d = dropSentences(s.draft, lean.map((x) => ({ field: x.field!, n: x.n! })))
       if (splitSentences(d.whatChanged).length && splitSentences(d.why).length) {
         const brief = !fitsFull(d)
         const next = await check(ctx, c, brief ? { ...inp, jctx: { ...inp.jctx, brief: true } } : inp, brief ? briefForm(d) : d, `verify ${c.storyId} (sentences that lean on the marked line cut)`, out, v)
-        v.pruned = { removed: lean.map((x) => ({ field: x.field!, n: x.n!, verdict: 'dangling-referent' })), form: brief ? 'brief' : 'full', result: next.kind }
+        v.pruned = { removed: lean.map((x) => ({ field: x.field!, n: x.n!, verdict: x.code })), form: brief ? 'brief' : 'full', result: next.kind }
         if (brief && next.kind === 'pass') v.form = 'brief'
         s = next
       }
@@ -571,6 +572,9 @@ export async function verifyStage(ctx: RunCtx) {
   }
   const tierOfStory = (v: VerifiedStory) => {
     const f = factsOf(v.storyId)
+    // a brief is the short form of the change: its tier is the fetched primary text's (C4)
+    const brief = v.form === 'brief' || v.brief?.result === 'pass' || !(v.story!.details ?? []).length
+    if (brief) return f.tier
     // the consequence the reader is told: the marked line, what changed and why it matters
     return consequenceTier(`${storyText(v.story!)} ${v.story!.why ?? ''}`, { firstParty: f.firstParty, relay: f.relay })
   }

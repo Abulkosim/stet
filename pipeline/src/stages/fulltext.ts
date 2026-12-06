@@ -27,7 +27,7 @@ export interface FullTextOut {
 export { primaryProblem, type PrimaryCut } from '../story.ts'
 import { primaryProblem } from '../story.ts'
 
-export async function fulltextStage(ctx: RunCtx) {
+export async function fulltextStage(ctx: RunCtx, read: typeof ensureText = ensureText) {
   const rank = loadStage<RankOut>(ctx, 'rank')
   let fetched = 0
   let failed = 0
@@ -38,7 +38,7 @@ export async function fulltextStage(ctx: RunCtx) {
     await Promise.all(
       ids.map(async (id) => {
         const r = getItem(id)!
-        recs[id] = await ensureText(r, ctx.sourceById.get(r.source_id)!, ctx.now)
+        recs[id] = await read(r, ctx.sourceById.get(r.source_id)!, ctx.now)
         if (recs[id].ok) fetched++
         else failed++
       }),
@@ -64,7 +64,7 @@ export async function fulltextStage(ctx: RunCtx) {
     let attached = c.attached
     let originTitle: string | null = null
     if (!reason) {
-      const o = await originOf(ctx, getItem(primary)!, recs[primary])
+      const o = await originOf(ctx, getItem(primary)!, recs[primary], read)
       if (o) {
         recs[o.id] = o.rec
         attached = [primary, ...c.attached.filter((a) => a !== primary)]
@@ -111,7 +111,7 @@ const ORIGIN_LINK = /^https:\/\/(arxiv\.org\/(abs|pdf)\/|openreview\.net\/forum|
 const NOT_ORIGIN = /(^https?:\/\/(www\.)?(x|twitter|youtube|youtu|t|bit|buff)\.(com|be|co|ly)\/)|\.(png|jpe?g|gif|mp4)(\?|$)/i
 
 /** F4: the linked page of the work a relay post reports, read in full, as an item of its own. */
-async function originOf(ctx: RunCtx, r: ItemRow, rec: TextRec | undefined): Promise<{ id: string; rec: TextRec } | null> {
+export async function originOf(ctx: RunCtx, r: ItemRow, rec: TextRec | undefined, read: typeof ensureText = ensureText): Promise<{ id: string; rec: TextRec } | null> {
   const src = ctx.sourceById.get(r.source_id)
   if (!isPost(r) || !isRelay(r, src, readText(rec))) return null
   const parse = (raw: string | null | undefined) => {
@@ -142,7 +142,7 @@ async function originOf(ctx: RunCtx, r: ItemRow, rec: TextRec | undefined): Prom
   }
   const osrc = ctx.sourceById.get(row.source_id)
   if (!osrc) return null
-  const got = await ensureText(row, osrc, ctx.now)
+  const got = await read(row, osrc, ctx.now)
   if (!got.ok || got.evidence !== 'full' || got.chars < MIN_PRIMARY_CHARS) return null
   if (row.source_id === 'origin') {
     // the page names itself: its title and its site, never the post's

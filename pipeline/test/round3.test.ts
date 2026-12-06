@@ -512,3 +512,87 @@ test('F5 (after live run 5): a detail or a later sentence of what changed that l
   assert.ok(v.pruned?.removed.some((x) => x.verdict === 'dangling-referent'), JSON.stringify(v.pruned))
   assert.ok(!v.story!.details.some((x) => x.startsWith('The weaknesses')))
 })
+
+// ======================= closing run (C1 to C4) =======================
+test('C1 / F4: a relay post\'s linked paper leads: the candidate and its trim carry the paper\'s own title, credited to its authors, never "arXiv.org"', async () => {
+  const { fulltextStage } = await import('../src/stages/fulltext.ts')
+  const { getText } = await import('../src/texts.ts')
+  const { trimTitleFor, trimCredit } = await import('../src/stages/publish.ts')
+  const { ORIGIN_SOURCE } = await import('../src/config.ts')
+  const paperUrl = 'https://arxiv.org/abs/2699.00042'
+  const relay = post('omarsar0', 'elvis', 'Keep your harnesses simple, folks', 'Keep your harnesses simple, folks. New paper: the team found that Claude Code cost 2.1x as much as Pi on Terminal-Bench, with the same success rate.')
+  db.prepare('UPDATE items SET links = ? WHERE id = ?').run(JSON.stringify([paperUrl]), relay.primary)
+  const ctx = makeCtx({ now: new Date('2026-12-05T12:00:00Z'), dry: true })
+  saveStage(ctx, 'rank', { candidates: [relay], rest: [] })
+  const paper = 'We ran eight models in three coding-agent harnesses on SWE-bench Lite and Terminal-Bench. '.repeat(6)
+  const read = async (r: any, src: any, now: Date) => {
+    if (!r.id.startsWith('origin:')) return getText(r.id)!
+    const b = storeBody(paper)
+    return { item_id: r.id, url: r.url, resolved_from: null, media_meta: null, ok: 1, method: 'readability', reason: null, chars: paper.length, file: b.file, digest: b.digest, evidence: 'full', content_hash: null, page_title: 'HarnessTax: How Much Does the Harness Matter for Coding Agents?', page_date: null, page_site: 'arXiv.org', page_byline: 'Melissa Z. Pan, Shuo Yang and others', links: '[]', fetched_at: now.toISOString() } as any
+  }
+  const ftOut: any = await fulltextStage(ctx, read)
+  const c = ftOut.out.candidates[0]
+  const { getItem } = await import('../src/items.ts')
+  assert.match(c.primary, /^origin:/)
+  assert.equal(c.title, 'HarnessTax: How Much Does the Harness Matter for Coding Agents?')
+  assert.deepEqual(c.attached, [relay.primary])
+  const row = getItem(c.primary)!
+  assert.equal(trimTitleFor(row, c), 'HarnessTax: How Much Does the Harness Matter for Coding Agents?')
+  assert.equal(trimCredit(row, ORIGIN_SOURCE), 'Melissa Z. Pan, Shuo Yang and others')
+})
+
+test('C2/C3: any sentence of what changed or the details that points back at the marked line, and any sentence about the story itself, fails in code with its number', () => {
+  const r: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'VS Code v1.145 through v1.148 shipped in November 2026. The feature is called Browser Use, and it works with signed-in sessions.', why: 'Agents can check navigation. The story covers four releases.', details: ['Install the extension first.', 'The entry lists Node.js 22 as required.'] } as any, r)
+  assert.deepEqual(r.codes.map((c: any) => [c.code, c.field, c.n]), [['dangling-referent', 'whatChanged', 2], ['story-meta', 'why', 2], ['story-meta', 'details', 2]])
+  const ok: any = { failures: [], codes: [], flags: [] }
+  checkReferents({ whatChanged: 'In opencode 2.4.5, tools stay listed while a server is down. The release also fixes reconnect problems. It drops servers that are gone.', why: 'New sessions start with the saved tool list. Retries skip a server that is gone.', details: [] } as any, ok)
+  assert.deepEqual(ok.codes, [])
+})
+
+test('C2/C3: the sentence is cut and the story kept: "The feature is called ..." in what changed and "The story covers ..." in why', async () => {
+  const c = candidate({ title: 'Acme Widget adds offline mode', body: `${body('Acme Widget')} The feature is called Offline Shelf in the settings. The story covers Acme Widget 4.1 and 4.2.` })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  const { out } = await run([c, other], [c.storyId, other.storyId], {}, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Acme Widget adds offline mode')) {
+        const o = structuredClone(r)
+        const a = 'The feature is called Offline Shelf in the settings.'
+        const b = 'The story covers Acme Widget 4.1 and 4.2.'
+        o.whatChanged = `${o.whatChanged} ${a}`
+        o.why = `${o.why} ${b}`
+        o.claims = [...o.claims, { field: 'whatChanged', sentence: a, text: 'T1', snippet: a }, { field: 'why', sentence: b, text: 'T1', snippet: b }]
+        return o
+      }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === c.storyId)!
+  assert.equal(v.pass, true, JSON.stringify(v.failures))
+  assert.deepEqual(v.pruned?.removed.map((x) => x.verdict).sort(), ['dangling-referent', 'story-meta'])
+  assert.ok(!/The feature is called|The story covers/.test(`${v.story!.whatChanged} ${v.story!.why}`))
+})
+
+test('C4: a brief keeps the tier of its fetched primary text: a no-fee caching change stays tier 1 when the brief drops the fee', async () => {
+  const caching = candidate({ title: 'Durable implicit caching for Acme 4', body: 'Acme 4 models can now store evicted implicit cache prefixes on SSD for up to 12 hours to increase cache hit rates, at no extra storage fee. Projects with a zero data retention exception remain on in-memory caching. The prefixes are kept in encrypted durable storage. Acme posted the change on December 4.' })
+  const other = candidate({ title: 'Beta Notes adds a planner', body: body('Beta Notes') })
+  // the writer only ever manages the short form, and leaves the fee out of it
+  const { out } = await run([caching, other], [caching.storyId, other.storyId], {}, (w) => {
+    const orig = w.complete.bind(w)
+    w.complete = async (system: string, prompt: string, schema: any, label?: string) => {
+      const r: any = await orig(system, prompt, schema, label)
+      if (schema.properties.topic && prompt.includes('Durable implicit caching for Acme 4')) {
+        const a = 'The prefixes are kept in encrypted durable storage.'
+        const b = 'Projects with a zero data retention exception remain on in-memory caching.'
+        return { ...r, whatChanged: a, why: b, details: [], claims: [...r.claims.filter((c: any) => c.field !== 'whatChanged' && c.field !== 'why' && c.field !== 'details'), { field: 'whatChanged', sentence: a, text: 'T1', snippet: a }, { field: 'why', sentence: b, text: 'T1', snippet: b }] }
+      }
+      return r
+    }
+  })
+  const v = out.stories.find((s) => s.storyId === caching.storyId)!
+  assert.ok(v.pass, JSON.stringify({ pass: v.pass, form: v.form, f: v.failures }))
+  assert.ok(!/fee/.test(`${v.story!.headline} ${v.story!.whatChanged} ${v.story!.why}`), 'the written brief has no fee')
+  assert.equal(out.tiers![caching.storyId].tier, 1)
+})
