@@ -12,7 +12,7 @@ State on 2026-12-06, after the widening (X posts, videos, The rest, Settings, se
 - Video transcripts. Videos are listed and marked "Not transcribed".
 - Alerts when a source fails. Settings shows each source's health; nothing notifies.
 - A way to reach the app from outside this machine. The deploy notes say how; nothing in the repository opens it.
-- CI. Tests run locally.
+- The browser walk in CI. CI checks types, runs the unit tests, builds the app and runs the server tests; the walk runs locally.
 
 ## Not installed
 
