@@ -133,6 +133,14 @@ Upgrading from one `stet.env`: copy its lines into the two files as above, `rm
 After an upgrade that changes how devices are remembered, each device enters the owner key once
 more (Settings, This device).
 
+Stop every running copy of the app before starting a new version on the same data folder,
+including one started by hand (`ss -ltnp | grep node`). Two versions do not always see each
+other's lock, and both would write `data/reader/`.
+
+`data/reader/` must be on a local filesystem with working file locks (ext4, xfs, btrfs, APFS).
+The one-writer rule rests on a lock the kernel holds; a network share that ignores locks would
+let two processes write.
+
 ## Reaching it from another device
 
 The unit listens on 127.0.0.1 and answers only requests made to a host it was told about. A
@@ -148,6 +156,10 @@ the app the address people type:
   https for anything that is not this machine or a private network you trust.
 - Set `ADDRESS_HEADER` and `XFF_DEPTH` to what the proxy in front really sends. The proxy
   must overwrite that header, not pass along what a visitor sent.
+- Set `HOST_HEADER` only when a proxy rewrites Host, and only while the app listens on
+  loopback behind that proxy. On a listener visitors can reach directly, that header would let
+  them name the host themselves.
+- List a host under one scheme only. `http://name` and `https://name` together are ambiguous.
 
 Nothing in this repository opens the app to the internet; that step is yours.
 
