@@ -23,6 +23,7 @@ State on 2026-12-06, after the thin slice. Newest findings first within each par
 ## Pipeline
 
 - Editorial quality varies by run. The checks stop false and unsupported sentences; they do not make a headline good. On 2026-12-06 the lead read "Anthropic targets the first half of 2027 for migrating its own systems" and did not name post-quantum cryptography.
+- Opening a story can repeat a fact the headline and summary already gave before adding the next one.
 - Strict checks cost stories. In the last run two picks were cut after a rewrite failed the fact check, and their slots were refilled from lower-ranked candidates.
 - A prompt change invalidates cached drafts, so the next run pays for every story again (about $3 at list price; a normal day is about $1 to $2, a rerun is free).
 - Thirteen of thirty cut reasons say "below the cut on substance". A more specific reason is shown only when a check confirms it from the item's own text.
@@ -36,6 +37,9 @@ State on 2026-12-06, after the thin slice. Newest findings first within each par
 - Code inside an inserted phrase is not heavier than the code around it; the mono face has one weight (amendment 18).
 - At 200% text a long code phrase that holds a hyphenated word wraps inside its own box.
 - Without JavaScript a cut-off title in the cut list shows no outbound arrow.
-- Headline names for assistive tech are set with `aria-label`; a screen reader in browse mode may read the visible text with its "was" and "now" labels instead.
+- Headline names for assistive tech are right, but the visible text inside a headline runs two words together in Chromium's accessibility tree ("Claude Codeends"). A screen reader that reads the text and not the name may say it that way. Not checked with a real screen reader.
+- The opener's draw can stutter once on a slow device: a start-up task of about 60 ms sometimes overlaps it.
+- The circled "stet" does not say on Today that pressing it again removes the save; only its hover hint and its name for assistive tech do.
+- On wide screens the source and timing notes are small (14 px) for what they carry.
 - The raw HTML of Today is about 135 KB (23 KB over the wire); the closed cut list is the largest part.
 - `impeccable doctor` reports DESIGN.md as long enough that agents get a map of it first. Its fix moves the file aside and was not run.

@@ -26,3 +26,17 @@ Measured: contrast light 16.41 / 9.34 / 6.31 / 5.66 / pencil 6.47; dark 14.49 / 
 - DESIGN.md's type scale misses 7 font sizes the stylesheet uses.
 
 Not tested: real iOS Safari, iOS text size, install, a real screen reader, touch, storage eviction, two tabs saving at once.
+
+## Re-test on the next build (same reviewer, same day)
+
+Disposition: pass. No P0, P1 or P2 left. Critique 30/40, audit 16/20, detector 0 findings on source and pages.
+
+R1 to R7, R9 to R11, R14, R15 fixed. R13 accepted (amendment 18). R8 partly: in 2 of 3 runs a 55 to 68 ms task still overlaps the opener's draw. R12 partly: the fix let short code break at its hyphen at default text size between 410 and 580 px wide.
+
+New findings, all P3:
+
+1. `web/src/app.css:216`. "llama-server." splits at its hyphen at default size, 410 to 580 px wide. Fixed by the harness after this re-test.
+2. `DeltaLine.svelte:13`, `Opener.svelte:23`. Heading names are right, but the visible text inside still runs words together in Chromium's accessibility tree ("Claude Codeends"). Open.
+3. `marks/dom.ts`. The opener draw can start before the app's start-up code has finished. Open.
+4. `RunningHead.svelte:7`. The skip link says "Skip to the edition" on pages with no edition. Fixed by the harness.
+5. An unbreakable 60-letter source name overflows at 200% text. Fixed by the harness.
