@@ -21,6 +21,7 @@ import { gzipSync, brotliCompressSync } from 'node:zlib';
 import http from 'node:http';
 import type { Browser, BrowserContext, Page, Route } from 'playwright-core';
 import { launch } from './browser.ts';
+import { fragmentProblems } from './fragment.ts';
 import { validateEdition, deltaText } from '../../shared/edition.ts';
 import { validateManifest, MANIFEST_SCHEMA } from '../../shared/manifest.ts';
 import { createHash } from 'node:crypto';
@@ -32,7 +33,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
 const want = (name: string) => !only.length || only.some((o) => name.startsWith(o));
 
-const WIDTHS = [320, 390, 1280, 1600] as const;
+const WIDTHS = [320, 390, 768, 1280, 1600] as const;
 const SCHEMES = ['light', 'dark'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
@@ -104,10 +105,11 @@ const broken = structuredClone(fresh);
 broken.stories[0].delta.segments = broken.stories[0].delta.segments.filter((g: { t: string }) => g.t !== 'del');
 broken.counts.kept = 7;
 broken.__broken = true;
-// every kind of delta, with stet dots and a lone strike
+// every kind of delta, with stet dots and a lone strike (tests/fixtures/kinds.json, written by make-fixture.ts)
 const kinds = structuredClone(fresh);
-kinds.stories[3].delta = { kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 drops ' }, { t: 'del', s: 'the old cloud prompt' }, { t: 'text', s: '.' }] };
-kinds.stories[4].delta = { kind: 'stands', segments: [{ t: 'text', s: "Alibaba's Qwen4-35B-A3B " }, { t: 'keep', s: 'stays under Apache 2.0' }, { t: 'text', s: ', like the Qwen models before it.' }] };
+const kindDeltas: Record<string, Ed> = JSON.parse(readFileSync(join(web, 'tests/fixtures/kinds.json'), 'utf8')).stories;
+for (const st of kinds.stories) if (kindDeltas[st.id]) st.delta = kindDeltas[st.id];
+const REMOVED_ID = `#${Object.keys(kindDeltas).find((k) => kindDeltas[k].kind === 'removed')}`;
 // the next day's edition: a different number, without the stories saved the day before
 const next = structuredClone(fresh);
 next.number = 2;
@@ -120,13 +122,14 @@ next.counts.merged += 3;
 const long = structuredClone(fresh);
 {
   const reasons = ['minor update', 'ranked below the stories kept', 'outside the topics', 'roundup of older news', 'duplicate of a story above'];
+  // the first reason is shared by more than eight rows, as "below the cut on substance" is in the pipeline's editions
   const extra = Array.from({ length: 16 }, (_, i) => ({
     id: `trim-long-${i}`,
     title: [`Vercel AI Gateway adds model fallbacks for region ${i}`, `uv 0.13.${i}`, `Hugging Face Spaces gets persistent storage tier ${i}`, `LangGraph Platform: cron jobs for long-running agents, part ${i}`][i % 4],
     source: ['Vercel blog + changelog', 'astral-sh/uv releases', 'Hugging Face blog', 'LangChain blog'][i % 4],
     kind: 'post',
     url: `https://example.com/long/${i}`,
-    why: reasons[i % reasons.length],
+    why: i < 8 ? reasons[0] : reasons[i % reasons.length],
   }));
   long.trims = [...long.trims.map((t: Ed, i: number) => ({ ...t, why: i % 3 ? reasons[i % reasons.length] : t.why })), ...extra];
   long.counts.cut = long.trims.length + long.counts.routine;
@@ -147,6 +150,7 @@ const dirs = {
 // the pipeline's data folder; STET_WALK_REAL points the walk at another one laid out the same way
 const realDir = resolve(process.env.STET_WALK_REAL ?? resolve(web, '../data'));
 const realManifest = join(realDir, 'editions/manifest.json');
+let realEdition: Ed = null;
 
 // ------------------------------------------------------------------ server
 
@@ -207,7 +211,7 @@ const INIT = () => {
 
 async function context(browser: Browser, width: number, scheme: Scheme, opts: { js?: boolean; motion?: boolean; init?: () => void } = {}) {
   const ctx = await browser.newContext({
-    viewport: { width, height: width < 700 ? 844 : 900 },
+    viewport: { width, height: width < 700 ? 844 : width < 1000 ? 1024 : 900 },
     deviceScaleFactor: width < 700 ? 2 : 1,
     colorScheme: scheme,
     reducedMotion: opts.motion ? 'no-preference' : 'reduce',
@@ -286,6 +290,13 @@ const MARKS = () => {
   let count = 0;
   let gaps = 0;
   let minGap = Infinity;
+  /** How far a character's ink rises above the baseline, in its element's font. */
+  const ctx2 = document.createElement('canvas').getContext('2d')!;
+  const inkAscent = (el: Element, ch: string) => {
+    const cs = getComputedStyle(el);
+    ctx2.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return ctx2.measureText(ch).actualBoundingBoxAscent;
+  };
   /** The first visible character after a struck phrase, in the same block. */
   const afterText = (host: Element, del: Element) => {
     const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
@@ -301,14 +312,27 @@ const MARKS = () => {
     }
     return '';
   };
-  /** The baseline of an element's last line, in the coordinates of its block. */
-  const baseline = (el: Element) => {
-    const probe = document.createElement('i');
-    probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
-    el.append(probe);
-    const y = probe.getBoundingClientRect().top - el.closest('[data-marks]')!.getBoundingClientRect().top;
-    probe.remove();
-    return y;
+  /** Distance from the top of a line's text box to its baseline, in an element's font. */
+  const ascentOf = (el: Element) => {
+    const cs = getComputedStyle(el);
+    const box = document.createElement('div');
+    box.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap;font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const span = document.createElement('span');
+    const foot = document.createElement('i');
+    foot.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+    span.append('x', foot);
+    box.append(span);
+    document.body.append(box);
+    const a = foot.getBoundingClientRect().top - span.getBoundingClientRect().top;
+    box.remove();
+    return a;
+  };
+  /** The baseline of an element's last line (or its first), in the coordinates of its block. */
+  const baseline = (el: Element, first = false) => {
+    const o = el.closest('[data-marks]')!.getBoundingClientRect();
+    const ls = lines(el, o);
+    const l = first ? ls[0] : ls[ls.length - 1];
+    return l.top + ascentOf(el);
   };
   for (const host of document.querySelectorAll<HTMLElement>('[data-marks]')) {
     const name = host.id || host.className;
@@ -349,7 +373,8 @@ const MARKS = () => {
           problems.push(`${name}: a struck line has no strike`);
           continue;
         }
-        if (b.x > l.left + 1 || b.x < l.left - fs * 0.25) problems.push(`${name}: strike starts at ${r(b.x)}, words at ${r(l.left)}`);
+        // review N8: the strike starts at the first struck letter, not in the space before it
+        if (b.x > l.left + fs * 0.05 + 0.5 || b.x < l.left - fs * 0.02 - 0.5) problems.push(`${name}: strike starts at ${b.x.toFixed(1)}, words at ${l.left.toFixed(1)} (${((b.x - l.left) / fs).toFixed(2)} em)`);
         if (b.x + b.width < l.right - 1 || b.x + b.width > l.right + fs * 0.7) problems.push(`${name}: strike ends at ${r(b.x + b.width)}, words at ${r(l.right)}`);
         const bottom = b.y + b.height;
         if (bottom < l.top + (l.bottom - l.top) * 0.3 || bottom > l.bottom) problems.push(`${name}: strike at y ${r(bottom)} is off the line ${r(l.top)}-${r(l.bottom)}`);
@@ -361,13 +386,17 @@ const MARKS = () => {
       const gap = Math.max(1.5, fs * 0.06);
       // a full stop or comma sits low, under the loop: it must clear the loop from below
       const ch = after ? afterText(host, del) : '';
-      if (loop && after && sameLine(after, loop) && after.mark !== del && (ch === '.' || ch === ',')) {
+      if (loop && after && sameLine(after, loop) && after.mark !== del && /[.,;:!?]/.test(ch)) {
+        // the punctuation's own ink, measured in its font: the loop is clear of it, above or beside
         const base = baseline(del);
-        const top = base - fs * 0.16; // the top of a full stop or comma, generously
-        const d = top - loop.bottom;
+        const top = base - inkAscent(del, ch);
+        const dv = top - loop.bottom;
+        const dh = after.left - loop.right;
+        const d = Math.max(dv, dh);
+        const need = Math.max(gap, fs * 0.08);
         gaps++;
         minGap = Math.min(minGap, d / fs);
-        if (d < gap) problems.push(`${name}: the loop is ${d.toFixed(1)}px above the "${ch}" after it (needs ${gap.toFixed(1)})`);
+        if (d < need) problems.push(`${name}: the loop is ${dv.toFixed(1)}px above and ${dh.toFixed(1)}px beside the "${ch}" after it (needs ${need.toFixed(1)})`);
       } else if (loop && after && sameLine(after, loop) && after.mark !== del) {
         const d = after.left - loop.right;
         gaps++;
@@ -386,8 +415,11 @@ const MARKS = () => {
       const fs = parseFloat(getComputedStyle(ins).fontSize);
       const cx = (c.left + c.right) / 2;
       if (cx < first.left - fs * 0.6 || cx > first.left + fs * 0.1) problems.push(`${name}: caret at x ${r(cx)}, insert starts at ${r(first.left)}`);
-      const h = first.bottom - first.top;
-      if (c.raw.y < first.top + h * 0.5 || c.raw.y > first.bottom) problems.push(`${name}: caret apex at y ${r(c.raw.y)} is not on the baseline of ${r(first.top)}-${r(first.bottom)}`);
+      // raised so it reads as attached to the first inserted word: the apex above the
+      // baseline, the legs ending in the descender room (review, pencil precision)
+      const base = baseline(ins, true);
+      if (c.raw.y > base - fs * 0.12 + 0.5 || c.raw.y < base - fs * 0.3) problems.push(`${name}: caret apex ${((base - c.raw.y) / fs).toFixed(2)} em above the baseline (wants 0.12 to 0.3)`);
+      if (c.raw.y + c.raw.height > base + fs * 0.25 + 0.5) problems.push(`${name}: caret legs reach ${((c.raw.y + c.raw.height - base) / fs).toFixed(2)} em below the baseline`);
       const gap = Math.max(1.5, fs * 0.06);
       // caret clear of the first inserted letter
       const fi = g.findIndex((x) => x.mark === ins);
@@ -398,8 +430,14 @@ const MARKS = () => {
         minGap = Math.min(minGap, d / fs);
         if (d < gap) problems.push(`${name}: the caret is ${d.toFixed(1)}px from the first inserted letter`);
       }
-      // the letter before the insert, struck or not, is clear of the caret
+      // review N9: an insert that starts a line keeps the text edge; its caret hangs in the gutter
       const prev = g[fi - 1];
+      if (firstGlyph && (!prev || !sameLine(prev, firstGlyph))) {
+        const edge = parseFloat(getComputedStyle(host).paddingLeft) || 0;
+        if (Math.abs(firstGlyph.left - edge) > 1) problems.push(`${name}: an insert that starts a line is set in by ${(firstGlyph.left - edge).toFixed(1)}px from the text edge`);
+        if (o.left + c.left < 0) problems.push(`${name}: the caret hangs off the screen`);
+      }
+      // the letter before the insert, struck or not, is clear of the caret
       if (prev && firstGlyph && sameLine(prev, firstGlyph)) {
         const d = c.left - prev.right;
         gaps++;
@@ -431,6 +469,17 @@ const MARKS = () => {
         }
         if (d.left < l.left - fs * 0.3 || d.right > l.right + fs * 0.3) problems.push(`${name}: stet dots ${r(d.left)}-${r(d.right)} are not under ${r(l.left)}-${r(l.right)}`);
         if (d.top < l.bottom - fs * 0.6 || d.top > l.bottom + fs * 0.4) problems.push(`${name}: stet dots at y ${r(d.top)} are not under the line ending ${r(l.bottom)}`);
+        // a proofreader's dots: round, spaced, under the words; not a dotted underline
+        // one row of dots per line that stands, under that line's baseline
+        const path = svg.querySelectorAll<SVGPathElement>('path.dots')[ki - 1];
+        const xs = [...(path.getAttribute('d') ?? '').matchAll(/M([\d.-]+) ([\d.-]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+        const base = l.top + ascentOf(keep);
+        if (xs.some(([, y]) => y < base + fs * 0.18)) problems.push(`${name}: stet dots sit on the baseline, like an underline`);
+        const steps = xs.slice(1).map(([x], i) => (x - xs[i][0]) / fs);
+        const sw = parseFloat(path.getAttribute('stroke-width') ?? '0') / fs;
+        if (steps.some((st) => st < 0.45 || st > 0.85)) problems.push(`${name}: stet dots ${steps.map((x) => x.toFixed(2)).join(', ')} em apart (wants 0.45 to 0.85)`);
+        if (sw < 0.1) problems.push(`${name}: stet dots ${sw.toFixed(3)} em across, specks rather than dots`);
+        if (getComputedStyle(path).stroke !== getComputedStyle(svg).stroke) problems.push(`${name}: stet dots not in pencil`);
       }
     }
     if (ki !== dots.length) problems.push(`${name}: ${dots.length} rows of dots for ${ki} standing lines`);
@@ -578,6 +627,177 @@ const OUTBOUND = () => {
   return { n, out };
 };
 
+/**
+ * Lines of text that sit on each other (review N1: a selector too broad set a source name
+ * over itself). In each block, two pieces of text on different lines that share columns
+ * must not share more than a quarter of their height.
+ */
+const OVERLAP = () => {
+  const out: string[] = [];
+  const rg = document.createRange();
+  for (const b of document.querySelectorAll<HTMLElement>('.sources li, .notes > p, .trim, .edition-line, .saved-head, .cut-intro, .account, .runhead, .end, .more-body > p, .facts li, .state > p, .why, .group-why, .notice')) {
+    if (!b.getClientRects().length) continue;
+    const rects: DOMRect[] = [];
+    const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      if (!t.data.trim() || t.parentElement?.closest('.vh, [hidden], svg')) continue;
+      rg.selectNodeContents(t);
+      // the lines a cut-off title hides are not on screen
+      const clip = t.parentElement?.closest('.trim-title')?.getBoundingClientRect();
+      rects.push(...[...rg.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5 && !(clip && x.top >= clip.bottom - 1)));
+    }
+    for (let i = 0; i < rects.length; i++)
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i], c = rects[j];
+        const h = Math.min(a.height, c.height);
+        const cross = Math.min(a.right, c.right) - Math.max(a.left, c.left);
+        const shared = Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top);
+        const apart = Math.abs((a.top + a.bottom) / 2 - (c.top + c.bottom) / 2) > h * 0.3;
+        if (cross > 1 && apart && shared > h * 0.25) {
+          out.push(`${b.className || b.tagName}: "${b.textContent?.trim().slice(0, 30)}" lines overlap by ${Math.round(shared)}px`);
+          i = rects.length;
+          break;
+        }
+      }
+  }
+  return out;
+};
+
+/** Review N11: a number set by the app and the word after it are on one line. */
+const NUMBERS = () => {
+  const out: string[] = [];
+  const rg = document.createRange();
+  for (const b of document.querySelectorAll<HTMLElement>('.tally, .edition-line, .cut > summary, .cut-intro, .account, .saved-head, .end-cut, .sources li > span, .noise-note, .more > summary, .group-why, .notice, .show-more')) {
+    if (!b.getClientRects().length) continue;
+    const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh, code')) continue;
+      for (const m of t.data.matchAll(/\d(\s+)\p{L}/gu)) {
+        const at = (i: number) => {
+          rg.setStart(t!, i);
+          rg.setEnd(t!, i + 1);
+          return rg.getBoundingClientRect();
+        };
+        const d = at(m.index!);
+        const w = at(m.index! + 1 + m[1].length);
+        if (!d.width || !w.width) continue;
+        if (Math.abs((d.top + d.bottom) / 2 - (w.top + w.bottom) / 2) > d.height / 2) out.push(`"${t.data.slice(Math.max(0, m.index! - 6), m.index! + 12)}" breaks after the number (${b.className})`);
+      }
+    }
+  }
+  return out;
+};
+
+/** Review N3: the wordmark's link is the wordmark, not the width of the column; it never takes in the date. */
+const WORDMARK = () => {
+  const a = document.querySelector<HTMLElement>('.wordmark');
+  if (!a) return null;
+  const r = a.getBoundingClientRect();
+  const word = a.querySelector('span')!.getBoundingClientRect();
+  const date = document.querySelector('.runhead-date')?.getBoundingClientRect();
+  const meets = !!date && !(r.right <= date.left || date.right <= r.left || r.bottom <= date.top || date.bottom <= r.top);
+  return { width: Math.round(r.width), word: Math.round(word.width), meets };
+};
+
+/**
+ * Review N10: no hole at the end of a headline's first line. The first word of the second
+ * line (up to its next space) would not have fit at the end of the first, beside Save.
+ */
+const HOLE = () => {
+  const out: string[] = [];
+  const rg = document.createRange();
+  for (const h of document.querySelectorAll<HTMLElement>('.delta')) {
+    if (!h.getClientRects().length) continue;
+    const o = h.getBoundingClientRect();
+    const cs = getComputedStyle(h);
+    const fs = parseFloat(cs.fontSize);
+    const chars: { c: string; left: number; right: number; mid: number; el: Element | null }[] = [];
+    const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      if (t.parentElement?.closest('.vh')) continue;
+      for (let i = 0; i < t.data.length; i++) {
+        rg.setStart(t, i);
+        rg.setEnd(t, i + 1);
+        const b = rg.getBoundingClientRect();
+        chars.push({ c: t.data[i], left: b.left, right: b.right, mid: (b.top + b.bottom) / 2, el: t.parentElement });
+      }
+    }
+    const ink = chars.filter((x) => !/\s/.test(x.c) && x.right - x.left > 0.5);
+    if (!ink.length) continue;
+    const line1 = ink[0].mid;
+    const firstOf2 = ink.findIndex((x) => Math.abs(x.mid - line1) > fs * 0.5);
+    if (firstOf2 < 0) continue;
+    const right1 = Math.max(...ink.slice(0, firstOf2).map((x) => x.right));
+    // the room the first line has: the headline's width, less what is kept beside it for Save
+    const before = getComputedStyle(h, '::before');
+    const kept = before.float === 'right' ? parseFloat(before.width) || 0 : 0;
+    const avail = o.right - parseFloat(cs.paddingRight) - kept;
+    const start = chars.indexOf(ink[firstOf2]);
+    let end = start;
+    // what may not break: up to the next space, or the whole of code kept on one line
+    const unit = chars[start].el?.closest('code.nb, .flag, .nb');
+    while (end + 1 < chars.length && (!/\s/.test(chars[end + 1].c) || (unit && unit.contains(chars[end + 1].el))) && Math.abs(chars[end + 1].mid - ink[firstOf2].mid) < fs * 0.5) end++;
+    const word = chars[end].right - chars[start].left;
+    const room = (chars[start].el?.closest('ins[data-mark]') ? fs * 0.46 : 0) + fs * 0.3;
+    if (right1 + room + word < avail - 2) out.push(`${h.id || h.className}: line one ends ${Math.round(avail - right1)}px short, and "${chars.slice(start, end + 1).map((x) => x.c).join('')}" (${Math.round(word)}px) would fit`);
+  }
+  return out;
+};
+
+/** Review N20: each cut title's link is a 44px target that the pointer reaches at its top and its bottom. */
+const TRIM_TARGETS = () => {
+  const out: string[] = [];
+  let n = 0;
+  for (const a of document.querySelectorAll<HTMLElement>('.trim-title a, .trim-head a')) {
+    const r = a.getBoundingClientRect();
+    if (!r.width || r.top < 0 || r.bottom > innerHeight) continue;
+    n++;
+    if (r.height < 43.5) {
+      out.push(`"${a.textContent?.trim().slice(0, 20)}" ${Math.round(r.height)}px tall`);
+      continue;
+    }
+    const x = r.left + Math.min(r.width / 2, 20);
+    for (const y of [r.top + 2, r.bottom - 2]) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(hit === a || a.contains(hit))) out.push(`"${a.textContent?.trim().slice(0, 20)}": ${y === r.top + 2 ? 'top' : 'bottom'} of the target goes to ${hit?.tagName.toLowerCase()}.${hit?.className}`);
+    }
+  }
+  return { n, out };
+};
+
+/** Review N6: a flag in code ("--cloud", "-p") is never broken, and its dashes stay with its word. */
+const FLAGS = () => {
+  const out: string[] = [];
+  let n = 0;
+  const rg = document.createRange();
+  for (const code of document.querySelectorAll<HTMLElement>('code')) {
+    if (!code.getClientRects().length) continue;
+    const nodes: { t: Text; at: number }[] = [];
+    let len = 0;
+    const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+      nodes.push({ t, at: len });
+      len += t.data.length;
+    }
+    const text = nodes.map((x) => x.t.data).join('');
+    const pos = (i: number) => {
+      const k = nodes.findLastIndex((x) => x.at <= i);
+      return [nodes[k].t, i - nodes[k].at] as const;
+    };
+    for (const m of text.matchAll(/(?:^|\s)(-{1,2}[A-Za-z][\w-]*)/g)) {
+      const a = m.index! + m[0].length - m[1].length;
+      const [t0, o0] = pos(a);
+      const [t1, o1] = pos(a + m[1].length - 1);
+      rg.setStart(t0, o0);
+      rg.setEnd(t1, o1 + 1);
+      n++;
+      const tops = new Set([...rg.getClientRects()].filter((x) => x.width > 0.5).map((x) => Math.round((x.top + x.bottom) / 2 / 4)));
+      if (tops.size > 1) out.push(`"${m[1]}" breaks across lines`);
+    }
+  }
+  return { n, out };
+};
+
 const contrast = (fg: string, bg: string) => {
   const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
   const lum = (c: number[]) => {
@@ -600,8 +820,10 @@ async function check(page: Page, where: string, opts: { marks?: boolean } = {}) 
       .map((el) => ({ el, r: el.getBoundingClientRect() }))
       .filter(({ r }) => r.width < 44 - 0.5 || r.height < 44 - 0.5)
       .map(({ el, r }) => `${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.width)}x${Math.round(r.height)}`);
-    return { overflow: document.documentElement.scrollWidth - innerWidth, shifts: w.__shifts ?? [], small };
+    const navs = [...document.querySelectorAll('nav.tabs')].filter((n) => n.getClientRects().length).length;
+    return { overflow: document.documentElement.scrollWidth - innerWidth, shifts: w.__shifts ?? [], small, navs, hasNav: !!document.querySelector('nav.tabs') };
   });
+  claim('one set of sections on screen, never two', !r.hasNav || r.navs === 1, where, `${r.navs} shown`);
   claim('no horizontal overflow', r.overflow <= 0, where, `${r.overflow}px`);
   const cls = r.shifts.reduce((s, e) => s + e.value, 0);
   claim('no layout shift', !r.shifts.length, where, `${cls.toFixed(4)} from ${[...new Set(r.shifts.flatMap((s) => s.nodes))].join(', ')}`);
@@ -609,6 +831,18 @@ async function check(page: Page, where: string, opts: { marks?: boolean } = {}) 
   // at the default text size, nothing is hyphenated and no word is split
   const br = await page.evaluate(BREAKS);
   claim('default text size: no word broken across lines, no hyphen the source lacks', !br.length, where, br.slice(0, 4).map((b) => `${b.word} (${b.in})`).join('; '));
+  const ov = await page.evaluate(OVERLAP);
+  claim('text lines never sit on each other', !ov.length, where, ov.slice(0, 3).join('; '));
+  const nu = await page.evaluate(NUMBERS);
+  claim('a number never parts from its noun', !nu.length, where, nu.slice(0, 3).join('; '));
+  const wm = await page.evaluate(WORDMARK);
+  if (wm) claim('the wordmark link is the wordmark, clear of the date', !wm.meets && wm.width <= wm.word + 16, where, JSON.stringify(wm));
+  const hole = await page.evaluate(HOLE);
+  claim('no hole at the end of a headline\'s first line', !hole.length, where, hole.slice(0, 3).join('; '));
+  const tt = await page.evaluate(TRIM_TARGETS);
+  claim('every cut-title link is a 44px target, reached at its top and bottom', !tt.out.length, where, tt.out.slice(0, 3).join('; '));
+  const fl = await page.evaluate(FLAGS);
+  claim('a flag in code never breaks', !fl.out.length, where, fl.out.slice(0, 3).join('; '));
   const ob = await page.evaluate(OUTBOUND);
   claim('the outbound mark stays on the line of its last word, just after it', !ob.out.length, where, ob.out.slice(0, 3).join('; '));
   outboundChecked += ob.n;
@@ -646,7 +880,7 @@ async function hasKeptToday(page: Page) {
 
 const visibleBottom = (page: Page) =>
   page.evaluate(() => {
-    const nav = document.querySelector('.tabs');
+    const nav = [...document.querySelectorAll('.tabs')].find((x) => x.getClientRects().length);
     return nav && getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect().top : innerHeight;
   });
 
@@ -661,6 +895,79 @@ function wireBytes(path: string): Promise<{ bytes: number; encoding: string }> {
       })
       .on('error', no);
   });
+}
+
+/**
+ * A reason shared by more than eight rows shows five, then "Show N more": a real button,
+ * reached by the keyboard, that shows the rest in place, moves nothing above it, and stays
+ * open while the page lives (here: the cut list closed and opened again).
+ */
+async function showMore(p: Page, where: string, sizes: number[]) {
+  const groups = await p.evaluate(() =>
+    [...document.querySelectorAll('.trim-group')].map((g) => ({ rows: g.querySelectorAll('.trim').length, button: (g.querySelector('button.show-more')?.textContent ?? '').replace(/ /g, ' '), shown: Number(g.querySelector('.group-n')?.textContent) })),
+  );
+  const big = groups.filter((g) => g.shown > 8);
+  claim('a reason with more than eight rows shows five, then "Show N more"', big.length === sizes.length && big.every((g) => g.rows === 5 && g.button === `Show ${g.shown - 5} more`), where, JSON.stringify(groups));
+  if (!big.length || !(await p.locator('button.show-more').count())) return;
+  const btn = p.locator('button.show-more').first();
+  await btn.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(100);
+  // by the keyboard: focus it from the link before it, then Enter
+  await btn.evaluate((b) => (b.closest('.trim-group')!.querySelectorAll<HTMLElement>('.trim-title a, .trim-head a')[4]).focus());
+  await p.keyboard.press('Tab');
+  const focused = await p.evaluate(() => document.activeElement?.classList.contains('show-more'));
+  // skip any Save between the last link and the button
+  for (let i = 0; i < 3 && !(await p.evaluate(() => document.activeElement?.classList.contains('show-more'))); i++) await p.keyboard.press('Tab');
+  const reached = await p.evaluate(() => document.activeElement?.classList.contains('show-more'));
+  const before = await p.evaluate(() => {
+    const g = document.querySelector('.trim-group:has(button.show-more)')!;
+    const w = window as unknown as { __shifts: { value: number }[] };
+    w.__shifts.length = 0;
+    return { top: g.getBoundingClientRect().top, opener: document.querySelector('.opener')!.getBoundingClientRect().top };
+  });
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  const after = await p.evaluate(() => {
+    const g = [...document.querySelectorAll('.trim-group')].find((x) => Number(x.querySelector('.group-n')?.textContent) > 8)!;
+    const w = window as unknown as { __shifts: { value: number }[] };
+    return {
+      top: g.getBoundingClientRect().top,
+      opener: document.querySelector('.opener')!.getBoundingClientRect().top,
+      rows: g.querySelectorAll('.trim').length,
+      n: Number(g.querySelector('.group-n')?.textContent),
+      button: !!g.querySelector('button.show-more'),
+      focusIn: !!document.activeElement?.closest('.trim-group') && document.activeElement?.tagName === 'A',
+      shifts: w.__shifts.length,
+      // the focus ring, as drawn: does it cross any text of the rows beside it?
+      ringOver: (() => {
+        const a = document.activeElement as HTMLElement | null;
+        if (!a) return 'no focus';
+        const ringed = [a, ...a.querySelectorAll<HTMLElement>('*')].find((x) => getComputedStyle(x).outlineStyle !== 'none' && parseFloat(getComputedStyle(x).outlineWidth) > 0);
+        if (!ringed) return 'no ring';
+        const cs = getComputedStyle(ringed);
+        const out = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth);
+        const r = ringed.getBoundingClientRect();
+        const ring = { l: r.left - out, r: r.right + out, t: r.top - out, b: r.bottom + out };
+        const hit = [...g.querySelectorAll<HTMLElement>('.trim-why, .trim-src, .trim-title')].filter((x) => !a.contains(x)).find((x) => {
+          const q = x.getBoundingClientRect();
+          return q.right > ring.l && q.left < ring.r && q.bottom > ring.t + 1 && q.top < ring.b - 1;
+        });
+        return hit ? hit.className : '';
+      })(),
+    };
+  });
+  claim('the focus ring on a cut title crosses no other text', after.ringOver === '', where, after.ringOver);
+  claim('"Show N more" is a button the keyboard reaches and opens', reached === true && after.rows === after.n && !after.button && after.focusIn, where, JSON.stringify({ focused, reached, ...after }));
+  claim('"Show N more" moves nothing above it', Math.abs(after.top - before.top) <= 0.5 && Math.abs(after.opener - before.opener) <= 0.5 && after.shifts === 0, where, JSON.stringify({ before, after }));
+  await check(p, `${where} shown`);
+  await shot(p, `${where.replace(/ /g, '-')}-shown`);
+  // closed and opened again: the rows stay shown
+  await p.locator('details.cut > summary').click();
+  await p.waitForTimeout(300);
+  await p.locator('details.cut > summary').click();
+  await p.waitForTimeout(300);
+  const kept = await p.evaluate(() => [...document.querySelectorAll('.trim-group')].filter((x) => Number(x.querySelector('.group-n')?.textContent) > 8).every((g) => g.querySelectorAll('.trim').length === Number(g.querySelector('.group-n')?.textContent)));
+  claim('"Show N more" stays open while the page lives', kept, where);
 }
 
 // ------------------------------------------------------------------ the walk
@@ -702,7 +1009,9 @@ async function expand(p: Page, sel: string, where: string, tag: string, low: boo
   const before = await summary.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const above = [...el.closest('article')!.children].filter((c) => !c.matches('details')).map((c) => Math.round(c.getBoundingClientRect().height));
-    return { top: r.top, doc: r.top + scrollY, above };
+    // review N5: where each line of the story sits, to the half pixel
+    const tops = [...el.closest('article')!.querySelectorAll(':scope > :not(details), :scope > .notes > p')].map((c) => c.getBoundingClientRect().top - r.top);
+    return { top: r.top, doc: r.top + scrollY, above, tops };
   });
   await summary.click();
   await p.waitForTimeout(low ? 700 : 400);
@@ -711,10 +1020,13 @@ async function expand(p: Page, sel: string, where: string, tag: string, low: boo
     const above = [...el.closest('article')!.children].filter((c) => !c.matches('details')).map((c) => Math.round(c.getBoundingClientRect().height));
     const body = el.parentElement!.querySelector('.more-body')!;
     const first = body.firstElementChild as HTMLElement;
-    return { top: r.top, bottom: r.bottom, doc: r.top + scrollY, above, bodyTop: body.getBoundingClientRect().top, first: first.className || first.tagName, firstText: first.textContent?.slice(0, 40) };
+    const tops = [...el.closest('article')!.querySelectorAll(':scope > :not(details), :scope > .notes > p')].map((c) => c.getBoundingClientRect().top - r.top);
+    return { top: r.top, bottom: r.bottom, doc: r.top + scrollY, above, tops, bodyTop: body.getBoundingClientRect().top, first: first.className || first.tagName, firstText: first.textContent?.slice(0, 40) };
   });
   const vb = await visibleBottom(p);
   claim('expand: nothing above the control changes', JSON.stringify(before.above) === JSON.stringify(after.above), where, `${before.above} -> ${after.above}`);
+  const moved = Math.max(...before.tops.map((t, i) => Math.abs(t - after.tops[i])));
+  claim('expand: no line of the story moves, not by a pixel', moved <= 0.5, where, `${moved.toFixed(2)}px`);
   claim('expand: the control keeps its place in the page', Math.abs(after.doc - before.doc) <= 1, where, `${before.doc} -> ${after.doc}`);
   if (!low) claim('expand: the control does not move on screen', Math.abs(after.top - before.top) <= 1, where, `${before.top} -> ${after.top}`);
   claim('expand: the control stays on screen', after.top >= 0 && after.bottom <= vb, where, `${after.top}-${after.bottom} of ${vb}`);
@@ -724,7 +1036,7 @@ async function expand(p: Page, sel: string, where: string, tag: string, low: boo
 }
 
 try {
-  if (['today', 'focus', 'saved', 'migrate', 'offline', 'nojs', 'text', 'measure', 'nav', 'fail', 'norender'].some(want)) {
+  if (['today', 'focus', 'saved', 'migrate', 'offline', 'offnav', 'nojs', 'text', 'measure', 'nav', 'fail', 'norender'].some(want)) {
     await serve(dirs.fresh);
 
     if (want('today'))
@@ -754,6 +1066,7 @@ try {
               leadTop: lead.top,
               bg,
               struck: getComputedStyle(del).color,
+              ink: getComputedStyle(document.body).color,
               evidence: stories.map((s) => s.querySelector('.evidence')?.textContent),
               primary: stories.map((s) => {
                 const a = s.querySelector<HTMLElement>('.notes a.primary')!;
@@ -762,6 +1075,70 @@ try {
                 return { h: r.height, ext: !!a.querySelector('svg.ext'), underline: u.includes('underline') };
               }),
               merged: stories.map((s) => s.querySelector('.notes')!.textContent ?? ''),
+              more: stories.map((s) => (s.querySelector('.more > summary')!.textContent ?? '').replace(/\u00A0/g, ' ')),
+              // one outer inset on a phone: text, rules, the date and Save share the edges
+              inset: (() => {
+                const page = document.querySelector('.page')!;
+                const cs = getComputedStyle(page);
+                const pr = page.getBoundingClientRect();
+                const left = pr.left + parseFloat(cs.paddingLeft);
+                const right = pr.right - parseFloat(cs.paddingRight);
+                const save = document.querySelector('.story .save-word')!.getBoundingClientRect();
+                const why = [...document.querySelectorAll('.story .why')].map((x) => x.getBoundingClientRect());
+                const notes = [...document.querySelectorAll('.story .notes')].map((x) => x.getBoundingClientRect());
+                const opener = document.querySelector('.opener')!.getBoundingClientRect();
+                const date = document.querySelector('.runhead-date')!.getBoundingClientRect();
+                const tally = document.querySelector('.tally')!.getBoundingClientRect();
+                const delta = document.querySelector('.story .delta')!.getBoundingClientRect();
+                return { left, right, padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), save: save.right, whyRight: Math.min(...why.map((x) => x.right)), notesRight: Math.min(...notes.map((x) => x.right)), rule: [opener.left, opener.right], date: date.right, text: [tally.left, delta.left], deltaRight: delta.right };
+              })(),
+              // review N14 and the rhythm: the opener's caret and the edition line
+              opener: (() => {
+                const t = document.querySelector('.tally')!;
+                const c = t.querySelector<SVGPathElement>('svg.marks path.caret')!;
+                const cb = c.getBoundingClientRect();
+                const sw = parseFloat(c.getAttribute('stroke-width') ?? '0');
+                const line = document.querySelector('.edition-line')!;
+                const span = line.querySelector('span')!;
+                const probe = (el: Element, first: boolean) => {
+                  const i = document.createElement('i');
+                  i.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+                  if (first) el.prepend(i);
+                  else el.append(i);
+                  const y = i.getBoundingClientRect().top;
+                  i.remove();
+                  return y;
+                };
+                const cs = getComputedStyle(span);
+                const cv = document.createElement('canvas').getContext('2d')!;
+                cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+                const lineBase = probe(span, true);
+                const inkTop = lineBase - cv.measureText('No').actualBoundingBoxAscent;
+                const lastLine = [...line.querySelectorAll(':scope > span')].pop()!;
+                return { clear: inkTop - (cb.bottom + sw / 2), tallyBase: probe(t, false), lineBase: probe(lastLine, false) };
+              })(),
+              // the pause before the end sign: from the last story's last words to the sign's ink
+              endGap: (() => {
+                const last = [...document.querySelectorAll('.stories > li')].pop()!;
+                const sum = last.querySelector('.more > summary span')!;
+                const rg = document.createRange();
+                rg.selectNodeContents(sum);
+                const words = rg.getBoundingClientRect();
+                const ink = [...document.querySelectorAll('.endmark path')].map((x) => x.getBoundingClientRect().top);
+                return Math.round(Math.min(...ink) - words.bottom);
+              })(),
+              // the editor's notes on a wide screen: about 14px with comfortable leading
+              notesType: [...document.querySelectorAll('.story .notes, .edition-line')].map((x) => {
+                const cs = getComputedStyle(x);
+                return [parseFloat(cs.fontSize), parseFloat(cs.lineHeight)];
+              }),
+              // review N5: on a wide screen the notes beside a story do not space out its lines
+              rows: [...document.querySelectorAll('.story')].map((st) => {
+                const d = st.querySelector('.delta')!.getBoundingClientRect();
+                const err = st.querySelector('.save-error')!;
+                const why = st.querySelector('.why')!;
+                return Math.round((why.getBoundingClientRect().top - d.bottom - err.getBoundingClientRect().height - parseFloat(getComputedStyle(why).marginTop) - (err.textContent ? parseFloat(getComputedStyle(err).marginTop) : 0)) * 10) / 10;
+              }),
               names: [...document.querySelectorAll('.story .save')].map((b) => b.getAttribute('aria-label')),
               words: [...document.querySelectorAll('.save .save-word')].map((x) => x.textContent),
               h2: stories.map((s) => s.querySelector('h2')!.textContent ?? ''),
@@ -769,11 +1146,11 @@ try {
               body: document.body.innerText,
               saveRight: innerWidth - firstSave.right,
               nav: (() => {
-                const cur = document.querySelector('.tabs a[aria-current] .tab');
+                const cur = [...document.querySelectorAll('.tabs a[aria-current] .tab')].find((x) => x.getClientRects().length);
                 if (!cur) return null;
                 const lab = cur.getBoundingClientRect();
                 const bar = getComputedStyle(cur, '::after');
-                const navTop = document.querySelector('.tabs')!.getBoundingClientRect().top;
+                const navTop = cur.closest('.tabs')!.getBoundingClientRect().top;
                 return { labelTop: lab.top, labelBottom: lab.bottom, barBottom: parseFloat(bar.bottom), navTop, content: bar.content };
               })(),
               carets: [document.querySelector('.tally')!, ...document.querySelectorAll('.story .delta')]
@@ -808,19 +1185,38 @@ try {
           }
           claim('evidence in plain words', facts.evidence.every((e) => ['Full text read', 'Part of the text read', 'From the listing only'].includes(e ?? '')), where, facts.evidence.join(', '));
           claim('primary source: a link 44px tall with an outbound mark', facts.primary.every((x) => x.h >= 44 && x.ext && x.underline), where, JSON.stringify(facts.primary));
-          claim('other sources counted apart from the link', facts.merged.filter((m) => /Merged with \d+ other sources?/.test(m)).length === fresh.stories.filter((x: Ed) => x.alsoIn.length).length, where);
+          {
+            // the disclosure carries the count of the sources it lists; no separate "Merged with" line
+            const n = fresh.stories.map((x: Ed) => 1 + x.alsoIn.length + (x.discussion ? 1 : 0));
+            claim('the disclosure counts the sources it lists', facts.more.every((m, i) => m === (n[i] === 1 ? 'Details and source' : `Details and ${n[i]} sources`)) && facts.merged.every((m) => !/Merged with/.test(m)), where, facts.more.join(' | '));
+          }
+          claim('dark or light, struck words are clearly quieter than ink, still 4.5:1', contrast(facts.struck, facts.bg) >= 4.5 && contrast(facts.struck, facts.bg) / contrast(facts.ink, facts.bg) <= 0.45, where, `${contrast(facts.struck, facts.bg).toFixed(2)} vs ink ${contrast(facts.ink, facts.bg).toFixed(2)}`);
+          if (w < 1000) {
+            const i = facts.inset;
+            const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+            if (w < 700) claim('phone: one outer inset, 24px each side, for text, rules, the date and Save', i.padL === 24 && i.padR === 24 && near(i.rule[0], i.left) && near(i.rule[1], i.right) && near(i.date, i.right) && near(i.save, i.right) && i.text.every((x) => near(x, i.left)), where, JSON.stringify(i));
+            claim('below the headline, a story uses the full text width: Save narrows the headline only', near(i.whyRight, i.right) && near(i.notesRight, i.right) && near(i.deltaRight, i.right), where, JSON.stringify(i));
+            claim('about 12px clear between the opener caret and the edition line', facts.opener.clear >= 10 && facts.opener.clear <= 16, where, `${facts.opener.clear.toFixed(1)}px`);
+          } else {
+            claim('wide: the edition line sits on the opener\'s last baseline', Math.abs(facts.opener.tallyBase - facts.opener.lineBase) <= 1, where, JSON.stringify(facts.opener));
+            claim('wide: the editor\'s notes at about 14px, comfortably led', facts.notesType.every(([f, l]) => f >= 14 && l >= 19), where, JSON.stringify(facts.notesType));
+            claim('wide: the notes beside a story do not space out its lines', facts.rows.every((x) => Math.abs(x) <= 0.5), where, JSON.stringify(facts.rows));
+          }
+          if (w < 700) claim('phone: 72 to 80px from the last story to the end sign', facts.endGap >= 72 && facts.endGap <= 80, where, `${facts.endGap}px`);
+          metrics[`endGap${w}`] = facts.endGap;
           const expect = fresh.stories.map((x: Ed) => `Save: ${deltaText(x.delta).replace(/`/g, '')}`);
           claim('save buttons named from the visible sentence', JSON.stringify(facts.names) === JSON.stringify(expect), where, `${facts.names[0]} vs ${expect[0]}`);
           claim('save reads "Save" on stories and cut items', facts.words.length === fresh.stories.length + fresh.trims.length && facts.words.every((x) => x === 'Save'), where, `${facts.words.length}`);
           claim('no "new:" spliced into a headline', facts.h2.every((h) => !/new:/.test(h)), where);
+          claim('the edition line reads as words: "News from the 48 hours to 03:04"', facts.times.some((t) => /News from the \d+ hours to \d\d:\d\d/.test(t.replace(/\u00A0/g, ' '))), where, facts.times[0]);
           claim('one time zone: times carry the edition zone once', facts.times.filter((t) => /\d\d:\d\d/.test(t)).every((t) => t.split(ZONE_NAME).length === 2) && !/\bUTC\b/.test(facts.body), where, facts.times.join(' | '));
           claim('struck words readable (4.5:1)', contrast(facts.struck, facts.bg) >= 4.5, where, contrast(facts.struck, facts.bg).toFixed(2));
-          claim('the edition ends at the end sign; what was cut is closed', facts.endAfterStories && facts.cutOpen === false && facts.cutLine === `${fresh.counts.cut} items were cut to make it`, where, `${facts.cutOpen} ${facts.cutLine}`);
+          claim('the edition ends at the end sign; what was cut is closed', facts.endAfterStories && facts.cutOpen === false && facts.cutLine?.replace(/\u00A0/g, ' ') === `${fresh.counts.cut} items were cut to make it`, where, `${facts.cutOpen} ${facts.cutLine}`);
           {
             // amendment 7 and the comp: the opener's caret is one hand's mark, like a story's
             const [op, ...st] = facts.carets;
             const near = (a: number, b: number) => Math.abs(a - b) / b <= 0.12;
-            claim("opener: the caret sits inside the text edge", op.left >= op.edge - 0.5, where, `${Math.round(op.left)} vs ${Math.round(op.edge)}`);
+            claim('opener: the caret hangs in the gutter, on the screen; the count keeps the text edge (review N9)', op.left < op.edge && op.left >= 0, where, `${Math.round(op.left)} vs ${Math.round(op.edge)}`);
             claim("opener: the caret's size and stroke match a story caret's, in proportion to its words", st.every((x) => near(op.stroke, x.stroke) && near(op.size, x.size)), where, JSON.stringify(facts.carets.map((x) => [x.fs, x.stroke.toFixed(3), x.size.toFixed(3)])));
           }
           claim('wordmark dots sit just under the letters', facts.wordmark.gap >= 2 && facts.wordmark.gap <= 8, where, `${facts.wordmark.gap}`);
@@ -849,13 +1245,13 @@ try {
             return {
               titles: trims.map((t) => {
                 const title = t.querySelector<HTMLElement>('.trim-title')!;
-                const a = title.querySelector('a')!;
+                const a = (title.closest('a') ?? title.querySelector('a'))!;
                 const whyEl = t.querySelector('.trim-why');
                 const why = whyEl?.getBoundingClientRect();
                 const lh = parseFloat(getComputedStyle(title).lineHeight);
                 return {
                   lines: Math.round(title.getBoundingClientRect().height / lh),
-                  underline: getComputedStyle(a).textDecorationLine.includes('underline'),
+                  underline: getComputedStyle(a).textDecorationLine.includes('underline') || getComputedStyle(title).textDecorationLine.includes('underline'),
                   color: getComputedStyle(title).color,
                   below: why ? why.top - title.getBoundingClientRect().bottom : null,
                 };
@@ -864,10 +1260,17 @@ try {
               dele: [...document.querySelectorAll('.trim .dele-mark')].every((d) => !d.closest('button') && d.getAttribute('aria-hidden') === 'true'),
               rows: [...document.querySelectorAll('.noise tbody td')].map((x) => Number(x.textContent!.replace(/\D/g, ''))),
               total: Number(document.querySelector('.noise tfoot td')!.textContent!.replace(/\D/g, '')),
-              intro: document.querySelector('.cut-intro')!.textContent,
+              intro: document.querySelector('.cut-intro')?.textContent ?? '',
+              account: [...document.querySelectorAll('.account li')].map((x) => (x.textContent ?? '').replace(/\u00A0/g, ' ')),
               openerItems: Number(document.querySelector('.tally del')!.textContent!.replace(/\D/g, '')),
               reasoned: document.querySelectorAll('.trim').length,
               groups: [...document.querySelectorAll('.trim-group')].map((g) => ({ n: g.querySelectorAll('.trim').length, shown: Number(g.querySelector('.group-n')!.textContent), reasons: g.querySelectorAll('.trim-why').length })),
+              // the deletion sign: once on a reason's heading for the rows under it, on each row that stands alone
+              deles: {
+                headings: [...document.querySelectorAll('.trim-group')].map((g) => g.querySelectorAll(':scope > .group-why .dele-mark').length),
+                grouped: document.querySelectorAll('.trim-group .trim .dele-mark').length,
+                single: [...document.querySelectorAll('.trims > li:not(.trim-group) .trim')].map((t) => t.querySelectorAll('.dele-mark').length),
+              },
               trimSaves: [...document.querySelectorAll('.trim .save')].map((b) => b.getBoundingClientRect().left),
               storySaves: [...document.querySelectorAll('.story .save')].map((b) => b.getBoundingClientRect().left),
             };
@@ -879,11 +1282,14 @@ try {
           claim('the dele beside a cut item is a mark, not a button', cut.dele, where);
           claim('routine counts add up to the total', cut.rows.reduce((a, b) => a + b, 0) === cut.total && cut.total === fresh.counts.routine, where, `${cut.rows.join('+')} = ${cut.total}`);
           {
-            // the opener's struck count, accounted for: the numbers in the cut list's first line add up to it
-            const nums = (cut.intro ?? '').match(/\d[\d,]*/g)?.map((x) => Number(x.replace(/,/g, ''))) ?? [];
-            const [total, ...parts] = nums;
-            const ok = total === cut.openerItems && parts.reduce((a, b) => a + b, 0) === total && parts[0] === fresh.counts.kept && parts[1] === cut.reasoned;
-            claim("the cut list's first line adds up to the opener's item count", ok, where, `${cut.intro} (opener ${cut.openerItems}, ${cut.reasoned} with a reason)`);
+            // the opener's struck count, accounted for in short lines, each a number and its noun, that add up to it
+            const num = (x: string) => Number(x.match(/\d[\d,]*/)?.[0].replace(/,/g, '') ?? NaN);
+            const total = num(cut.intro);
+            const parts = cut.account.map(num);
+            const nouns = ['kept', 'cut with a reason', 'routine release', 'repeat'];
+            const ok = total === cut.openerItems && parts.length >= 2 && parts.reduce((a, b) => a + b, 0) === total && parts[0] === fresh.counts.kept && parts[1] === cut.reasoned && cut.account.every((l, i) => /^\d[\d,]* \p{L}/u.test(l) && l.includes(nouns[i]));
+            claim('the account of every item is short lines, each a number and its noun, adding up to the opener', ok, where, `${cut.intro} | ${cut.account.join(' | ')} (opener ${cut.openerItems}, ${cut.reasoned} with a reason)`);
+            claim('the deletion sign: once per reason heading, once per single row, none on grouped rows', cut.deles.headings.every((n) => n === 1) && cut.deles.grouped === 0 && cut.deles.single.every((n) => n === 1), where, JSON.stringify(cut.deles));
           }
           const allSaves = [...cut.trimSaves, ...cut.storySaves];
           claim('save controls share one axis', Math.max(...allSaves) - Math.min(...allSaves) <= 1, where, `${Math.min(...allSaves)}-${Math.max(...allSaves)}`);
@@ -959,6 +1365,44 @@ try {
         const stories = await p.locator('.stories svg.marks path.draw').count();
         claim('opener: drawn once on the first look, painted empty first', first === 3 && second === 0 && stories === 0 && ff.animated.length === 1 && ff.cssStrikes === 0, 'opener motion', `first ${first}, second ${second}, stories ${stories}, ${JSON.stringify(ff)}`);
       }, { motion: true });
+      // review N13: on a slow phone the pencil waits for the page to be idle, so hydration never stutters the draw
+      {
+        const ctx = await context(browser, 390, 'light', {
+          motion: true,
+          init: () => {
+            const w = window as unknown as { __long: [number, number][]; __draw: number[] };
+            w.__long = [];
+            w.__draw = [];
+            new PerformanceObserver((l) => {
+              for (const e of l.getEntries()) w.__long.push([e.startTime, e.startTime + e.duration]);
+            }).observe({ type: 'longtask', buffered: true });
+            // the pencil starts when the engine lets the paused strokes run (data-wait goes)
+            new MutationObserver((ms) => {
+              for (const m of ms) if (m.attributeName === 'data-wait' && (m.target as Element).closest('.tally') && !(m.target as Element).hasAttribute('data-wait')) w.__draw.push(performance.now());
+            }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-wait'] });
+            addEventListener('stet:ready', () => ((window as unknown as { __ready: number }).__ready = performance.now()));
+          },
+        });
+        try {
+          const p = await ctx.newPage();
+          watch(p, 'opener idle');
+          const cdp = await ctx.newCDPSession(p);
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+          await p.goto(BASE + '/', { waitUntil: 'load' });
+          await p.waitForTimeout(3000);
+          const r = await p.evaluate(() => {
+            const w = window as unknown as { __long: [number, number][]; __draw: number[]; __ready: number };
+            const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+            const start = Math.min(...w.__draw);
+            const animated = document.querySelectorAll('.tally svg.marks path.draw').length;
+            return { start, ready: w.__ready, load: nav.loadEventEnd, animated, during: w.__long.filter(([a, b]) => b > start && a < start + 520) };
+          });
+          claim('opener: the pencil starts once the page is whole and idle, and no long task interrupts it', r.animated === 3 && Number.isFinite(r.start) && r.start >= r.ready && r.start >= r.load && r.during.length === 0, 'opener idle', JSON.stringify({ start: Math.round(r.start), ready: Math.round(r.ready), load: Math.round(r.load), animated: r.animated, during: r.during.map(([a, b]) => [Math.round(a), Math.round(b)]) }));
+          metrics.openerDrawStartsAt = Math.round(r.start);
+        } finally {
+          await ctx.close();
+        }
+      }
     }
 
     if (want('norender')) {
@@ -1015,7 +1459,7 @@ try {
               const el = document.activeElement as HTMLElement;
               if (!el || el === document.body) return null;
               const r = el.getBoundingClientRect();
-              const nav = document.querySelector('.tabs')!;
+              const nav = [...document.querySelectorAll('.tabs')].find((x) => x.getClientRects().length)!;
               const fixed = getComputedStyle(nav).position === 'fixed';
               const vb = fixed && !nav.contains(el) ? nav.getBoundingClientRect().top : innerHeight;
               return { name: `${el.tagName} ${el.className} ${el.textContent?.slice(0, 20)}`, ok: r.top >= 0 && r.bottom <= vb + 0.5, r: [Math.round(r.top), Math.round(r.bottom), Math.round(vb)] };
@@ -1028,6 +1472,44 @@ try {
             }
           }
           claim('focus never hidden under the navigation', hidden === 0 && stops > 15, `focus ${w}`, `${hidden} of ${stops}: ${seen.slice(0, 3).join('; ')}`);
+          {
+            // review N15: on a phone the tab order reads the content before the bottom tabs
+            await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+            const order: string[] = [];
+            for (let i = 0; i < 140; i++) {
+              await p.keyboard.press('Tab');
+              const where = await p.evaluate(() => {
+                const el = document.activeElement;
+                if (!el || el === document.body) return null;
+                return el.closest('.tabs') ? 'tabs' : el.closest('main') ? 'main' : 'head';
+              });
+              if (!where) break;
+              order.push(where);
+            }
+            const lastMain = order.lastIndexOf('main');
+            const firstTabs = order.indexOf('tabs');
+            if (w < 720) claim('phone: the tab order reads the content before the bottom tabs', firstTabs > lastMain && lastMain > 0, `focus ${w}`, order.join(','));
+            else claim('wide: the sections come with the running head, before the content', firstTabs >= 0 && firstTabs < order.indexOf('main'), `focus ${w}`, order.join(','));
+          }
+          {
+            // review N15: a source's name reads to a screen reader as it is written
+            await p.locator(`${CODE_STORY} .more > summary`).click();
+            await p.waitForTimeout(300);
+            const want = await p.evaluate((sel) => [...document.querySelectorAll(`${sel} a.primary, ${sel} .sources a`)].map((a) => {
+              const name = (a.querySelector('.name')?.textContent ?? '').trim();
+              return a.classList.contains('primary') ? `${name}, the primary source` : name;
+            }), CODE_STORY);
+            const cdp = await p.context().newCDPSession(p);
+            const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+            const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: `${CODE_STORY} a.primary, ${CODE_STORY} .sources a` });
+            const got: string[] = [];
+            for (const nodeId of nodeIds) {
+              const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+              got.push(String(nodes[0]?.name?.value ?? ''));
+            }
+            await cdp.detach();
+            claim('source names read to a screen reader as written, no stray spaces', got.length === want.length && got.every((g, i) => g === want[i]), `focus ${w}`, got.map((g, i) => (g === want[i] ? '' : `"${g}" vs "${want[i]}"`)).filter(Boolean).join('; '));
+          }
           metrics[`focusStops${w}`] = stops;
         });
       }
@@ -1088,9 +1570,13 @@ try {
           claim('200%: the wordmark dots keep their distance', Math.abs(head.dotsGap - gapAt100) <= 2, where, `${gapAt100} -> ${head.dotsGap}`);
           claim('200%: the margin does not grow with the text', head.margin === '52px', where, head.margin);
           claim('200%: the save control drops below the headline', head.saveBelow, where, JSON.stringify(head));
+          const flags = await p.evaluate(FLAGS);
+          claim('200%: a flag in code never breaks, "--" stays with its word', !flags.out.length && flags.n >= 3, where, `${flags.n} flags: ${flags.out.join('; ')}`);
           await shot(p, `text-200-first-${w}-light`);
           await scrollTo(p, '#ai-sdk-7-1');
           await shot(p, `text-200-story-${w}-light`);
+          await scrollTo(p, '#codex-cli-0-174-0', -10);
+          await shot(p, `text-200-flag-${w}-light`);
           await p.locator(`${LEAD} .more > summary`).click();
           await p.waitForTimeout(300);
           const words2 = await p.evaluate(WORDS);
@@ -1150,6 +1636,35 @@ try {
           await trim.click();
           await p.waitForTimeout(400);
           claim('save marks the story', (await story.getAttribute('aria-pressed')) === 'true' && (await story.locator('.stet-mark').isVisible()), where);
+          {
+            // the circled stet says what it does: its name, and on a wide screen a hint on hover and focus
+            const sentence = deltaText(fresh.stories[2].delta).replace(/`/g, '');
+            const label = await story.getAttribute('aria-label');
+            claim('a saved story\'s control is named "Saved. Remove: <sentence>"', label === `Saved. Remove: ${sentence}`, where, String(label));
+            if (w >= 1000) {
+              await story.hover();
+              await p.waitForTimeout(250);
+              const hint = await story.evaluate((b) => {
+                const cs = getComputedStyle(b, '::after');
+                return { content: cs.content, shown: cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.9 };
+              });
+              claim('wide: hovering the circled stet says "Remove from Saved"', hint.content === '"Remove from Saved"' && hint.shown, where, JSON.stringify(hint));
+              await p.mouse.move(1, 1);
+              const cdp = await p.context().newCDPSession(p);
+              const { root } = await cdp.send('DOM.getDocument');
+              const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `${GEMINI} .save` });
+              await cdp.send('CSS.enable');
+              await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['focus-visible', 'focus'] });
+              await p.waitForTimeout(250);
+              const focusHint = await story.evaluate((b) => {
+                const cs = getComputedStyle(b, '::after');
+                return { content: cs.content, shown: cs.display !== 'none' && parseFloat(cs.opacity) > 0.9 };
+              });
+              claim('wide: focusing the circled stet says "Remove from Saved"', focusHint.content === '"Remove from Saved"' && focusHint.shown, where, JSON.stringify(focusHint));
+              await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+              await cdp.detach();
+            }
+          }
           await scrollTo(p, GEMINI, -40);
           await shot(p, `today-saved-story-${tag}`);
           await scrollTo(p, '.trim >> nth=4', -120);
@@ -1157,10 +1672,10 @@ try {
           await p.reload({ waitUntil: 'networkidle' });
           await p.waitForTimeout(200);
           claim('a save survives a reload', (await p.locator(`${GEMINI} .save`).getAttribute('aria-pressed')) === 'true', where);
-          claim('the nav counts what is saved', (await p.locator('.tabs .count').textContent()) === '2', where);
+          claim('the nav counts what is saved', (await p.locator('.tabs .count:visible').textContent()) === '2', where);
           await check(p, `today after reload ${tag}`);
           // to Saved by the tab: a client-side navigation
-          await p.locator('.tabs a[href="/saved"]').click();
+          await p.locator('.tabs a[href="/saved"]:visible').click();
           await p.locator('.saved-item').first().waitFor();
           await p.waitForTimeout(200);
           const list = await p.evaluate(() => ({
@@ -1177,7 +1692,30 @@ try {
           }));
           claim('saved: newest first', list.items.length === 2 && list.items[0].includes('anthropic-sdk-python') && list.items[1].includes('Gemini'), where, list.items.map((t) => t.slice(0, 30)).join(' | '));
           claim('saved: "No. 1, 6 December" never breaks apart', list.from.length === 2 && list.from.every((f) => f.lines === 1 && /No\. 1, 6 December/.test(f.text ?? '')), where, JSON.stringify(list.from));
-          claim('saved: the header counts the list', list.head.startsWith('2 items kept'), where, list.head);
+          claim('saved: the header counts the list', list.head.replace(/\u00A0/g, ' ').startsWith('2 items kept'), where, list.head);
+          {
+            // the count sits inside the active tab's underline
+            const u = await p.evaluate(() => {
+              const tab = [...document.querySelectorAll<HTMLElement>('.tabs a[aria-current="page"] .tab')].find((x) => x.getClientRects().length)!;
+              const count = tab.querySelector('.count')!;
+              const t = tab.getBoundingClientRect();
+              const c = count.getBoundingClientRect();
+              const cu = getComputedStyle(count, '::after');
+              const tu = getComputedStyle(tab, '::after');
+              return { tabRight: t.right, countLeft: c.left, countBottom: c.bottom, tabBottom: t.bottom, countLine: cu.content !== 'none' && cu.content !== '' ? parseFloat(cu.bottom) : null, tabLine: parseFloat(tu.bottom), text: count.textContent };
+            });
+            claim('the count in "Saved 2" sits inside the active underline', u.text === '2' && u.countLine === 0 && Math.abs(u.countBottom - u.tabBottom) <= 0.5 && u.countLeft <= u.tabRight + 0.5, where, JSON.stringify(u));
+            // a saved cut item keeps its whole title, and on a wide screen its reason sits right under it
+            const t = await p.evaluate(() => {
+              const tr = document.querySelector('.saved-item .trim')!;
+              const title = tr.querySelector<HTMLElement>('.trim-title')!;
+              const why = tr.querySelector('.trim-why')!.getBoundingClientRect();
+              const cs = getComputedStyle(title);
+              return { clamp: cs.webkitLineClamp, overflow: cs.overflow, below: Math.round(why.top - title.getBoundingClientRect().bottom), full: title.scrollHeight <= title.clientHeight + 1 };
+            });
+            claim('saved: a cut title is never cut off', (t.clamp === 'none' || t.clamp === '') && t.full, where, JSON.stringify(t));
+            claim('saved: a cut item\'s reason sits right under its title', t.below >= -1 && t.below <= 8, where, JSON.stringify(t));
+          }
           // the whole story is here: open it
           await p.locator(`.saved-item ${GEMINI} .more > summary`).click();
           await p.waitForTimeout(350);
@@ -1193,7 +1731,7 @@ try {
           await p.waitForTimeout(150);
           const after = await p.evaluate(() => ({ n: document.querySelectorAll('.saved-item').length, head: document.querySelector('.saved-head p')?.textContent ?? '' }));
           claim('saved: an unsaved item stays listed until the reader leaves', after.n === 2, where);
-          claim('saved: the header count matches the list after an unsave', /^1 item kept on this device, newest first; 1 just removed/.test(after.head), where, after.head);
+          claim('saved: the header count matches the list after an unsave', /^1 item kept on this device, newest first; 1 just removed/.test(after.head.replace(/\u00A0/g, ' ')), where, after.head);
           await shot(p, `saved-unsaved-${tag}`);
           await p.reload({ waitUntil: 'networkidle' });
           await p.locator('.saved-item').first().waitFor();
@@ -1269,7 +1807,7 @@ try {
           db.close();
           return { stored: all.map((x) => ({ whole: !!x.story, savedAt: x.savedAt })), text: document.querySelector('.saved-item')!.textContent ?? '' };
         });
-        claim('migrate: made whole by its edition, save time kept', whole.stored.length === 1 && whole.stored[0].whole && whole.stored[0].savedAt === '2026-12-06T04:00:00.000Z' && whole.text.includes('Details and sources'), 'migrate', JSON.stringify(whole.stored));
+        claim('migrate: made whole by its edition, save time kept', whole.stored.length === 1 && whole.stored[0].whole && whole.stored[0].savedAt === '2026-12-06T04:00:00.000Z' && /Details and(\s|\u00A0)\d+(\s|\u00A0)sources/.test(whole.text), 'migrate', JSON.stringify(whole.stored));
       });
     }
 
@@ -1294,8 +1832,8 @@ try {
             line: (document.querySelector('.edition-line') as HTMLElement).innerText,
             stories: document.querySelectorAll('.story').length,
           }));
-          claim('offline: the notice says which time is the kept copy', state.offline && state.shown && /^No connection\. You are reading the copy this device kept at \d\d:\d\d GMT\+5 on \d+ December\.$/.test(state.notice), where, state.notice);
-          claim('offline: the edition line says which time is the cutoff', /News from the 48 hours to \d\d:\d\d GMT\+5/.test(state.line), where, state.line);
+          claim('offline: the kept copy\'s time is labelled plainly, "Copy kept at"', state.offline && state.shown && /^No connection\. Copy kept at \d\d:\d\d GMT\+5( on \d+ December)?\.$/.test(state.notice.replace(/\u00A0/g, ' ')), where, state.notice);
+          claim('offline: the news cutoff is labelled plainly, "News up to"', /News up to \d\d:\d\d GMT\+5/.test(state.line.replace(/\u00A0/g, ' ')), where, state.line);
           claim('offline: the stories are there', state.stories === fresh.stories.length, where);
           await check(p, where);
           await shot(p, `offline-cached-${tag}`);
@@ -1323,17 +1861,98 @@ try {
         });
       });
 
+    if (want('offnav')) {
+      // review N2: every in-app navigation works offline, both ways, when the edition is on the device
+      for (const [w, s] of [[390, 'light'], [768, 'dark'], [1280, 'dark'], [320, 'light']] as const) {
+        const tag = `${w}-${s}`;
+        console.log(`offnav ${tag}`);
+        await visit(w, s, '/', `offnav ${tag}`, async (p, ctx) => {
+          const where = `offnav ${tag}`;
+          await swReady(p);
+          const kept = async () => p.evaluate(async () => {
+            const c = await caches.open('stet-pages-1');
+            return !!(await c.match('/')) && !!(await c.match('/__data.json'));
+          });
+          for (let i = 0; i < 60 && !(await kept()); i++) await p.waitForTimeout(100);
+          claim('offline: the service worker keeps Today and the data the router asks for', await kept(), where);
+          await ctx.setOffline(true);
+          const onToday = async (how: string) => {
+            await p.locator('.tally, .state h1').first().waitFor({ timeout: 6000 }).catch(() => {});
+            await p.waitForTimeout(200);
+            const r = await p.evaluate(() => ({
+              stories: document.querySelectorAll('.story').length,
+              error: document.querySelector('.state h1')?.textContent ?? null,
+              notice: (document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent != null,
+              text: ((document.querySelector('.notice--offline') as HTMLElement | null)?.innerText ?? '').replace(/ /g, ' '),
+            }));
+            claim(`offline: ${how} shows the edition kept on the device, and says it is offline`, r.stories === fresh.stories.length && !r.error && r.notice && /^No connection\. Copy kept at/.test(r.text), where, JSON.stringify(r));
+          };
+          const onSaved = async (how: string) => {
+            await p.locator('.saved-head, .state h1').first().waitFor({ timeout: 6000 }).catch(() => {});
+            const h1 = await p.locator('main h1').first().textContent().catch(() => null);
+            claim(`offline: ${how} shows Saved`, h1 === 'Saved', where, String(h1));
+          };
+          await p.locator('.tabs a[href="/saved"]:visible').click();
+          await onSaved('Today to Saved by the tab');
+          await p.locator('.tabs a[href="/"]:visible').click();
+          await onToday('Saved to Today by the tab');
+          await check(p, `${where} today`);
+          await shot(p, `offnav-today-${tag}`);
+          await p.locator('.tabs a[href="/saved"]:visible').click();
+          await onSaved('Today to Saved again');
+          await p.locator('.wordmark').click();
+          await onToday('Saved to Today by the wordmark');
+          // Saved opened offline from the device, then Today
+          await p.goto(`${BASE}/saved`, { waitUntil: 'load' });
+          await onSaved('Saved loaded offline');
+          await p.locator('.tabs a[href="/"]:visible').click();
+          await onToday('Saved (loaded offline) to Today by the tab');
+          // back online: the next Today is the server's, and the offline notice goes
+          await ctx.setOffline(false);
+          await p.locator('.tabs a[href="/saved"]:visible').click();
+          await onSaved('Today to Saved, online again');
+          await p.locator('.tabs a[href="/"]:visible').click();
+          await p.locator('.tally').waitFor();
+          await p.waitForTimeout(300);
+          const shown = await p.evaluate(() => (document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent != null);
+          claim('online again: Today no longer says it is offline', !shown, where);
+        });
+      }
+      // nothing kept: the error says what is true, and trying again leads to the offline page
+      await visit(390, 'light', '/saved', 'offnav none', async (p, ctx) => {
+        await swReady(p);
+        await p.evaluate(async () => {
+          const c = await caches.open('stet-pages-1');
+          await c.delete('/');
+          await c.delete('/__data.json');
+        });
+        await ctx.setOffline(true);
+        await p.locator('.tabs a[href="/"]:visible').click();
+        await p.locator('.state h1').waitFor({ timeout: 6000 }).catch(() => {});
+        const err = await p.evaluate(() => ({ h1: document.querySelector('.state h1')?.textContent, p: document.querySelector('.state p')?.textContent }));
+        claim('offline, nothing kept: the error says the device has no copy', err.h1 === 'Today did not load.' && /no copy of today's edition on this device/i.test(err.p ?? ''), 'offnav none', JSON.stringify(err));
+        await check(p, 'offnav none', { marks: false });
+        await shot(p, 'offnav-none-390-light');
+        await p.locator('.retry').click();
+        await p.locator('h1').first().waitFor();
+        await p.waitForTimeout(300);
+        const h1 = await p.locator('main h1').textContent();
+        claim('offline, nothing kept: trying again shows the offline page', !!h1?.startsWith('No connection'), 'offnav none', String(h1));
+      });
+    }
+
     if (want('nav')) {
       console.log('nav: loading and retry');
       for (const [w, s] of [[390, 'light'], [1280, 'dark']] as const) {
         const tag = `${w}-${s}`;
         await visit(w, s, '/saved', `nav ${tag}`, async (p, ctx) => {
           // a slow Today: the loading line appears, then the page
-          await p.route('**/__data.json*', async (route) => {
+          // on the context, so the service worker's fetch of the data is slow too
+          await ctx.route('**/__data.json*', async (route) => {
             await new Promise((r) => setTimeout(r, 1500));
             await route.continue();
           });
-          await p.locator('.tabs a[href="/"]').click();
+          await p.locator('.tabs a[href="/"]:visible').click();
           await p.waitForTimeout(700);
           const loading = await p.locator('.loading span').textContent().catch(() => null);
           claim('loading: a slow page says it is loading', loading === 'Loading Today', `nav ${tag}`, String(loading));
@@ -1343,14 +1962,21 @@ try {
           claim('loading: the line goes when the page arrives', (await p.locator('.loading span').count()) === 0, `nav ${tag}`);
           await check(p, `nav today ${tag}`);
           await p.unroute('**/__data.json*');
-          // a failed load: says so, offers to try again, and the retry works
-          await p.locator('.tabs a[href="/saved"]').click();
+          // a failed load (nothing kept on the device): says so, offers to try again, and the retry works
+          await p.locator('.tabs a[href="/saved"]:visible').click();
           await p.locator('.saved-head').waitFor();
+          await swReady(p);
+          await p.waitForTimeout(500);
+          await p.evaluate(async () => {
+            const c = await caches.open('stet-pages-1');
+            await c.delete('/');
+            await c.delete('/__data.json');
+          });
           await ctx.setOffline(true);
-          await p.locator('.tabs a[href="/"]').click();
+          await p.locator('.tabs a[href="/"]:visible').click();
           await p.locator('.retry').waitFor({ timeout: 5000 }).catch(() => {});
           const err = await p.evaluate(() => ({ h1: document.querySelector('h1')?.textContent, retry: !!document.querySelector('.retry') }));
-          claim('retry: a failed load says so and offers to try again', err.h1 === 'This page did not load.' && err.retry, `nav ${tag}`, JSON.stringify(err));
+          claim('retry: a failed load says so and offers to try again', /did not load\.$/.test(err.h1 ?? '') && err.retry, `nav ${tag}`, JSON.stringify(err));
           await check(p, `nav failed ${tag}`, { marks: false });
           await shot(p, `retry-${tag}`);
           await ctx.setOffline(false);
@@ -1417,7 +2043,10 @@ try {
       const wire = await wireBytes('/');
       metrics.js = { files: scripts.size, raw, gzip: gz, brotli: br, inlineMarks: { raw: inline.length, brotli: brotliCompressSync(Buffer.from(inline)).length }, totalBrotliWithInline: br + brotliCompressSync(Buffer.from(inline)).length };
       metrics.coldLoad390 = { runs: paints.length, ttfb: median('ttfb'), firstPaint: median('first-paint'), firstContentfulPaint: median('first-contentful-paint'), domContentLoaded: median('domContentLoaded'), cls: Math.max(...paints.map((x) => x.cls)) };
-      metrics.html = { raw: html.byteLength, overTheWire: wire.bytes, encoding: wire.encoding, hydrationPayload: payload.length };
+      const page = html.toString();
+      const cutAt = page.indexOf('<details class="cut"');
+      const cutHtml = cutAt >= 0 ? page.slice(cutAt, page.indexOf('</details>', page.indexOf('class="noise', cutAt)) + 10) : '';
+      metrics.html = { raw: html.byteLength, overTheWire: wire.bytes, encoding: wire.encoding, hydrationPayload: payload.length, closedCutList: Buffer.byteLength(cutHtml) };
       claim('JavaScript for Today under 60 KB compressed (inline marks included)', br + brotliCompressSync(Buffer.from(inline)).length < 60_000, 'measure', `${br}`);
       claim('HTML served compressed', wire.encoding === 'br' && wire.bytes < html.byteLength / 3, 'measure', JSON.stringify(wire));
       console.log(JSON.stringify(metrics, null, 2));
@@ -1434,7 +2063,7 @@ try {
         const n = await p.evaluate(() => ({ dots: document.querySelectorAll('svg.marks path.dots').length, keep: document.querySelectorAll('.keep').length }));
         claim('words that stand carry stet dots', n.keep === 1 && n.dots >= 1, `kinds ${tag}`, JSON.stringify(n));
         void r;
-        await scrollTo(p, '#codex-cli-0-174-0', -20);
+        await scrollTo(p, REMOVED_ID, -20);
         await shot(p, `kinds-${tag}`);
       });
     });
@@ -1443,6 +2072,15 @@ try {
   // a long cut list, as the pipeline now writes it: rows that share a reason come under it
   if (want('long')) {
     await serve(dirs.long);
+    {
+      const html = await (await fetch(BASE + '/')).text();
+      const shared = new Map<string, number>();
+      for (const t of long.trims) shared.set(t.why.toLowerCase(), (shared.get(t.why.toLowerCase()) ?? 0) + 1);
+      const hidden = [...shared.values()].filter((n) => n > 8).reduce((a, n) => a + n - 5, 0);
+      const rows = html.match(/<article class="trim[" ]/g)?.length ?? 0;
+      claim('the rows behind "Show N more" are not in the page until opened', hidden > 0 && rows === long.trims.length - hidden, 'long html', `${rows} rows of ${long.trims.length}, ${hidden} behind the button`);
+      metrics.longHtml = { raw: Buffer.byteLength(html), rows };
+    }
     await each(async (w, s, tag) => {
       console.log(`long ${tag}`);
       await visit(w, s, '/', `long ${tag}`, async (p) => {
@@ -1457,7 +2095,9 @@ try {
         const shared = new Map<string, number>();
         for (const t of long.trims) shared.set(t.why.toLowerCase(), (shared.get(t.why.toLowerCase()) ?? 0) + 1);
         const expectGroups = [...shared.values()].filter((n) => n >= 3).length;
-        claim('long cut list: each reason shared by three or more is read once, over its titles', g.groups.length === expectGroups && g.groups.every((x) => x.n >= 3 && x.reasons === 0) && g.single.every(Boolean) && g.rows === long.trims.length, `long ${tag}`, JSON.stringify(g.groups));
+        const big = [...shared.entries()].filter(([, n]) => n > 8);
+        claim('long cut list: each reason shared by three or more is read once, over its titles', g.groups.length === expectGroups && g.groups.every((x) => x.n >= 3 && x.reasons === 0) && g.single.every(Boolean) && g.rows === long.trims.length - big.reduce((a, [, n]) => a + n - 5, 0), `long ${tag}`, JSON.stringify(g.groups));
+        await showMore(p, `long ${tag}`, big.map(([, n]) => n));
         (metrics.longCutHeight ??= {} as Record<string, number>) as Record<string, number>;
         (metrics.longCutHeight as Record<string, number>)[tag] = Math.round(g.height);
         await check(p, `long ${tag}`);
@@ -1544,6 +2184,12 @@ try {
     }
     if (problems.length) console.log(`real: the pipeline's edition is not valid yet, skipped (${problems[0]})`);
     else {
+      const m = JSON.parse(readFileSync(realManifest, 'utf8'));
+      realEdition = JSON.parse(readFileSync(join(realDir, 'editions', m.edition.file), 'utf8'));
+      for (const st of realEdition.stories) {
+        const f = fragmentProblems(st.delta);
+        claim('real: every delta reads whole with its struck words gone', !f.length, `real ${st.id}`, f.join('; '));
+      }
       await serve(realDir);
       await each(async (w, s, tag) => {
         console.log(`real ${tag}`);
@@ -1554,6 +2200,11 @@ try {
           await p.locator('details.cut > summary').click();
           await p.waitForTimeout(300);
           await check(p, `real cut open ${tag}`);
+          await scrollTo(p, '.cut-body', -40);
+          await shot(p, `real-cut-${tag}`);
+          const reasons = new Map<string, number>();
+          for (const t of realEdition.trims) reasons.set(t.why.trim().toLowerCase(), (reasons.get(t.why.trim().toLowerCase()) ?? 0) + 1);
+          await showMore(p, `real ${tag}`, [...reasons.values()].filter((n) => n > 8));
           const h = await p.evaluate(() => document.documentElement.scrollHeight);
           const step = w < 700 ? 1600 : 1800;
           for (let y = 0, i = 1; y < h; y += step, i++) {

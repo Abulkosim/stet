@@ -3,13 +3,17 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 
-// Offline is a promise: after one visit, Today loads with no network.
+// Offline is a promise: after one visit, Today loads with no network, whichever way the
+// reader comes to it.
 // - The shell (scripts, styles, fonts, icons, the prerendered Saved and Offline pages)
 //   is precached per build and served from the cache.
-// - Today is network first. Every copy that holds an edition is kept, with the time it
-//   was fetched in the page itself. With no network, the kept copy is served, marked
-//   so the page says it is offline.
-// - With no network and no kept copy, the Offline page is served.
+// - Today is network first, as a page (a full load) and as the data the app's router asks
+//   for (an in-app visit, /__data.json). Every copy of either that holds an edition is
+//   kept, with the time it was fetched in the data itself. With no network, the kept copy
+//   is served: the page marked so it says it is offline, the data with a word to the page
+//   that it came from the device (the layout shows the same notice).
+// - With no network and no kept copy: the Offline page for a full load; for an in-app
+//   visit, the error page says the device has no copy yet.
 
 import { build, files, prerendered, version } from '$service-worker';
 
@@ -17,25 +21,37 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const SHELL = `stet-shell-${version}`;
 const PAGES = 'stet-pages-1';
 const TODAY = '/';
+const DATA = '/__data.json';
 const NETWORK_WAIT = 4000;
 
 const shell = [...build, ...files.filter((f) => !f.endsWith('.DS_Store')), ...prerendered];
 const shellSet = new Set(shell);
 
-/** Keeps a Today response if it carries an edition (not the "no edition" or "invalid" page). */
-async function keep(res: Response): Promise<void> {
+/** Keeps a Today response (page or data) if it carries an edition, not the "no edition" or "invalid" state. */
+async function keep(key: string, res: Response): Promise<void> {
   const state = res.headers.get('x-stet-state');
   if (!res.ok || (state !== 'ok' && state !== 'stale')) return;
   const cache = await caches.open(PAGES);
-  await cache.put(TODAY, res);
+  await cache.put(key, res);
 }
 
-async function refreshToday(): Promise<void> {
+/** The edition a kept copy holds, as the server named it. */
+async function keptEdition(key: string): Promise<string | null> {
+  const res = await (await caches.open(PAGES)).match(key);
+  return res?.headers.get('x-stet-edition') ?? null;
+}
+
+async function refresh(key: string): Promise<void> {
   try {
-    await keep(await fetch(TODAY, { cache: 'no-store' }));
+    await keep(key, await fetch(key, { cache: 'no-store' }));
   } catch {
-    /* offline at install: the page will be kept on the next visit */
+    /* offline: the copy is kept on the next visit */
   }
+}
+
+/** Both copies of Today, so a full load and an in-app visit each have one. */
+async function refreshToday(): Promise<void> {
+  await Promise.all([refresh(TODAY), refresh(DATA)]);
 }
 
 sw.addEventListener('install', (event) => {
@@ -78,18 +94,53 @@ async function offlinePage(): Promise<Response> {
   return res ?? new Response('No connection.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
-async function today(request: Request): Promise<Response> {
-  const timeout = new Promise<null>((ok) => setTimeout(() => ok(null), NETWORK_WAIT));
-  const network = fetch(request).then(
-    (res) => {
-      keep(res.clone()).catch(() => {});
-      return res;
-    },
+/** The network's answer, or null when it fails or takes longer than NETWORK_WAIT. */
+function network(request: Request): { soon: Promise<Response | null>; late: Promise<Response | null> } {
+  const late = fetch(request).then(
+    (res) => res,
     () => null,
   );
-  const res = await Promise.race([network, timeout]);
-  if (res) return res;
-  return (await keptToday()) ?? (await network) ?? (await offlinePage());
+  const timeout = new Promise<null>((ok) => setTimeout(() => ok(null), NETWORK_WAIT));
+  return { soon: Promise.race([late, timeout]), late };
+}
+
+async function today(event: FetchEvent): Promise<Response> {
+  const { soon, late } = network(event.request);
+  const res = await soon;
+  if (res) {
+    event.waitUntil(
+      (async () => {
+        await keep(TODAY, res.clone());
+        // a new edition: keep its data too, for the next in-app visit offline
+        const named = res.headers.get('x-stet-edition');
+        if (named && named !== (await keptEdition(DATA))) await refresh(DATA);
+      })().catch(() => {}),
+    );
+    return res;
+  }
+  return (await keptToday()) ?? (await late) ?? (await offlinePage());
+}
+
+/** Tells the page whether the data it asked for came from the device. */
+async function tell(clientId: string, kept: boolean): Promise<void> {
+  const client = clientId ? await sw.clients.get(clientId) : null;
+  client?.postMessage({ stet: 'today', kept });
+}
+
+async function todayData(event: FetchEvent): Promise<Response> {
+  const { soon, late } = network(event.request);
+  const res = await soon;
+  if (res) {
+    event.waitUntil(keep(DATA, res.clone()).catch(() => {}));
+    if (res.ok) event.waitUntil(tell(event.clientId, false));
+    return res;
+  }
+  const kept = await (await caches.open(PAGES)).match(DATA);
+  if (kept) {
+    event.waitUntil(tell(event.clientId, true));
+    return kept;
+  }
+  return (await late) ?? Response.error();
 }
 
 sw.addEventListener('fetch', (event) => {
@@ -99,7 +150,11 @@ sw.addEventListener('fetch', (event) => {
   if (url.origin !== sw.location.origin) return;
 
   if (request.mode === 'navigate' && url.pathname === TODAY) {
-    event.respondWith(today(request));
+    event.respondWith(today(event));
+    return;
+  }
+  if (url.pathname === DATA) {
+    event.respondWith(todayData(event));
     return;
   }
   if (shellSet.has(url.pathname)) {

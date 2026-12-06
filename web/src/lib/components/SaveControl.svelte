@@ -1,8 +1,10 @@
 <script lang="ts">
 	// The reader's mark. Unsaved: the word "Save", on stories and cut items alike. Saved: a
 	// circled "stet" in the margin, drawn in about 300ms when the reader makes it.
-	// The button is named from the sentence the reader sees; a failure is reported by the
-	// owner of the control, in the text column (see `failed`).
+	// The button is named from the sentence the reader sees, and says what it does in
+	// either state: "Save: …", then "Saved. Remove: …"; on a wide screen, hovering or
+	// focusing the circled stet says "Remove from Saved" beside it (app.css). A failure is
+	// reported by the owner of the control, in the text column (see `failed`).
 	import { saved } from '$lib/save/saved.svelte.ts';
 	import type { SavedItem } from '$lib/save/store.ts';
 
@@ -29,7 +31,7 @@
 	class:just-saved={just}
 	type="button"
 	aria-pressed={on}
-	aria-label="Save: {name}"
+	aria-label={on ? `Saved. Remove: ${name}` : `Save: ${name}`}
 	data-save-id={item.id}
 	onclick={toggle}
 	onanimationend={() => (just = false)}

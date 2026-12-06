@@ -1,11 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inline, sentences, splitWhy, plural, longDate, windowLine, isVersionTitle, zonedTime, clock, dayMonthOf, zoneOf, evidenceLine, tail, accountLine, groupTrims, discussionOf } from '../../src/lib/edition/format.ts';
+import { inline, sentences, splitWhy, plural, longDate, windowLine, isVersionTitle, zonedTime, clock, dayMonthOf, zoneOf, evidenceLine, tail, accountLines, groupTrims, discussionOf } from '../../src/lib/edition/format.ts';
+
+test('a flag in code never breaks: "--" stays with its word (review N6)', () => {
+  const [, r] = inline('reopen with `codex resume --cloud` today');
+  assert.equal(r.code, true);
+  assert.deepEqual(r.parts, [{ s: 'codex resume ' }, { s: '--cloud', nb: true }]);
+  assert.equal(r.parts!.map((p) => p.s).join(''), r.s);
+  const [, q] = inline('in `claude -p` runs');
+  assert.deepEqual(q.parts, [{ s: 'claude ' }, { s: '-p', nb: true }]);
+  // a flag with its own break characters is still one piece
+  const [f] = inline('`--max_tokens 5`');
+  assert.deepEqual(f.parts, [{ s: '--max_tokens', nb: true }, { s: ' 5' }]);
+});
 
 test('inline splits code between backticks and keeps spaces exactly', () => {
   assert.deepEqual(inline('ends `claude -p` and'), [
     { code: false, s: 'ends ' },
-    { code: true, s: 'claude -p', nb: true },
+    { code: true, s: 'claude -p', nb: true, parts: [{ s: 'claude ' }, { s: '-p', nb: true }] },
     { code: false, s: ' and' },
   ]);
   assert.deepEqual(inline('no code here'), [{ code: false, s: 'no code here' }]);
@@ -18,15 +30,15 @@ test('long code may break after _ / . : but never loses a character', () => {
   const [r] = inline('`CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1`');
   assert.equal(r.code, true);
   assert.equal(r.nb, undefined);
-  assert.deepEqual(r.parts, ['CLAUDE_', 'CODE_', 'DISABLE_', 'UNCHECKED_', 'ACTIONS_', 'ERROR=1']);
-  assert.equal(r.parts!.join(''), r.s);
+  assert.deepEqual(r.parts!.map((p) => p.s), ['CLAUDE_', 'CODE_', 'DISABLE_', 'UNCHECKED_', 'ACTIONS_', 'ERROR=1']);
+  assert.equal(r.parts!.map((p) => p.s).join(''), r.s);
   // long code with spaces wraps at its spaces; a leading slash is not a break point
   const [s] = inline('`/plugin install <git address> --scope user`');
-  assert.equal(s.parts, undefined);
+  assert.deepEqual(s.parts, [{ s: '/plugin install <git address> ' }, { s: '--scope', nb: true }, { s: ' user' }]);
   assert.equal(s.nb, undefined);
   // camelCase may break between its humps; short code keeps to one line at normal sizes
   const [c] = inline('`toolCallConcurrency: 3`');
-  assert.deepEqual(c.parts, ['tool', 'Call', 'Concurrency: 3']);
+  assert.deepEqual(c.parts!.map((p) => p.s), ['tool', 'Call', 'Concurrency: 3']);
   assert.equal(c.nb, true);
 });
 
@@ -43,11 +55,11 @@ test('splitWhy shows one sentence, or two when both are short', () => {
   assert.deepEqual(splitWhy('Only one.'), { lead: 'Only one.', rest: '' });
 });
 
-test('numbers and dates read plainly', () => {
-  assert.equal(plural(1, 'story', 'stories'), '1 story');
-  assert.equal(plural(1234, 'item', 'items'), '1,234 items');
+test('numbers and dates read plainly; a number never parts from its noun (review N11)', () => {
+  assert.equal(plural(1, 'story', 'stories'), '1\u00A0story');
+  assert.equal(plural(1234, 'item', 'items'), '1,234\u00A0items');
   assert.equal(longDate('2026-12-05'), 'Saturday 5 December');
-  assert.equal(windowLine({ from: '2026-12-03T22:04:01.873Z', to: '2026-12-05T22:04:01.873Z' }), 'News from the 48 hours to 22:04 UTC');
+  assert.equal(windowLine({ from: '2026-12-03T22:04:01.873Z', to: '2026-12-05T22:04:01.873Z' }), 'News from the 48\u00A0hours to 22:04 UTC');
   assert.equal(zonedTime('2026-12-05T07:02:00Z'), '07:02 UTC');
 });
 
@@ -58,7 +70,7 @@ test('every time is shown in the edition zone, with its short name', () => {
   assert.equal(dayMonthOf(at, 'Asia/Tashkent'), '6 December');
   assert.equal(dayMonthOf(at), '5 December');
   assert.equal(zonedTime('2026-12-06T00:30:00Z', 'Europe/London'), '00:30 GMT');
-  assert.equal(windowLine({ from: '2026-12-03T22:04:00Z', to: at }, 'Asia/Tashkent'), 'News from the 48 hours to 03:04 GMT+5');
+  assert.equal(windowLine({ from: '2026-12-03T22:04:00Z', to: at }, 'Asia/Tashkent'), 'News from the 48\u00A0hours to 03:04 GMT+5');
   // no zone, or one that does not exist: UTC
   assert.equal(zoneOf({}), 'UTC');
   assert.equal(zoneOf({ timezone: 'Mars/Olympus' }), 'UTC');
@@ -83,13 +95,17 @@ test('tail splits before the last word, never inside code', () => {
   assert.deepEqual(tail('odd ` tick'), { head: 'odd ` ', last: 'tick' });
 });
 
-test('the account line adds up to the items seen', () => {
-  const line = accountLine({ itemsSeen: 122, kept: 6, routine: 76, merged: 21 }, 19);
-  assert.equal(line, '122 items: 6 kept, 19 cut with a reason, 76 routine releases, 21 repeats of the same news.');
-  const [total, ...parts] = line.match(/\d+/g)!.map(Number);
-  assert.equal(parts.reduce((a, b) => a + b, 0), total);
+test('the account is short lines, each a number and its noun, that add up to the items seen', () => {
+  const a = accountLines({ itemsSeen: 122, kept: 6, routine: 76, merged: 21 }, 19);
+  const sp = (s: string) => s.replace(/\u00A0/g, ' ');
+  assert.equal(sp(a.total), '122 items');
+  assert.deepEqual(a.lines.map(sp), ['6 kept', '19 cut with a reason', '76 routine releases', '21 repeats of the same news']);
+  // each line is a number and its noun, joined so they never part
+  for (const l of [a.total, ...a.lines]) assert.match(l, /^\d[\d,]*\u00A0\p{L}/u);
+  const n = (s: string) => Number(s.replace(/\D.*$/, ''));
+  assert.equal(a.lines.reduce((s, l) => s + n(l), 0), n(a.total));
   // parts that are none are left out; one is singular
-  assert.equal(accountLine({ itemsSeen: 8, kept: 6, routine: 1, merged: 0 }, 1), '8 items: 6 kept, 1 cut with a reason, 1 routine release.');
+  assert.deepEqual(accountLines({ itemsSeen: 8, kept: 6, routine: 1, merged: 0 }, 1).lines.map(sp), ['6 kept', '1 cut with a reason', '1 routine release']);
 });
 
 test('cut items that share a reason three or more times come together under it', () => {
@@ -102,7 +118,7 @@ test('cut items that share a reason three or more times come together under it',
 });
 
 test('a discussion line only from a whole discussion', () => {
-  assert.deepEqual(discussionOf({ points: 1234, comments: 1, url: 'https://news.ycombinator.com/item?id=1' }), { url: 'https://news.ycombinator.com/item?id=1', line: '1,234 points, 1 comment' });
+  assert.deepEqual(discussionOf({ points: 1234, comments: 1, url: 'https://news.ycombinator.com/item?id=1' }), { url: 'https://news.ycombinator.com/item?id=1', line: '1,234\u00A0points, 1\u00A0comment' });
   assert.equal(discussionOf(undefined), null);
   assert.equal(discussionOf({ points: '12', comments: 3, url: 'https://x.y' }), null);
   assert.equal(discussionOf({ points: 12, comments: 3 }), null);

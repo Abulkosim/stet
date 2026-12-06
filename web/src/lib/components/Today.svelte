@@ -38,7 +38,7 @@
 			<p class="notice">This is the edition of {longDate(edition.date)}. No newer one has been made since.</p>
 		{/if}
 		<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
-		<p class="notice notice--offline">No connection. You are reading the copy this device kept at {zonedTime(servedAt, zone)} on {dayMonthOf(servedAt, zone)}.</p>
+		<p class="notice notice--offline">No connection. Copy kept at <span class="nb">{zonedTime(servedAt, zone)}</span>{#if dayMonthOf(servedAt, zone) !== dayMonth(edition.date)} on <span class="nb">{dayMonthOf(servedAt, zone)}</span>{/if}.</p>
 	</Opener>
 	<ol class="stories">
 		{#each edition.stories as story, i (story.id)}

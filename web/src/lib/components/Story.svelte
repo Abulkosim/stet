@@ -26,6 +26,8 @@
 	// a saved story was checked when it was saved, by the validator of that day: read its
 	// optional parts defensively
 	const discussion = $derived(discussionOf(story.discussion));
+	// the disclosure says how many sources it lists: the primary, the others, the discussion
+	const sources = $derived(1 + story.alsoIn.length + (discussion ? 1 : 0));
 	let failed = $state(false);
 	let details: HTMLDetailsElement;
 
@@ -33,7 +35,7 @@
 
 	/** The bottom of what the reader can see: above the fixed navigation on a phone. */
 	function visibleBottom(): number {
-		const nav = document.querySelector('.tabs');
+		const nav = document.querySelector('.tabs--foot');
 		const r = nav?.getBoundingClientRect();
 		return r && getComputedStyle(nav!).position === 'fixed' ? r.top : innerHeight;
 	}
@@ -90,13 +92,12 @@
 	<SaveError {failed} />
 	<p class="why"><Inline text={why.lead} /></p>
 	<div class="notes">
-		<p class="note-src"><a class="primary" href={story.primary.url}><Name text={story.primary.name} out /><span class="vh">, the primary source</span></a></p>
-		{#if story.alsoIn.length}<p class="note">Merged with {plural(story.alsoIn.length, 'other source', 'other sources')}</p>{/if}
+		<p class="note-src"><a class="primary" href={story.primary.url} aria-label="{story.primary.name}, the primary source"><Name text={story.primary.name} out /></a></p>
 		<p class="note"><span>{story.topic}</span> <span class="evidence">{evidenceLine(story.evidence)}</span></p>
 		{#if from}<p class="note nb">From No. {edition.number}, {dayMonth(edition.date)}</p>{/if}
 	</div>
 	<details class="more" bind:this={details} ontoggle={() => details.open && reveal()}>
-		<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>Details and sources</span></summary>
+		<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{sources === 1 ? 'Details and source' : `Details and ${plural(sources, 'source', 'sources')}`}</span></summary>
 		<div class="more-body">
 			{#if why.rest}<p class="why-rest"><Inline text={why.rest} /></p>{/if}
 			<h3>What changed</h3>
@@ -114,9 +115,9 @@
 			{/if}
 			<h3>Sources</h3>
 			<ul class="sources">
-				<li><a href={story.primary.url}><Name text={story.primary.name} out /></a><span>Primary source{#if story.primary.published}, {dayMonthOf(story.primary.published, zone)}{/if}. {evidenceLine(story.evidence)}.</span></li>
-				{#each story.alsoIn as s}<li><a href={s.url}><Name text={s.name} out /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
-				{#if discussion}<li><a href={discussion.url}><Name text="Hacker News" out /></a><span>{discussion.line}</span></li>{/if}
+				<li><a href={story.primary.url} aria-label={story.primary.name}><Name text={story.primary.name} out /></a><span>Primary source{#if story.primary.published}, {dayMonthOf(story.primary.published, zone)}{/if}. {evidenceLine(story.evidence)}.</span></li>
+				{#each story.alsoIn as s}<li><a href={s.url} aria-label={s.name}><Name text={s.name} out /></a>{#if s.note}<span>{s.note}</span>{/if}</li>{/each}
+				{#if discussion}<li><a href={discussion.url} aria-label="Hacker News"><Name text="Hacker News" out /></a><span>{discussion.line}</span></li>{/if}
 			</ul>
 			<button class="more-close" type="button" onclick={closeFromEnd}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg><span>Close details</span></button>
 		</div>

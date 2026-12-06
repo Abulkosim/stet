@@ -17,7 +17,8 @@ test('a changed delta renders text, a labelled strike and a labelled insert', ()
       { t: 'text', s: '.' },
     ],
   });
-  assert.deepEqual(parts.map((p) => p.tag), ['text', 'del', 'text', 'ins', 'text']);
+  // the space before the insert is its room (review N9)
+  assert.deepEqual(parts.map((p) => p.tag), ['text', 'del', 'room', 'ins', 'text']);
   assert.equal(parts[1].label, 'was: ');
   assert.equal(parts[1].spaced, true);
   assert.equal(parts[3].label, 'now: ');
@@ -33,9 +34,10 @@ test('struck words with no space after them are marked, so the loop gets its own
 
 test('an addition reads as its plain sentence; a removal says so', () => {
   const added = deltaParts({ kind: 'added', segments: [{ t: 'text', s: 'X ' }, { t: 'ins', s: 'now supports `y`' }, { t: 'text', s: '.' }] });
-  assert.equal(added[1].label, '');
+  assert.deepEqual(added.map((p) => p.tag), ['text', 'room', 'ins', 'text']);
+  assert.equal(added[2].label, '');
   assert.equal(spoken(added), 'X now supports y.');
-  assert.deepEqual(added[1].runs, [{ code: false, s: 'now supports ' }, { code: true, s: 'y', nb: true }]);
+  assert.deepEqual(added[2].runs, [{ code: false, s: 'now supports ' }, { code: true, s: 'y', nb: true }]);
   const removed = deltaParts({ kind: 'removed', segments: [{ t: 'text', s: 'X drops ' }, { t: 'del', s: 'y' }] });
   assert.equal(removed[1].label, 'removed: ');
 });
@@ -86,4 +88,27 @@ test('a full stop or comma right after a struck phrase is set tight under its lo
   assert.equal(p[1].tight, true);
   const q = deltaParts({ kind: 'removed', segments: [{ t: 'text', s: 'Codex drops ' }, { t: 'del', s: 'the old prompt' }, { t: 'text', s: ' for good.' }] });
   assert.equal(q[1].tight, false);
+});
+
+// ------------------------------------------------------------------ a struck phrase is always gone
+
+import { fragmentProblems } from '../fragment.ts';
+
+const kinds: { stories: Record<string, Edition['stories'][number]['delta']> } = JSON.parse(readFileSync(new URL('../fixtures/kinds.json', import.meta.url), 'utf8'));
+
+test('every delta in the fixtures reads whole with its struck words gone: a full sentence, not a fragment', () => {
+  const all = [...fixture.stories.map((s) => [s.id, s.delta] as const), ...Object.entries(kinds.stories)];
+  assert.ok(Object.values(kinds.stories).some((d) => d.kind === 'removed'), 'the kinds fixture has a removal');
+  assert.ok(Object.values(kinds.stories).some((d) => d.kind === 'stands'), 'the kinds fixture has words that stand');
+  for (const [id, d] of all) {
+    assert.deepEqual(fragmentProblems(d), [], id);
+    assert.match(deltaText(d), /\.$/, id);
+  }
+});
+
+test('the fragment check catches what the review found', () => {
+  // "Codex CLI 0.174.0 drops ." once the old cloud prompt is struck
+  assert.ok(fragmentProblems({ kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 drops ' }, { t: 'del', s: 'the old cloud prompt' }, { t: 'text', s: '.' }] }).length > 0);
+  assert.ok(fragmentProblems({ kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 moves to ' }, { t: 'del', s: 'the old flow' }] }).length > 0);
+  assert.deepEqual(fragmentProblems({ kind: 'removed', segments: [{ t: 'text', s: 'Codex CLI 0.174.0 applies your approval settings to `codex exec`' }, { t: 'del', s: ', except in new chats' }, { t: 'text', s: '.' }] }), []);
 });

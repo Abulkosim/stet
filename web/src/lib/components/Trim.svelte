@@ -1,6 +1,9 @@
 <script lang="ts">
 	// One item that was cut: its title (a link to the original), the reason, the source.
-	// The dele beside it is the editor's mark, not a control; saving reads "Save".
+	// The dele beside it is the editor's mark, not a control; saving reads "Save". Rows
+	// listed under a shared reason carry no dele of their own: the reason's heading has it.
+	// The title is cut off at two lines in the edition, never on Saved (app.css); its link
+	// reaches past the words to a 44px target (.trim-link).
 	import type { Trim } from '$shared/edition.ts';
 	import type { SavedEdition } from '$lib/save/store.ts';
 	import { trimItem } from '$lib/save/store.ts';
@@ -11,15 +14,16 @@
 	import SaveError from './SaveError.svelte';
 	import ExternalMark from './ExternalMark.svelte';
 	import Name from './Name.svelte';
+	import DeleMark from './DeleMark.svelte';
 
-	let { trim, edition, from = false, reason = true }: { trim: Trim; edition: SavedEdition; from?: boolean; reason?: boolean } = $props();
+	let { trim, edition, from = false, reason = true, mark = true }: { trim: Trim; edition: SavedEdition; from?: boolean; reason?: boolean; mark?: boolean } = $props();
 	const item = $derived(trimItem(trim, edition));
 	let failed = $state(false);
 </script>
 
 <article class="trim" aria-label="Cut: {plain(trim.title)}{reason ? '' : `, ${trim.why}`}">
-	<svg class="dele-mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M16.9 16.2C15.8 13.5 9.6 14.4 9.5 18.6C9.3 22.9 15.2 23.7 17.3 19.9C19.6 16.2 19.9 9.1 17.6 5.6C16.2 3.7 12.9 4.3 12.5 7.0" /></svg>
-	<p class="trim-title" {@attach outbound()}><a href={trim.url}>{#if isVersionTitle(trim.title)}<span class="tail"><code>{trim.title}</code><ExternalMark /></span>{:else}<Outbound text={trim.title} />{/if}<ExternalMark cut /></a></p>
+	{#if mark}<DeleMark />{/if}
+	<p class="trim-head"><a class="trim-link" href={trim.url}><span class="trim-title" {@attach outbound()}>{#if isVersionTitle(trim.title)}<span class="tail"><code>{trim.title}</code><ExternalMark /></span>{:else}<Outbound text={trim.title} />{/if}<ExternalMark cut /></span></a></p>
 	<div class="margin"><SaveControl {item} name={plain(trim.title)} bind:failed /></div>
 	<SaveError {failed} />
 	{#if reason}<p class="trim-why">{trim.why}</p>{/if}

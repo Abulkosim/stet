@@ -1,0 +1,38 @@
+{
+  "stories": {
+    "codex-cli-0-174-0": {
+      "kind": "removed",
+      "segments": [
+        {
+          "t": "text",
+          "s": "Codex CLI 0.174.0 applies your approval settings to `codex exec`"
+        },
+        {
+          "t": "del",
+          "s": ", except in new chats"
+        },
+        {
+          "t": "text",
+          "s": "."
+        }
+      ]
+    },
+    "qwen4-35b-a3b": {
+      "kind": "stands",
+      "segments": [
+        {
+          "t": "text",
+          "s": "Alibaba's Qwen4-35B-A3B "
+        },
+        {
+          "t": "keep",
+          "s": "stays under Apache 2.0"
+        },
+        {
+          "t": "text",
+          "s": ", like the Qwen models before it."
+        }
+      ]
+    }
+  }
+}

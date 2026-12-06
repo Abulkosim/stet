@@ -5,4 +5,4 @@
 	let { runs }: { runs: Inline[] } = $props();
 </script>
 
-{#each runs as r}{#if r.code}<code class:nb={r.nb}>{#if r.parts}{#each r.parts as p, i}{#if i}<wbr />{/if}{p}{/each}{:else}{r.s}{/if}</code>{:else}{r.s}{/if}{/each}
+{#each runs as r}{#if r.code}<code class:nb={r.nb}>{#if r.parts}{#each r.parts as p, i}{#if i}<wbr />{/if}{#if p.nb}<span class="flag">{p.s}</span>{:else}{p.s}{/if}{/each}{:else}{r.s}{/if}</code>{:else}{r.s}{/if}{/each}

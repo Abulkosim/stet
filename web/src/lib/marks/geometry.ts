@@ -26,7 +26,7 @@ export interface Stroke {
  * struck and the inserted phrase this much space between them, so the loop and the caret
  * never touch each other or a letter. The walk measures the result.
  */
-export const LOOP_REACH = 0.3; // the loop's furthest point right of the last struck letter
+export const LOOP_REACH = 0.24; // the loop's furthest point right of the last struck letter
 export const CARET_AT = 0.29; // the caret's apex, left of the first inserted letter
 export const CARET_HALF = 0.15; // half the caret's spread
 
@@ -92,10 +92,14 @@ export interface StrikeGeom {
   loop: boolean;
 }
 
-/** The strike through one line of struck words: slightly rising, overshooting both ends. */
+/**
+ * The strike through one line of struck words: slightly rising; it starts on the first
+ * struck letter (never in the space before it, where it would read as striking the space)
+ * and runs a little past the last.
+ */
 export function strikeGeom(line: Line, fs: number, r: () => number, last: boolean): StrikeGeom {
   const y = line.base - fs * STRIKE_RISE;
-  const x0 = line.left - fs * (0.08 + r() * 0.05);
+  const x0 = line.left + fs * (r() * 0.03);
   const x1 = line.right + fs * (0.03 + r() * 0.03);
   const y0 = y + fs * (0.035 + r() * 0.03);
   const y1 = y - fs * (0.02 + r() * 0.03);
@@ -114,7 +118,9 @@ export function strikePath(g: StrikeGeom): string {
  * follows the strike. It reaches at most LOOP_REACH em past the last letter.
  */
 export function loopPath(g: StrikeGeom, fs: number): string {
-  const s = fs * 0.85;
+  // a small hand: a quarter smaller than the first build's, so it stays clear of the
+  // punctuation that follows it
+  const s = fs * 0.64;
   return (
     `M${n(g.x1)} ${n(g.y1)}` +
     `c${n(0.13 * s)} ${n(-0.02 * s)} ${n(0.24 * s)} ${n(-0.14 * s)} ${n(0.2 * s)} ${n(-0.3 * s)}` +
@@ -141,18 +147,21 @@ export function caretX(first: Line, fs: number): number {
   return first.left - fs * CARET_AT;
 }
 
-/** The caret: under the line at the point of insertion, its apex on the baseline. */
-export function caretGeom(x: number, base: number, fs: number, r: () => number): CaretGeom {
+/** How far the caret's apex rises above the baseline, in ems: it reads as attached to the first inserted word. */
+export const CARET_RISE = 0.17;
+
+/** The caret: at the point of insertion, its apex raised above the baseline, its legs in the descender room. */
+export function caretGeom(x: number, base: number, fs: number, r: () => number, spread = fs): CaretGeom {
   const h = fs * 0.34;
-  const w = fs * (CARET_HALF - 0.02);
-  const ax = x + jitter(r, fs * 0.02);
-  const ay = base - fs * 0.02;
+  const w = spread * (CARET_HALF - 0.02);
+  const ax = x + jitter(r, spread * 0.02);
+  const ay = base - fs * (CARET_RISE + jitter(r, 0.03));
   return {
     ax,
     ay,
-    lx: ax - w - r() * fs * 0.015,
+    lx: ax - w - r() * spread * 0.015,
     ly: ay + h,
-    rx: ax + w + r() * fs * 0.02,
+    rx: ax + w + r() * spread * 0.02,
     ry: ay + h - fs * (0.02 + r() * 0.03),
   };
 }
@@ -167,18 +176,23 @@ export function caretPath(g: CaretGeom): string {
 }
 
 /**
- * Stet dots: a row of pencil dots under words that stand, one every third of an em,
- * a little below the baseline. Each dot is a zero-length stroke with a round cap.
+ * Stet dots: a proofreader's row of round pencil dots under words that stand, about
+ * six tenths of an em apart and clear of the descenders, so they read as the editor's
+ * dots and not as a dotted underline. Each dot is a zero-length stroke with a round cap.
  */
+export const DOT_STEP = 0.6;
 export function dotsPath(line: Line, fs: number, r: () => number): string {
-  const step = fs * 0.34;
-  const width = line.right - line.left;
-  const count = Math.max(2, Math.round(width / step) + 1);
-  const gap = width / (count - 1);
+  const step = fs * DOT_STEP;
+  // the row sits within the words, a little in from each end
+  const inset = fs * 0.12;
+  const width = Math.max(0, line.right - line.left - 2 * inset);
+  const gaps = Math.round(width / step);
+  const count = gaps + 1;
+  const gap = gaps ? width / gaps : 0;
   let d = '';
   for (let i = 0; i < count; i++) {
-    const x = line.left + i * gap + jitter(r, fs * 0.05);
-    const y = line.base + fs * (0.2 + jitter(r, 0.04));
+    const x = (gaps ? line.left + inset + i * gap : (line.left + line.right) / 2) + jitter(r, fs * 0.04);
+    const y = line.base + fs * (0.3 + jitter(r, 0.03));
     d += `M${n(x)} ${n(y)}h0.01`;
   }
   return d;
@@ -191,6 +205,8 @@ export interface Measured {
   inss: { lines: Line[]; fs: number }[];
   /** each phrase that stands */
   keeps?: { lines: Line[]; fs: number }[];
+  /** the screen's left edge, in the block's coordinates: a caret hanging in the gutter stays right of it */
+  minX?: number;
 }
 
 /**
@@ -211,11 +227,16 @@ export function plan(m: Measured, key: string): Stroke[] {
   for (const ins of m.inss) {
     const first = ins.lines[0];
     if (!first) continue;
-    const g = caretGeom(caretX(first, ins.fs), first.base, ins.fs, r);
+    // An insert that starts a line hangs its caret in the gutter. At a large text size the
+    // gutter is narrower than the caret: the caret is drawn narrower (as tall), so it stays
+    // on the screen and clear of the first letter.
+    const room = m.minX === undefined ? Infinity : first.left - m.minX;
+    const spread = Math.min(ins.fs, room / (CARET_AT + CARET_HALF + 0.04));
+    const g = caretGeom(first.left - spread * CARET_AT, first.base, ins.fs, r, spread);
     out.push({ kind: 'caret', d: caretPath(g), width: weight(ins.fs) });
   }
   for (const keep of m.keeps ?? []) {
-    for (const line of keep.lines) out.push({ kind: 'dots', d: dotsPath(line, keep.fs, r), width: Math.max(2.2, keep.fs * 0.11) });
+    for (const line of keep.lines) out.push({ kind: 'dots', d: dotsPath(line, keep.fs, r), width: Math.max(2.4, keep.fs * 0.13) });
   }
   return out;
 }

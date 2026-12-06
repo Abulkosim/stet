@@ -32,7 +32,7 @@
 	<SaveError {failed} />
 	<p class="why">{#if damaged}The copy on this device could not be read back whole, so only the headline is here. The full text is at the source.{:else}Saved before Stet kept whole stories, so only the headline is here. The full text is at the source.{/if}</p>
 	<div class="notes">
-		<p class="note-src"><a class="primary" href={it.url}><Name text={it.source} out /></a></p>
+		<p class="note-src"><a class="primary" href={it.url} aria-label={it.source}><Name text={it.source} out /></a></p>
 		<p class="note nb">From No. {it.edition.number}, {dayMonth(it.edition.date)}</p>
 	</div>
 </article>

@@ -1,13 +1,19 @@
 // Text helpers shared by the server and the client. No DOM, no dependencies.
 
+/** A piece of code between two places a line may break; `nb`: it never breaks inside (a flag, "--cloud"). */
+export interface CodePart {
+  s: string;
+  nb?: true;
+}
+
 /** A run of inline text: plain words or inline code (written between backticks). */
 export interface Inline {
   code: boolean;
   s: string;
   /** For code: keep it on one line. Short code never breaks. */
   nb?: boolean;
-  /** For long code: the pieces between which a line may break. */
-  parts?: string[];
+  /** For code: the pieces between which a line may break, and the flags that never break. */
+  parts?: CodePart[];
 }
 
 const SHORT_CODE = 24;
@@ -31,11 +37,27 @@ export function inline(text: string): Inline[] {
   return out;
 }
 
+// a flag: one or two dashes and its word, after a space or at the start
+const FLAG = /(?<=^|\s)-{1,2}[A-Za-z][\w-]*/g;
+// code may break after _ / . : and between the humps of camelCase
+const BREAK = /(?<=\S[_/.:])(?=\S)|(?<=[a-z])(?=[A-Z])/;
+
 function codeRun(s: string): Inline {
-  // code may break after _ / . : and between the humps of camelCase, so it never
-  // overflows a phone or splits mid-word; and at its own spaces, as words do
-  const parts = s.split(/(?<=\S[_/.:])(?=\S)|(?<=[a-z])(?=[A-Z])/);
-  const split = parts.length > 1 ? { parts } : {};
+  // Code may break after _ / . : and between the humps of camelCase, so it never
+  // overflows a phone or splits mid-word; and at its own spaces, as words do. A flag
+  // ("--cloud", "-p") is one piece that never breaks, so its dashes stay with its word.
+  const parts: CodePart[] = [];
+  const plain = (x: string) => {
+    for (const p of x.split(BREAK)) if (p) parts.push({ s: p });
+  };
+  let at = 0;
+  for (const m of s.matchAll(FLAG)) {
+    if (m.index! > at) plain(s.slice(at, m.index));
+    parts.push({ s: m[0], nb: true });
+    at = m.index! + m[0].length;
+  }
+  if (at < s.length) plain(s.slice(at));
+  const split = parts.length > 1 || parts.some((p) => p.nb) ? { parts } : {};
   // short code stays on one line, except at large text sizes (see app.css)
   if (s.length <= SHORT_CODE) return { code: true, s, nb: true, ...split };
   return { code: true, s, ...split }; // long code wraps at its spaces, or at its break points
@@ -74,8 +96,9 @@ export function splitWhy(why: string, budget = 200): { lead: string; rest: strin
   return { lead: s.slice(0, n).join(' '), rest: s.slice(n).join(' ') };
 }
 
+/** "123 items": a number and its noun, joined by a no-break space so a line never parts them. */
 export function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+  return `${n.toLocaleString('en-GB')}\u00A0${n === 1 ? one : many}`;
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -202,20 +225,24 @@ export function discussionOf(d: unknown): { url: string; line: string } | null {
 }
 
 /**
- * Every item seen, accounted for: "122 items: 6 kept, 37 cut with a reason, 76 routine
- * releases, 3 repeats of the same news." Parts that are none are left out; the numbers
- * shown always add up to the first.
+ * Every item seen, accounted for, as short lines, each a number and its noun: "122 items",
+ * then "6 kept", "37 cut with a reason", "76 routine releases", "3 repeats of the same
+ * news". Parts that are none are left out; the lines always add up to the total.
  */
-export function accountLine(c: { itemsSeen: number; kept: number; routine: number; merged?: number }, trims: number): string {
+export function accountLines(c: { itemsSeen: number; kept: number; routine: number; merged?: number }, trims: number): { total: string; lines: string[] } {
   const merged = c.merged ?? 0;
-  const parts = [
-    `${c.kept.toLocaleString('en-GB')} kept`,
-    trims ? `${trims.toLocaleString('en-GB')} cut with a reason` : '',
+  const lines = [
+    plural(c.kept, 'kept', 'kept'),
+    trims ? plural(trims, 'cut with a reason', 'cut with a reason') : '',
     c.routine ? plural(c.routine, 'routine release', 'routine releases') : '',
     merged ? plural(merged, 'repeat of the same news', 'repeats of the same news') : '',
   ].filter(Boolean);
-  return `${plural(c.itemsSeen, 'item', 'items')}: ${parts.join(', ')}.`;
+  return { total: plural(c.itemsSeen, 'item', 'items'), lines };
 }
+
+/** A reason shared by more rows than this shows the first SHOW_FIRST, then "Show N more". */
+export const SHOW_ALL_UP_TO = 8;
+export const SHOW_FIRST = 5;
 
 /** The smallest number of rows that share a reason for them to be listed under it once. */
 export const GROUP_AT = 3;

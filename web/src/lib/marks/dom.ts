@@ -105,11 +105,35 @@ export function measure(host: HTMLElement) {
     else if (m === 'caret') inss.push(linesOf(el, o));
     else if (m === 'stet') keeps.push(linesOf(el, o));
   }
-  return { o, m: { dels, inss, keeps } };
+  return { o, m: { dels, inss, keeps, minX: 2 - o.left } };
 }
 
 // strike, then its loop, then the caret: about half a second in all
 const TIMING: Record<Stroke['kind'], [number, number]> = { strike: [0, 260], loop: [230, 190], caret: [390, 170], dots: [0, 260] };
+
+/**
+ * The opener's draw waits until the page is whole (the app says so with `stet:ready`)
+ * and the browser is idle, so the work of starting the app never stutters the pencil.
+ * Until then its strokes are set and paused, so the first frame shows the words unmarked.
+ */
+function startWhenIdle(svg: SVGSVGElement) {
+  svg.setAttribute('data-wait', '');
+  let started = false;
+  const go = () => {
+    if (started) return;
+    started = true;
+    const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number }).requestIdleCallback;
+    const draw = () => svg.removeAttribute('data-wait');
+    if (idle) idle(draw, { timeout: 1200 });
+    else setTimeout(draw, 120);
+  };
+  if ((window as unknown as { __stetReady?: boolean }).__stetReady) go();
+  else {
+    addEventListener('stet:ready', go, { once: true });
+    // if the app never starts, the marks still draw
+    setTimeout(go, 6000);
+  }
+}
 
 function render(svg: SVGSVGElement, strokes: Stroke[], animate: boolean) {
   const old = [...svg.children] as SVGPathElement[];
@@ -135,6 +159,7 @@ function render(svg: SVGSVGElement, strokes: Stroke[], animate: boolean) {
     return p;
   });
   svg.replaceChildren(...paths);
+  if (animate) startWhenIdle(svg);
 }
 
 /** The opener draws once per edition per device, and only where motion is welcome. */
@@ -221,9 +246,10 @@ function visibleEnd(p: HTMLElement, a: Element): { end: DOMRect | null; hidden: 
 }
 
 function placeOut(p: HTMLElement) {
-  const a = p.querySelector('a');
-  const own = a?.querySelector<SVGSVGElement>('.tail > svg.ext');
-  const copy = a?.querySelector<SVGSVGElement>(':scope > svg.ext-cut');
+  // the title is the clamped text inside its link (Trim.svelte)
+  const a = p.closest('a') ?? p.querySelector('a');
+  const own = p.querySelector<SVGSVGElement>('.tail > svg.ext');
+  const copy = p.querySelector<SVGSVGElement>(':scope > svg.ext-cut');
   // the page is the components': the copy is rendered with the title, and only shown and
   // placed here, so nothing is added that hydration would not expect
   if (!a || !own || !copy || !p.getClientRects().length) return;

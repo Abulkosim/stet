@@ -1,23 +1,39 @@
 <script lang="ts">
 	// What was cut: deleted matter, below the end of the edition, closed until asked for.
-	// First the opener's item count, accounted for; then the items with their reasons (a
-	// reason three or more share is said once, over its titles); then the routine
-	// releases as counts that add up.
+	// First the opener's item count, accounted for in short lines; then the items with their
+	// reasons (a reason three or more share is said once, over its titles, with the
+	// deletion sign on it; a reason shared by more than eight shows five, then "Show N
+	// more"); then the routine releases as counts that add up.
 	import type { Edition } from '$shared/edition.ts';
-	import { plural, accountLine, groupTrims } from '$lib/edition/format.ts';
+	import { tick } from 'svelte';
+	import { plural, accountLines, groupTrims, SHOW_ALL_UP_TO, SHOW_FIRST } from '$lib/edition/format.ts';
 	import Trim from './Trim.svelte';
+	import DeleMark from './DeleMark.svelte';
+	import Name from './Name.svelte';
 
 	let { edition }: { edition: Edition } = $props();
 	const c = $derived(edition.counts);
 	const t = $derived(edition.trims.length);
 	const sum = $derived(edition.noise.reduce((s, n) => s + n.count, 0));
 	const capped = $derived(edition.noise.filter((n) => n.atLeast));
-	// the opener's item count, accounted for in one sentence
-	const intro = $derived(accountLine(c, t));
+	// the opener's item count, accounted for: a number and its noun to a line
+	const account = $derived(accountLines(c, t));
 	// rows that share a reason with two or more others are listed under it, so the reason
 	// is read once; the rest keep their own reason, in the order the edition gives
 	const blocks = $derived(groupTrims(edition.trims));
 	const ed = $derived({ number: edition.number, date: edition.date, timezone: edition.timezone });
+
+	// Long groups shown whole, while this page lives. The rows behind the button are not in
+	// the page the server sends: they are made when the reader asks for them.
+	let whole = $state<Record<string, boolean>>({});
+	const shown = (key: string, n: number) => whole[key] || n <= SHOW_ALL_UP_TO;
+	async function showAll(e: MouseEvent, key: string) {
+		const group = (e.currentTarget as HTMLElement).closest('.trim-group');
+		whole[key] = true;
+		await tick();
+		// the button is gone: the reader goes on from the first row it showed
+		group?.querySelectorAll<HTMLElement>('.trim-link')[SHOW_FIRST]?.focus();
+	}
 
 	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 	let details: HTMLDetailsElement;
@@ -35,16 +51,21 @@
 <details class="cut" id="cut" bind:this={details}>
 	<summary onclick={summaryClick}><svg viewBox="0 0 12 12" aria-hidden="true"><path class="h" d="M1.5 6h9" /><path class="v" d="M6 1.5v9" /></svg><span>{plural(c.cut, 'item was', 'items were')} cut to make it</span></summary>
 	<div class="cut-body">
-		<p class="cut-intro">{intro}</p>
+		<p class="cut-intro">{account.total} in all:</p>
+		<ul class="account">
+			{#each account.lines as line}<li>{line}</li>{/each}
+		</ul>
 		{#if t}
 			<ol class="trims">
 				{#each blocks as b (b.key)}
 					{#if b.trims.length > 1}
+						{@const all = shown(b.key, b.trims.length)}
 						<li class="trim-group">
-							<h3 class="group-why"><span>{b.why}</span> <span class="group-n">{b.trims.length}</span></h3>
+							<h3 class="group-why"><DeleMark /><span>{b.why}</span> <span class="group-n">{b.trims.length}</span></h3>
 							<ol>
-								{#each b.trims as trim (trim.id)}<li><Trim {trim} edition={ed} reason={false} /></li>{/each}
+								{#each all ? b.trims : b.trims.slice(0, SHOW_FIRST) as trim (trim.id)}<li><Trim {trim} edition={ed} reason={false} mark={false} /></li>{/each}
 							</ol>
+							{#if !all}<button class="show-more" type="button" onclick={(e) => showAll(e, b.key)}>Show {b.trims.length - SHOW_FIRST}&nbsp;more</button>{/if}
 						</li>
 					{:else}
 						<li><Trim trim={b.trims[0]} edition={ed} /></li>
@@ -56,7 +77,7 @@
 			<h3 class="noise-h">Routine releases, counted</h3>
 			<table class="noise">
 				<tbody>
-					{#each edition.noise as n}<tr><th scope="row">{n.label}</th><td>{n.count.toLocaleString('en-GB')}</td></tr>{/each}
+					{#each edition.noise as n}<tr><th scope="row"><Name text={n.label} /></th><td>{n.count.toLocaleString('en-GB')}</td></tr>{/each}
 				</tbody>
 				<tfoot><tr><th scope="row">{sum === c.routine ? 'Together' : 'All routine releases'}</th><td>{c.routine.toLocaleString('en-GB')}</td></tr></tfoot>
 			</table>
