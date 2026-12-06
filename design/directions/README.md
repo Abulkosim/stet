@@ -18,7 +18,7 @@ Content: `design/edition/2026-12-05.json`. Use it as is. Every word of story tex
 
 ## Rules for both comps
 
-- Read `.claude/skills/impeccable/reference/craft-floor.md` and `mode-read.md` before writing code, and the unslop skill at `/tmp/claude-1000/s/902498789807/scratchpad/ref/unslop/skills/unslop/SKILL.md` with its `references/signs.md`. Their bans hold here.
+- Read `.claude/skills/impeccable/reference/craft-floor.md` and `mode-read.md` before writing code, and the unslop skill ([heydamir/unslop](https://github.com/heydamir/unslop), `skills/unslop/SKILL.md`) with its `references/signs.md`. Their bans hold here.
 - Owner's standing taste rules: quiet chrome; font weights 400 to 500, 600 rarely; no looping or pulsing motion; no pills or chips for metadata; no coloured stripe down the side of a box; no cards as the page structure; one rich moment per screen, the rest quiet. No kicker label above a heading. No emoji or unicode glyphs as icons; draw SVG.
 - Not a feed reader, not a dashboard, not a newspaper pastiche. No cream paper with a red accent, no blackletter masthead, no small tracked monospace labels.
 - This is a Read surface. The world owns the frame (masthead, openers, marks, navigation, the end). The reading text stays calm: a real reading face, 16 to 18px body, contrast at least 4.5:1, nothing behind the text.

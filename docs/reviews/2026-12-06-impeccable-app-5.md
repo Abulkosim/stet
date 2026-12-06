@@ -9,7 +9,7 @@ Build: `pnpm build` at e7acb82, 08:22 UTC. Servers ran on that build only.
 - Once with STET_ORIGIN.
 - Key 32 characters. One data folder per server.
 
-All servers are stopped. Shots and scripts are in /tmp/claude-1000/s/902498789807/scratchpad/review4/r2/.
+All servers are stopped. Shots and scripts are in a scratch folder outside the repository.
 
 Note: from 08:35 someone edited web/ in the working tree: 46 files, including deleting saved sync (sync.ts, sync.client.ts, api/saved). My results are for the 08:22 build. File:line references are to e7acb82 (`git show e7acb82:...`).
 

@@ -77,4 +77,4 @@ Real iOS Safari, Android, the share target, the Apple Shortcut and the bookmarkl
 
 Fix. Five P1s (F1 to F5) and eight P2s (F6 to F13). Not a pass.
 
-Scripts and screenshots are in /tmp/claude-1000/s/902498789807/scratchpad/review4/ (shots/ holds 152 images). Every server I started on 5317 to 5319 is stopped.
+Scripts and screenshots are in a scratch folder outside the repository (152 images). Every server I started on 5317 to 5319 is stopped.
