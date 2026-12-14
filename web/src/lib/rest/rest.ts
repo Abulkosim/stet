@@ -2,7 +2,7 @@
 // sections read. Shared by the server and the page; no DOM.
 
 import type { RestItem, RestKind, RestSection } from '$shared/edition.ts';
-import type { SavedEdition, SavedItem } from '$lib/save/store.ts';
+import type { SavedEdition, SavedItem } from '#lib/save/store.ts';
 import { plural, dayMonthOf, clock, dayMonth } from '../edition/format.ts';
 
 export const REST_ORDER: RestKind[] = ['threads', 'videos', 'changelogs', 'repos'];

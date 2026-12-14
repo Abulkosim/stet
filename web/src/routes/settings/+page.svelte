@@ -33,35 +33,35 @@
 	 * settings.json damaged (the defaults, and what failed); no catalog yet (the configured
 	 * sources, health unknown); catalog or run status damaged; no data folder on the server.
 	 */
-	import '$lib/styles/forms.css';
-	import '$lib/styles/settings.css';
+	import '#lib/styles/forms.css';
+	import '#lib/styles/settings.css';
 	import { onMount, tick, untrack } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import OwnerKey from '$lib/components/OwnerKey.svelte';
-	import SendLink from '$lib/components/SendLink.svelte';
-	import Problems from '$lib/components/Problems.svelte';
-	import Name from '$lib/components/Name.svelte';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import { Input, searchClass } from '$lib/components/ui/input/index.js';
-	import { Textarea } from '$lib/components/ui/textarea/index.js';
-	import { Label } from '$lib/components/ui/label/index.js';
-	import { LightCheckbox } from '$lib/components/ui/checkbox/index.js';
-	import TimeInput from '$lib/components/TimeInput.svelte';
-	import LightTrigger from '$lib/components/ui/select/select-trigger-light.svelte';
-	import { refusal, failure } from '$lib/said.ts';
-	import { offline as offlineState } from '$lib/offline.svelte.ts';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import OwnerKey from '#lib/components/OwnerKey.svelte';
+	import SendLink from '#lib/components/SendLink.svelte';
+	import Problems from '#lib/components/Problems.svelte';
+	import Name from '#lib/components/Name.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input, searchClass } from '#lib/components/ui/input/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { LightCheckbox } from '#lib/components/ui/checkbox/index.ts';
+	import TimeInput from '#lib/components/TimeInput.svelte';
+	import LightTrigger from '#lib/components/ui/select/select-trigger-light.svelte';
+	import { refusal, failure } from '#lib/said.ts';
+	import { offline as offlineState } from '#lib/offline.svelte.ts';
 	import type { Settings, SourceStatus } from '$shared/settings.ts';
 	import type { AddedType } from '$shared/settings.ts';
-	import Inline from '$lib/components/Inline.svelte';
-	import { shortAddress, addSource, diagnosis, healthWords, keywordsText, removeSource, renameTopic, zoneParts, editionSummary, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '$lib/settings/model.ts';
-	import { SettingsQueue, type Edit, type PutResult } from '$lib/settings/queue.ts';
-	import { groupSources } from '$lib/settings/view.ts';
-	import { outbox, flushOutbox } from '$lib/send.ts';
-	import { keyedHere, noteOwner } from '$lib/keyed.ts';
-	import type { Kept } from '$lib/outbox.ts';
-	import { dayMonthOf, plural, zonedTime } from '$lib/edition/format.ts';
+	import Inline from '#lib/components/Inline.svelte';
+	import { shortAddress, addSource, diagnosis, healthWords, keywordsText, removeSource, renameTopic, zoneParts, editionSummary, runWords, setDepth, setKeywords, setSourceOn, setTime, setTopicOn, setZone, type Change } from '#lib/settings/model.ts';
+	import { SettingsQueue, type Edit, type PutResult } from '#lib/settings/queue.ts';
+	import { groupSources } from '#lib/settings/view.ts';
+	import { outbox, flushOutbox } from '#lib/send.ts';
+	import { keyedHere, noteOwner } from '#lib/keyed.ts';
+	import type { Kept } from '#lib/outbox.ts';
+	import { dayMonthOf, plural, zonedTime } from '#lib/edition/format.ts';
 
 	let { data } = $props();
 	const view = $derived(data.view);
@@ -159,7 +159,7 @@
 		const body = (await res.json().catch(() => ({}))) as { settings?: Settings; revision?: string; message?: string; fields?: Record<string, string>; current?: { settings: Settings; revision: string } };
 		if (res.ok && body.settings && body.revision) return { ok: true, settings: body.settings, revision: body.revision };
 		if (res.status === 409 && body.current) return { ok: false, conflict: body.current };
-		if (res.status === 401) void invalidateAll();
+		if (res.status === 401) void refreshAll();
 		return { ok: false, gone: res.status === 401 || res.status === 503, fields: body.fields, text: body.message ?? 'Not changed. Try again.' };
 	}
 
@@ -317,13 +317,13 @@
 
 	let zoneOpen = $state(false);
 	// the zone list's code comes when the page is idle, or when the picker is first opened (I)
-	let ZoneList = $state<typeof import('$lib/components/ZoneList.svelte').default | null>(null);
+	let ZoneList = $state<typeof import('#lib/components/ZoneList.svelte').default | null>(null);
 	// what was typed before the list came, kept; and whether the reader was still in the field then (A2)
 	let zoneSearch = $state('');
 	let zoneFocus = $state(false);
 	let zonesLoading: Promise<void> | null = null;
 	const loadZones = () =>
-		void (zonesLoading ??= import('$lib/components/ZoneList.svelte').then((m) => {
+		void (zonesLoading ??= import('#lib/components/ZoneList.svelte').then((m) => {
 			zoneFocus = document.activeElement?.id === 'zone-find';
 			ZoneList = m.default;
 		}));
@@ -373,7 +373,7 @@
 			const res = await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reset: 'defaults', base: view.revision }) });
 			const b = (await res.json().catch(() => null)) as { keptAs?: string; message?: string } | null;
 			if (res.status === 200 && b?.keptAs) {
-				await invalidateAll();
+				await refreshAll();
 				announce = `Started again from the defaults. The file that could not be read is kept as ${b.keptAs}.`;
 				resetSaid = '';
 				await tick();
@@ -386,7 +386,7 @@
 		}
 	}
 	async function keyed() {
-		await invalidateAll();
+		await refreshAll();
 		// the key section is gone: say so where it was, and put focus there (review 4, F12)
 		keyTaken = true;
 		announce = 'The key is taken. This device can change settings and send links.';
@@ -418,7 +418,7 @@
 			announce = failure('Not signed out', navigator.onLine);
 		} finally {
 			signingOut = false;
-			await invalidateAll();
+			await refreshAll();
 			await tick();
 			// a confirmed sign-out of this device: the offline hint goes too (app-7 11)
 			if (ok && (which === 'this' || which === 'all')) noteOwner('none');
@@ -521,10 +521,10 @@
 	// "are you sure": one dialog, its code loaded when first asked (I)
 	type Ask = { title: string; description: string; action: string; cancel: string; run: () => void; from: HTMLElement | null };
 	let ask = $state<Ask | null>(null);
-	let Confirm = $state<typeof import('$lib/components/Confirm.svelte').default | null>(null);
+	let Confirm = $state<typeof import('#lib/components/Confirm.svelte').default | null>(null);
 	async function confirmFirst(e: MouseEvent, a: Omit<Ask, 'from'>) {
 		const from = e.currentTarget as HTMLElement;
-		Confirm ??= (await import('$lib/components/Confirm.svelte')).default;
+		Confirm ??= (await import('#lib/components/Confirm.svelte')).default;
 		ask = { ...a, from };
 	}
 	// The selects are first drawn as plain fields (N3); each real one takes its place in an
@@ -535,15 +535,15 @@
 	let up = $state<Record<string, boolean>>({});
 	let want = $state<Record<string, boolean>>({});
 	const SELECT_ID: Record<string, string> = { depth: 'depth', kind: 'add-type' };
-	let ValueSelect = $state<typeof import('$lib/components/ValueSelect.svelte').default | null>(null);
+	let ValueSelect = $state<typeof import('#lib/components/ValueSelect.svelte').default | null>(null);
 	const waking: Record<string, Promise<void>> = {};
 	// reaching a plain field only fetches the code: the swap waits for a press, or for idle
-	const preloadSelect = () => void import('$lib/components/ValueSelect.svelte').then((m) => (ValueSelect ??= m.default));
+	const preloadSelect = () => void import('#lib/components/ValueSelect.svelte').then((m) => (ValueSelect ??= m.default));
 	function wake(k: string, o: { press?: boolean } = {}): Promise<void> {
 		if (o.press) want[k] = true;
 		if (up[k]) return Promise.resolve();
 		return (waking[k] ??= (async () => {
-			ValueSelect ??= (await import('$lib/components/ValueSelect.svelte')).default;
+			ValueSelect ??= (await import('#lib/components/ValueSelect.svelte')).default;
 			const from = document.getElementById(SELECT_ID[k]);
 			const at = document.activeElement;
 			// still there: focused on it, or (a browser that does not focus a pressed button) pressed and focused nowhere else
@@ -639,7 +639,7 @@
 			<p class="settings-sub">What the next edition reads, and when it is ready.{#if canChange}{' '}Each change is saved as you make it.{/if}</p>
 			{#if keyTaken && owner === 'ok'}<p class="notice notice--quiet" id="key-taken" tabindex="-1">The key is taken. This device can change settings and send links.</p>{/if}
 		{/if}
-		<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
+		<!-- shown only when the service worker serves this page from the device (see service-worker/index.ts) -->
 		<p class="notice notice--offline">{online ? 'This is the copy kept on this device' : 'No connection. This is the copy kept on this device'}: the settings as they were at <span class="nb">{zonedTime(offlineState.at ?? view.now, zone)}</span> on <span class="nb">{dayMonthOf(offlineState.at ?? view.now, zone)}.</span> {online ? 'Reload to change them.' : 'Changing them needs a connection.'}</p>
 		{#if view.noData}
 			<p class="notice">This server has no data folder set, so these are the defaults and nothing can be changed. Set <code>STET_DATA_DIR</code> where Stet runs.</p>

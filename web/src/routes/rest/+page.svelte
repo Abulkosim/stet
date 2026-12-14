@@ -32,17 +32,17 @@
 	 * Sending a link: sending, sent, already sent, not a public address (beside the field),
 	 * no key on this device, writes off on the server, no connection.
 	 */
-	import '$lib/styles/forms.css';
-	import '$lib/styles/rest.css';
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import RestItem from '$lib/components/RestItem.svelte';
-	import SendLink from '$lib/components/SendLink.svelte';
-	import Problems from '$lib/components/Problems.svelte';
-	import { emptyLine, moreLine } from '$lib/rest/rest.ts';
+	import '#lib/styles/forms.css';
+	import '#lib/styles/rest.css';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import RestItem from '#lib/components/RestItem.svelte';
+	import SendLink from '#lib/components/SendLink.svelte';
+	import Problems from '#lib/components/Problems.svelte';
+	import { emptyLine, moreLine } from '#lib/rest/rest.ts';
 	import { onMount } from 'svelte';
-	import { offline } from '$lib/offline.svelte.ts';
-	import { keyedHere, noteOwner } from '$lib/keyed.ts';
-	import { dayMonth, dayMonthOf, longDate, windowHours, zonedTime, zoneOf } from '$lib/edition/format.ts';
+	import { offline } from '#lib/offline.svelte.ts';
+	import { keyedHere, noteOwner } from '#lib/keyed.ts';
+	import { dayMonth, dayMonthOf, longDate, windowHours, zonedTime, zoneOf } from '#lib/edition/format.ts';
 
 	let { data } = $props();
 	const ed = $derived(data.edition ? { number: data.edition.number, date: data.edition.date, timezone: data.edition.timezone } : null);
@@ -88,7 +88,7 @@
 			{:else if data.state === 'stale'}
 				<p class="notice">This is the rest of the edition of <span class="nb">{longDate(ed.date)}.</span> No newer one has been made since.</p>
 			{/if}
-			<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
+			<!-- shown only when the service worker serves this page from the device (see service-worker/index.ts) -->
 			<p class="notice notice--offline">No connection. Copy kept at <span class="nb">{zonedTime(data.servedAt, zone)}</span>{#if dayMonthOf(data.servedAt, zone) !== dayMonth(ed.date)}{' '}on <span class="nb">{dayMonthOf(data.servedAt, zone)}</span>{/if}.</p>
 			{#if data.sections}
 				<nav class="rest-toc" aria-label="Kinds">

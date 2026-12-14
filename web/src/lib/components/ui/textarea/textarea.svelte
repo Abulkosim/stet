@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A field that grows with what is in it, so no word is ever hidden behind a scroll: by
 	// field-sizing where the browser has it, and by its scroll height where it does not.
-	import { cn, type WithElementRef } from '$lib/utils.js';
+	import { cn, type WithElementRef } from '#lib/utils.ts';
 	import { fieldClass } from '../input/index.js';
 	import type { HTMLTextareaAttributes } from 'svelte/elements';
 

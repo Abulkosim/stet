@@ -1,13 +1,13 @@
 import { join, resolve } from 'node:path';
-import { loadView } from '$lib/edition/source.server.ts';
-import type { Shown } from '$lib/settings/model.ts';
-import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults, readInstallation } from '$lib/server/data.ts';
-import { ownerOf, devicesUnknown, COOKIE, serverKey, keyTooShort } from '$lib/server/owner.ts';
-import { listSessions } from '$lib/server/sessions.ts';
-import { lockHolder } from '$lib/server/lock.ts';
-import { publicOrigin } from '$lib/server/request.ts';
-import { groupSources, zoneList, type SettingsView } from '$lib/settings/view.ts';
-import { zoneLabel } from '$lib/settings/model.ts';
+import { loadView } from '#lib/edition/source.server.ts';
+import type { Shown } from '#lib/settings/model.ts';
+import { paths, readSettings, readCatalog, readStatus, readInbox, configSources, defaults, readInstallation } from '#lib/server/data.ts';
+import { ownerOf, devicesUnknown, COOKIE, serverKey, keyTooShort } from '#lib/server/owner.ts';
+import { listSessions } from '#lib/server/sessions.ts';
+import { lockHolder } from '#lib/server/lock.ts';
+import { publicOrigin } from '#lib/server/request.ts';
+import { groupSources, zoneList, type SettingsView } from '#lib/settings/view.ts';
+import { zoneLabel } from '#lib/settings/model.ts';
 import type { PageServerLoad } from './$types';
 
 // Settings reads the data folder on every visit, so it shows what is there now. What it

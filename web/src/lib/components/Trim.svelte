@@ -5,11 +5,11 @@
 	// The title is cut off at two lines in the edition, never on Saved (app.css); its link
 	// reaches past the words to a 44px target (.trim-link).
 	import type { Trim } from '$shared/edition.ts';
-	import type { SavedEdition } from '$lib/save/store.ts';
-	import { trimItem } from '$lib/save/store.ts';
-	import { isVersionTitle, plain, dayMonth } from '$lib/edition/format.ts';
+	import type { SavedEdition } from '#lib/save/store.ts';
+	import { trimItem } from '#lib/save/store.ts';
+	import { isVersionTitle, plain, dayMonth } from '#lib/edition/format.ts';
 	import Outbound from './Outbound.svelte';
-	import { outbound } from '$lib/marks/attach.ts';
+	import { outbound } from '#lib/marks/attach.ts';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';
 	import ExternalMark from './ExternalMark.svelte';

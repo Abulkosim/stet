@@ -3,9 +3,9 @@
 	// Only what shows is made: the current zone and the common ones until something is typed,
 	// then at most 50 matches; a row that stays is kept, not made again (keyed by zone).
 	import { onMount } from 'svelte';
-	import * as Command from '$lib/components/ui/command/index.js';
-	import { zoneMatches } from '$lib/settings/view.ts';
-	import { zoneParts } from '$lib/settings/model.ts';
+	import * as Command from '#lib/components/ui/command/index.ts';
+	import { zoneMatches } from '#lib/settings/view.ts';
+	import { zoneParts } from '#lib/settings/model.ts';
 
 	// `search`: what was typed into the page's field while this was on its way, kept (app-6,
 	// A2); `focus`: the reader was still in that field, so focus comes here, the caret at the end.

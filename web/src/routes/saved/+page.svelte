@@ -1,16 +1,16 @@
 <script lang="ts">
 	// The reading list: everything the reader saved, whole, newest first. It reads without a
 	// connection and after newer editions have replaced the one each item came from.
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import Story from '$lib/components/Story.svelte';
-	import Trim from '$lib/components/Trim.svelte';
-	import LegacyStory from '$lib/components/LegacyStory.svelte';
-	import RestRow from '$lib/components/RestRow.svelte';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import Story from '#lib/components/Story.svelte';
+	import Trim from '#lib/components/Trim.svelte';
+	import LegacyStory from '#lib/components/LegacyStory.svelte';
+	import RestRow from '#lib/components/RestRow.svelte';
 	import { untrack } from 'svelte';
-	import { saved } from '$lib/save/saved.svelte.ts';
-	import { checkedStory, checkedTrim, checkedRest } from '$lib/save/check.ts';
-	import type { SavedItem } from '$lib/save/store.ts';
-	import { plural } from '$lib/edition/format.ts';
+	import { saved } from '#lib/save/saved.svelte.ts';
+	import { checkedStory, checkedTrim, checkedRest } from '#lib/save/check.ts';
+	import type { SavedItem } from '#lib/save/store.ts';
+	import { plural } from '#lib/edition/format.ts';
 	import type { Trim as TrimT } from '$shared/edition.ts';
 
 	// Items unsaved on this page stay listed until the reader leaves, so a slip can be undone.

@@ -2,16 +2,16 @@
 	// One story: the delta line, why it matters, the editor's notes (where it came from and
 	// how much of it was read), and the rest behind one disclosure that opens downward.
 	import type { Story } from '$shared/edition.ts';
-	import type { SavedEdition } from '$lib/save/store.ts';
-	import { storyItem } from '$lib/save/store.ts';
+	import type { SavedEdition } from '#lib/save/store.ts';
+	import { storyItem } from '#lib/save/store.ts';
 	import { deltaText } from '$shared/edition.ts';
-	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf, discussionOf } from '$lib/edition/format.ts';
-	import { marks } from '$lib/marks/attach.ts';
+	import { splitWhy, evidenceLine, dayMonthOf, dayMonth, plural, plain, zoneOf, discussionOf } from '#lib/edition/format.ts';
+	import { marks } from '#lib/marks/attach.ts';
 	import DeltaLine from './DeltaLine.svelte';
-	import { deltaParts, spoken } from '$lib/edition/delta.ts';
+	import { deltaParts, spoken } from '#lib/edition/delta.ts';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
-	import { Button } from '$lib/components/ui/button/index.js';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import SaveError from './SaveError.svelte';
 	import Name from './Name.svelte';
 

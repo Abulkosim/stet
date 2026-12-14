@@ -2,7 +2,7 @@
 	// The end of the edition: the journalist's end sign, then one line that says how much
 	// was cut and opens it. What was cut stays closed until the reader asks for it.
 	import type { Edition } from '$shared/edition.ts';
-	import { plural } from '$lib/edition/format.ts';
+	import { plural } from '#lib/edition/format.ts';
 	import Cut from './Cut.svelte';
 
 	let { edition }: { edition: Edition } = $props();

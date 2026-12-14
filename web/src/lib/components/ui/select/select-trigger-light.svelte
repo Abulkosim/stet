@@ -3,7 +3,7 @@
 	// select-trigger.svelte, on the one Button, with no Bits state behind it. The page puts
 	// the real select in its place when it is idle, or as soon as this one takes focus.
 	import { Button } from '../button/index.js';
-	import { cn } from '$lib/utils.js';
+	import { cn } from '#lib/utils.ts';
 	import { fieldTriggerClass } from '../input/index.js';
 	import type { Snippet } from 'svelte';
 

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { Button } from '$lib/components/ui/button/index.js';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	// A page that did not load, or no page there. Offline, the service worker answers a visit
 	// to Today with the copy this device kept, so a Today that did not load is one with no
 	// connection (or no answer) and no copy on the device yet.
 	import { page } from '$app/state';
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import { sectionOf, SECTION_NAMES } from '$lib/sections.ts';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import { sectionOf, SECTION_NAMES } from '#lib/sections.ts';
 	const missing = $derived(page.status === 404);
 	const section = $derived(sectionOf(page.url.pathname));
 	const today = $derived(section === 'today');

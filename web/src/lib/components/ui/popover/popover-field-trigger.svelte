@@ -2,7 +2,7 @@
 	// A popover opened from a field (the time zone): drawn as the closed select is, the
 	// quiet field with its value and a drawn chevron.
 	import { Popover as PopoverPrimitive } from 'bits-ui';
-	import { cn, type WithoutChild } from '$lib/utils.js';
+	import { cn, type WithoutChild } from '#lib/utils.ts';
 	import { fieldClass } from '../input/index.js';
 
 	let { ref = $bindable(null), class: className, children, ...restProps }: WithoutChild<PopoverPrimitive.TriggerProps> = $props();

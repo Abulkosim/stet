@@ -2,11 +2,11 @@
 	// A story saved by the first version of Stet, which kept only the headline. It stays
 	// until its own edition is open again and makes it whole (see saved.upgrade).
 	import type { Delta } from '$shared/edition.ts';
-	import type { SavedItem } from '$lib/save/store.ts';
-	import { dayMonth, plain, isVersionTitle } from '$lib/edition/format.ts';
-	import { marks } from '$lib/marks/attach.ts';
+	import type { SavedItem } from '#lib/save/store.ts';
+	import { dayMonth, plain, isVersionTitle } from '#lib/edition/format.ts';
+	import { marks } from '#lib/marks/attach.ts';
 	import DeltaLine from './DeltaLine.svelte';
-	import { deltaParts, spoken } from '$lib/edition/delta.ts';
+	import { deltaParts, spoken } from '#lib/edition/delta.ts';
 	import Inline from './Inline.svelte';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';

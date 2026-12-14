@@ -26,18 +26,18 @@
 	 * worker answers with a kept copy of this page, so what came is read again here from
 	 * the address the page was opened at.
 	 */
-	import '$lib/styles/forms.css';
+	import '#lib/styles/forms.css';
 	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import OwnerKey from '$lib/components/OwnerKey.svelte';
-	import Name from '$lib/components/Name.svelte';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-	import { formFields, linkFrom, titleFrom } from '$lib/share.ts';
-	import { linkProblem } from '$lib/settings/model.ts';
-	import { flushOutbox, ownResult, sendLink } from '$lib/send.ts';
-	import { noteOwner } from '$lib/keyed.ts';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import OwnerKey from '#lib/components/OwnerKey.svelte';
+	import Name from '#lib/components/Name.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.ts';
+	import { formFields, linkFrom, titleFrom } from '#lib/share.ts';
+	import { linkProblem } from '#lib/settings/model.ts';
+	import { flushOutbox, ownResult, sendLink } from '#lib/send.ts';
+	import { noteOwner } from '#lib/keyed.ts';
 
 	let { data } = $props();
 	// what came, read from the address this page was opened at (the same on the server)

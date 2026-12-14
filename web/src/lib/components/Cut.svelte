@@ -6,11 +6,11 @@
 	// more"); then the routine releases as counts that add up.
 	import type { Edition } from '$shared/edition.ts';
 	import { onMount, tick } from 'svelte';
-	import { plural, accountLines, groupTrims, SHOW_ALL_UP_TO, SHOW_FIRST } from '$lib/edition/format.ts';
+	import { plural, accountLines, groupTrims, SHOW_ALL_UP_TO, SHOW_FIRST } from '#lib/edition/format.ts';
 	import Trim from './Trim.svelte';
 	import DeleMark from './DeleMark.svelte';
 	import Name from './Name.svelte';
-	import { Button } from '$lib/components/ui/button/index.js';
+	import { Button } from '#lib/components/ui/button/index.ts';
 
 	let { edition }: { edition: Edition } = $props();
 	const c = $derived(edition.counts);

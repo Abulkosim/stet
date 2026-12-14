@@ -5,9 +5,9 @@
 	// either state: "Save: …", then "Saved. Remove: …"; on a wide screen, hovering or
 	// focusing the circled stet says "Remove from Saved" beside it (app.css). A failure is
 	// reported by the owner of the control, in the text column (see `failed`).
-	import { saved } from '$lib/save/saved.svelte.ts';
-	import type { SavedItem } from '$lib/save/store.ts';
-	import { Button } from '$lib/components/ui/button/index.js';
+	import { saved } from '#lib/save/saved.svelte.ts';
+	import type { SavedItem } from '#lib/save/store.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 
 	let {
 		item,

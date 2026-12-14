@@ -2,11 +2,11 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { navigating, page } from '$app/state';
-	import { invalidateAll } from '$app/navigation';
-	import { offline, markKept, readStart } from '$lib/offline.svelte.ts';
-	import Nav from '$lib/components/Nav.svelte';
-	import { saved } from '$lib/save/saved.svelte.ts';
-	import { sectionOf, SECTION_NAMES } from '$lib/sections.ts';
+	import { refreshAll } from '$app/navigation';
+	import { offline, markKept, readStart } from '#lib/offline.svelte.ts';
+	import Nav from '#lib/components/Nav.svelte';
+	import { saved } from '#lib/save/saved.svelte.ts';
+	import { sectionOf, SECTION_NAMES } from '#lib/sections.ts';
 	let { children } = $props();
 	// a full load the worker served from the device is marked so; read before the effect below
 	if (typeof document !== 'undefined') readStart();
@@ -28,10 +28,10 @@
 		// the connection is back: a kept page asks for a fresh copy; it stays the dated
 		// snapshot (and its notice stays) until that copy arrives (offline.svelte.ts)
 		const back = () => {
-			if (offline.snapshot) void invalidateAll();
+			if (offline.snapshot) void refreshAll();
 		};
 		addEventListener('online', back);
-		// the page is whole: the opener's pencil may draw once the browser is idle (see $lib/marks/dom.ts)
+		// the page is whole: the opener's pencil may draw once the browser is idle (see #lib/marks/dom.ts)
 		(window as unknown as { __stetReady?: boolean }).__stetReady = true;
 		dispatchEvent(new Event('stet:ready'));
 		return () => {

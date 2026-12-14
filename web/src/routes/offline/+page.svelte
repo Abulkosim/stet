@@ -4,7 +4,7 @@
 	// the page (<html data-elsewhere>) and it says only that this page is not available
 	// offline, and leads to Today, which is (app.css shows the one that is true), and to The
 	// rest when the worker kept it too (<html data-rest>; review 4, F19).
-	import RunningHead from '$lib/components/RunningHead.svelte';
+	import RunningHead from '#lib/components/RunningHead.svelte';
 </script>
 
 <svelte:head><title>Stet, offline</title></svelte:head>

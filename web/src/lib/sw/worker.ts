@@ -1,5 +1,5 @@
 // The service worker's logic, apart from SvelteKit's build manifest so it can be tested
-// in Node (service-worker.ts passes the manifest in).
+// in Node (service-worker/index.ts passes the manifest in).
 //
 // Offline is a promise: after one visit, Today loads with no network, whichever way the
 // reader comes to it; so do The rest of the same edition and the last Settings seen.

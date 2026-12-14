@@ -1,4 +1,4 @@
-import { loadView, forClient } from '$lib/edition/source.server.ts';
+import { loadView, forClient } from '#lib/edition/source.server.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ setHeaders }) => {

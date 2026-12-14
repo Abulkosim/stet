@@ -2,7 +2,7 @@
 // The server's answer carries a sentence for each cause; it is said as it is. What the
 // server cannot say (no answer, no connection, a failure with no sentence) is said here.
 
-import { linkFrom, titleFrom } from './share.ts';
+import { linkFrom, titleFrom, type Query } from './share.ts';
 
 export type Answer = { error?: string; message?: string } | null;
 
@@ -26,7 +26,7 @@ export function failure(did: string, online: boolean): string {
  * What the key form says after a post made without JavaScript (?key=wrong&left=3 and so on),
  * from the address alone, so the server renders it into the page (B4). Null for anything else.
  */
-export function keyNotice(q: URLSearchParams): string | null {
+export function keyNotice(q: Query): string | null {
 	const k = q.get('key');
 	const n = Number(q.get('left') ?? q.get('wait') ?? '');
 	switch (k) {
@@ -52,7 +52,7 @@ export function keyNotice(q: URLSearchParams): string | null {
 }
 
 /** Where the key form on this page goes back to: the page itself; the share page with its link and its title (app-7 9). */
-export function keyBack(url: URL): string {
+export function keyBack(url: { pathname: string; searchParams: Query }): string {
 	if (url.pathname !== '/share') return url.pathname;
 	const { url: link } = linkFrom(url.searchParams);
 	const title = titleFrom(url.searchParams);

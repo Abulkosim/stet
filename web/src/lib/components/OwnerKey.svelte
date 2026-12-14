@@ -5,14 +5,14 @@
 	// Without JavaScript (or before it has loaded) the form posts itself to the same address
 	// the script uses, and the server answers with this page again: the key never goes into
 	// an address, the history or a log.
-	import '$lib/styles/forms.css';
+	import '#lib/styles/forms.css';
 	import { page } from '$app/state';
-	import { failure, refusal, keyNotice, keyBack } from '$lib/said.ts';
-	import { Input } from '$lib/components/ui/input/index.js';
-	import { Label } from '$lib/components/ui/label/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-	import { noteOwner } from '$lib/keyed.ts';
+	import { failure, refusal, keyNotice, keyBack } from '#lib/said.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.ts';
+	import { noteOwner } from '#lib/keyed.ts';
 
 	let { id = 'owner-key', onkeyed }: { id?: string; onkeyed?: () => void } = $props();
 	let key = $state('');

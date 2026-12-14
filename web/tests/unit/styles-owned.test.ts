@@ -27,7 +27,7 @@ test('no page or component leans on a stylesheet it does not load', () => {
     const text = readFileSync(f, 'utf8');
     const own = new Set<string>();
     for (const m of text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) for (const c of defined(m[1])) own.add(c);
-    for (const m of text.matchAll(/import\s+'\$lib\/styles\/([\w.-]+\.css)'/g)) for (const c of sheets.get(m[1]) ?? []) own.add(c);
+    for (const m of text.matchAll(/import\s+'#lib\/styles\/([\w.-]+\.css)'/g)) for (const c of sheets.get(m[1]) ?? []) own.add(c);
     const markup = text.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '');
     for (const m of markup.matchAll(/\bclass="([^"]*)"/g)) {
       const fixed = m[1].replace(/\{[^}]*\}/g, ' ');
@@ -65,8 +65,8 @@ test('N8: a stylesheet another page loads defines no bare class Today or Saved a
     if (seen.has(f)) return;
     seen.add(f);
     const text = readFileSync(f, 'utf8');
-    for (const m of text.matchAll(/from\s+'((?:\$lib|\.{1,2})\/[^']+\.svelte)'/g)) {
-      const p = m[1].startsWith('$lib') ? join(src, 'lib', m[1].slice(5)) : join(dirname(f), m[1]);
+    for (const m of text.matchAll(/from\s+'((?:#lib|\.{1,2})\/[^']+\.svelte)'/g)) {
+      const p = m[1].startsWith('#lib') ? join(src, 'lib', m[1].slice(5)) : join(dirname(f), m[1]);
       visit(p);
     }
   };
@@ -80,7 +80,7 @@ test('N8: a stylesheet another page loads defines no bare class Today or Saved a
   }
   // the stylesheets only other pages load, and what the reading pages import themselves
   const theirs = new Set<string>();
-  for (const f of seen) for (const m of readFileSync(f, 'utf8').matchAll(/import\s+'\$lib\/styles\/([\w.-]+\.css)'/g)) theirs.add(m[1]);
+  for (const f of seen) for (const m of readFileSync(f, 'utf8').matchAll(/import\s+'#lib\/styles\/([\w.-]+\.css)'/g)) theirs.add(m[1]);
   const leaks: string[] = [];
   for (const [sheet] of sheets) {
     if (theirs.has(sheet)) continue;

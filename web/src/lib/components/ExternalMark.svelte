@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A small drawn mark after a link that leaves Stet: an arrow out of the corner. Ink, not pencil.
 	// `cut`: the copy a cut title shows after its ellipsis, hidden until the marks engine
-	// finds the title cut off and sets it in place (see clamp in $lib/marks/dom.ts).
+	// finds the title cut off and sets it in place (see clamp in #lib/marks/dom.ts).
 	let { cut = false }: { cut?: boolean } = $props();
 </script>
 
