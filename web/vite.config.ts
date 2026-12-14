@@ -1,3 +1,4 @@
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
@@ -29,7 +30,21 @@ function stetBoot(): Plugin {
 
 export default defineConfig({
   // Tailwind only compiles sheets that import it: src/lib/styles/ui.css (see there)
-  plugins: [stetBoot(), tailwindcss(), sveltekit()],
+  plugins: [
+    stetBoot(),
+    tailwindcss(),
+    sveltekit({
+      compilerOptions: { runes: true },
+      adapter: adapter({ precompress: true }),
+      // The whole stylesheet goes into the page, so the first paint needs one request.
+      inlineStyleThreshold: 64 * 1024,
+      serviceWorker: { register: true },
+      prerender: { entries: ['/saved', '/offline'] },
+      version: { pollInterval: 0 },
+    }),
+  ],
+  // the contract the pipeline and the app share lives outside this package
+  resolve: { alias: { $shared: fileURLToPath(new URL('../shared', import.meta.url)) } },
   server: { fs: { allow: ['..'] } },
   build: { target: 'es2022', reportCompressedSize: false },
 });

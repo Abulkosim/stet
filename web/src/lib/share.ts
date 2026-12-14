@@ -23,7 +23,10 @@ export function wholeLink(v: string): string | null {
 	}
 }
 
-export function linkFrom(params: URLSearchParams): { url: string | null; given: string } {
+/** What these readers need of an address's query: the page's own is read-only (SvelteKit 3). */
+export type Query = Pick<URLSearchParams, 'get' | 'has'>;
+
+export function linkFrom(params: Query): { url: string | null; given: string } {
 	const hasUrl = params.has('url');
 	const url = (params.get('url') ?? '').trim();
 	const text = (params.get('text') ?? '').trim();
@@ -33,7 +36,7 @@ export function linkFrom(params: URLSearchParams): { url: string | null; given: 
 }
 
 /** The title another app sent, as plain text: tags out, control characters out, cut short; null when nothing is left. */
-export function titleFrom(params: URLSearchParams): string | null {
+export function titleFrom(params: Query): string | null {
 	const t = (params.get('title') ?? '')
 		.replace(/<\/?[a-z][^<>]*>/gi, ' ')
 		.replace(/[\u0000-\u001f\u007f]+/g, ' ')

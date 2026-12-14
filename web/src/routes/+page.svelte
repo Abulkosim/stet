@@ -1,8 +1,8 @@
 <script lang="ts">
-	import RunningHead from '$lib/components/RunningHead.svelte';
-	import Today from '$lib/components/Today.svelte';
-	import Problems from '$lib/components/Problems.svelte';
-	import { longDate } from '$lib/edition/format.ts';
+	import RunningHead from '#lib/components/RunningHead.svelte';
+	import Today from '#lib/components/Today.svelte';
+	import Problems from '#lib/components/Problems.svelte';
+	import { longDate } from '#lib/edition/format.ts';
 	let { data } = $props();
 	const view = $derived(data.view);
 	const edition = $derived(view.state === 'ok' || view.state === 'stale' ? view.edition : view.state === 'invalid' ? view.fallback : null);

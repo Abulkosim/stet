@@ -7,7 +7,7 @@
 
 <script lang="ts">
 	import { Select as SelectPrimitive } from 'bits-ui';
-	import { cn, type WithoutChild } from '$lib/utils.js';
+	import { cn, type WithoutChild } from '#lib/utils.ts';
 
 	let { ref = $bindable(null), class: className, sideOffset = 4, align = 'start', children, ...restProps }: WithoutChild<SelectPrimitive.ContentProps> = $props();
 </script>

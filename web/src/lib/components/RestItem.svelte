@@ -9,16 +9,16 @@
 	// Titles, summaries and names are the sources' own words: set as text, never as HTML.
 	// (Saved shows its rows with RestRow, as before.)
 	import type { RestItem, RestKind } from '$shared/edition.ts';
-	import type { SavedEdition } from '$lib/save/store.ts';
-	import { rowMeta, restItem } from '$lib/rest/rest.ts';
-	import { zoneOf, isVersionTitle } from '$lib/edition/format.ts';
+	import type { SavedEdition } from '#lib/save/store.ts';
+	import { rowMeta, restItem } from '#lib/rest/rest.ts';
+	import { zoneOf, isVersionTitle } from '#lib/edition/format.ts';
 	import Outbound from './Outbound.svelte';
 	import ExternalMark from './ExternalMark.svelte';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';
 	import Name from './Name.svelte';
 	import Inline from './Inline.svelte';
-	import '$lib/styles/rest-item.css';
+	import '#lib/styles/rest-item.css';
 
 	let { item, kind, edition, story }: { item: RestItem; kind: RestKind; edition: SavedEdition; story?: { id: string; headline: string } } = $props();
 	const meta = $derived(rowMeta(item, kind, zoneOf(edition), edition.date));

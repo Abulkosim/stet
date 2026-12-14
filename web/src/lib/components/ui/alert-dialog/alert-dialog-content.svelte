@@ -2,7 +2,7 @@
 	// A question that must be answered before going on: the ground, a 1px ink rule, the 2px
 	// corner, over the page quietly dimmed (forms.css, .dialog-scrim). Its title in the serif, its text in second ink.
 	import { AlertDialog as AlertDialogPrimitive } from 'bits-ui';
-	import { cn, type WithoutChild } from '$lib/utils.js';
+	import { cn, type WithoutChild } from '#lib/utils.ts';
 
 	let { ref = $bindable(null), class: className, ...restProps }: WithoutChild<AlertDialogPrimitive.ContentProps> = $props();
 </script>

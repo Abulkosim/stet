@@ -6,16 +6,16 @@
 	// link to the story under it. On Saved the title is whole and the row says where it
 	// came from. Titles and names are the sources' own words: set as text, never as HTML.
 	import type { RestItem, RestKind } from '$shared/edition.ts';
-	import type { SavedEdition } from '$lib/save/store.ts';
-	import { rowMeta, restItem } from '$lib/rest/rest.ts';
-	import { zoneOf, dayMonth, isVersionTitle } from '$lib/edition/format.ts';
-	import { outbound } from '$lib/marks/attach.ts';
+	import type { SavedEdition } from '#lib/save/store.ts';
+	import { rowMeta, restItem } from '#lib/rest/rest.ts';
+	import { zoneOf, dayMonth, isVersionTitle } from '#lib/edition/format.ts';
+	import { outbound } from '#lib/marks/attach.ts';
 	import Outbound from './Outbound.svelte';
 	import ExternalMark from './ExternalMark.svelte';
 	import SaveControl from './SaveControl.svelte';
 	import SaveError from './SaveError.svelte';
 	import Name from './Name.svelte';
-	import '$lib/styles/rest-row.css';
+	import '#lib/styles/rest-row.css';
 
 	let { item, kind, edition, from = false, inEdition = true }: { item: RestItem; kind: RestKind; edition: SavedEdition; from?: boolean; inEdition?: boolean } = $props();
 	const meta = $derived(rowMeta(item, kind, zoneOf(edition), edition.date));

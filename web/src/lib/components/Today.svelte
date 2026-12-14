@@ -2,8 +2,8 @@
 	// Today's edition: the opener, the stories, the end; what was cut below it, closed.
 	import type { Edition } from '$shared/edition.ts';
 	import { onMount } from 'svelte';
-	import { longDate, dayMonth, dayMonthOf, zonedTime, zoneOf } from '$lib/edition/format.ts';
-	import { saved } from '$lib/save/saved.svelte.ts';
+	import { longDate, dayMonth, dayMonthOf, zonedTime, zoneOf } from '#lib/edition/format.ts';
+	import { saved } from '#lib/save/saved.svelte.ts';
 	import Opener from './Opener.svelte';
 	import Story from './Story.svelte';
 	import End from './End.svelte';
@@ -37,7 +37,7 @@
 		{:else if stale}
 			<p class="notice">This is the edition of {longDate(edition.date)}. No newer one has been made since.</p>
 		{/if}
-		<!-- shown only when the service worker serves this page from the device (see service-worker.ts) -->
+		<!-- shown only when the service worker serves this page from the device (see service-worker/index.ts) -->
 		<p class="notice notice--offline">No connection. Copy kept at <span class="nb">{zonedTime(servedAt, zone)}</span>{#if dayMonthOf(servedAt, zone) !== dayMonth(edition.date)}{' '}on <span class="nb">{dayMonthOf(servedAt, zone)}</span>{/if}.</p>
 	</Opener>
 	<ol class="stories">

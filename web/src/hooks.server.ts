@@ -1,11 +1,11 @@
-import type { Handle, ServerInit } from '@sveltejs/kit';
-import { building } from '$app/environment';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { building } from '$app/env';
 import boot from 'virtual:stet-boot';
-import { keyTooShort, serverKey } from '$lib/server/owner.ts';
-import { paths, ensureInstallation } from '$lib/server/data.ts';
-import { takeWriter } from '$lib/server/lock.ts';
-import { originOf } from '$lib/server/request.ts';
-import { MISDIRECTED } from '$lib/server/origins.ts';
+import { keyTooShort, serverKey } from '#lib/server/owner.ts';
+import { paths, ensureInstallation } from '#lib/server/data.ts';
+import { takeWriter } from '#lib/server/lock.ts';
+import { originOf } from '#lib/server/request.ts';
+import { MISDIRECTED } from '#lib/server/origins.ts';
 
 // At start: one line when the owner key is too short to trust (never the key), and, with
 // writes on, this process takes the data folder's writer lock; another live process

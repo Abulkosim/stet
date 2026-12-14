@@ -3,7 +3,7 @@
 	// ink, and, when it is on, the reader's tick in pencil blue (a checked box is the
 	// reader's mark, as the stet is the editor's). The button is the 44px target.
 	import { Checkbox as CheckboxPrimitive } from 'bits-ui';
-	import { cn, type WithoutChildrenOrChild } from '$lib/utils.js';
+	import { cn, type WithoutChildrenOrChild } from '#lib/utils.ts';
 
 	let { ref = $bindable(null), checked = $bindable(false), class: className, ...restProps }: WithoutChildrenOrChild<CheckboxPrimitive.RootProps> = $props();
 </script>

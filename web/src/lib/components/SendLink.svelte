@@ -5,15 +5,15 @@
 	// `fold`: on a narrow screen the box is only its name, "Send a link", which opens the
 	// field in place; on a wide screen (and without JavaScript) it is always open. A page
 	// that folds it shows it only to a device with the key (The rest, app-6 E).
-	import '$lib/styles/forms.css';
+	import '#lib/styles/forms.css';
 	import { onMount } from 'svelte';
-	import { linkProblem } from '$lib/settings/model.ts';
-	import { flushOutbox, sendLink } from '$lib/send.ts';
-	import type { Owner } from '$lib/owner.ts';
-	import { Input } from '$lib/components/ui/input/index.js';
-	import { Label } from '$lib/components/ui/label/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
+	import { linkProblem } from '#lib/settings/model.ts';
+	import { flushOutbox, sendLink } from '#lib/send.ts';
+	import type { Owner } from '#lib/owner.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.ts';
 
 	let { owner, installation = null, id = 'send', fold = false, label = 'Send a link for the next edition' }: { owner: Owner; installation?: string | null; id?: string; fold?: boolean; label?: string } = $props();
 	let url = $state('');

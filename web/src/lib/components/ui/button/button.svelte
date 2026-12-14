@@ -7,7 +7,7 @@
 	//   details on the reading pages are bare, so they look exactly as they did.
 	// Plain CSS (button.css), no Tailwind: Today and Saved use it and never load Tailwind.
 	import './button.css';
-	import type { WithElementRef } from '$lib/utils.js';
+	import type { WithElementRef } from '#lib/utils.ts';
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
 	export type ButtonVariant = 'default' | 'quiet' | 'bare';

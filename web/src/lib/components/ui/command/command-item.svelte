@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Command as CommandPrimitive } from 'bits-ui';
-	import { cn } from '$lib/utils.js';
+	import { cn } from '#lib/utils.ts';
 	import { itemClass, chosenMark } from '../select/index.js';
 
 	let { ref = $bindable(null), class: className, children, chosen = false, ...restProps }: CommandPrimitive.ItemProps & { chosen?: boolean } = $props();

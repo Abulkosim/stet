@@ -58,6 +58,7 @@ Codex's final read of the edition published on 2026-12-06 said "not yet" (`docs/
 
 Final verdicts on commit e83d259 (one commit before the last): Codex on the screens, "clean enough for a first release" for The rest, Settings and Share; the impeccable re-test, "fix" with one P2 (critique 33 of 40, audit 18 of 20); Codex on the code, "fix first" on two narrow cases. A closing round answered the P2 and both cases. What is left:
 
+- Today's JavaScript is 60.2 KB compressed, over the 60 KB bar. SvelteKit 3's own runtime is 1.6 KB heavier than SvelteKit 2's (58.5 KB before the upgrade), and nothing of Stet's was cut to make room. The walk's limit is now 61 KB.
 - Settings is heavy. Measured on e83d259, its own JavaScript is about 77 KB compressed against a 70 KB aim (the last commit stops the read-only view fetching the select code, about 26 KB less there), and on a slow phone (4x CPU) the longest task at load is 176 to 206 ms on a quiet machine and has gone past the 250 ms budget under load.
 - A select or the zone list loads its code on first use. A click or key during that moment is replayed, but type-ahead on a select is lost until it is live.
 - The rest: the four section links at the top read as plain labels; on changelog rows the summary carries more weight than the release name; a post's title can stop mid-sentence because the source's own text does.

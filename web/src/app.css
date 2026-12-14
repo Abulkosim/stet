@@ -485,7 +485,7 @@ del[data-mark] + ins[data-mark] { margin-left: 0.46em; }
 /* online, the edition line says the window; offline, beside the time the copy was kept,
    it labels the cutoff plainly */
 html[data-offline] .online-only, html:not([data-offline]) .offline-only { display: none; }
-/* the offline page: no edition kept, or this page only is not (service-worker.ts) */
+/* the offline page: no edition kept, or this page only is not (service-worker/index.ts) */
 html[data-elsewhere] .when-nothing-kept, html:not([data-elsewhere]) .when-elsewhere { display: none; }
 
 /* the editor's note to the reader: offline, an old edition, a broken file */

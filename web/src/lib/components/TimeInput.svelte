@@ -5,10 +5,10 @@
 	// anything else puts the saved time back and `onincomplete` says so beside the field (N4).
 	// It is drawn as it is from the first paint: nothing loads later, nothing stands in. No
 	// maxlength: a paste is judged whole, so "09:30pm" puts the saved time back (app-7 4).
-	import '$lib/styles/forms.css';
+	import '#lib/styles/forms.css';
 	import { untrack } from 'svelte';
-	import { Input } from '$lib/components/ui/input/index.js';
-	import { settleTime } from '$lib/settings/time.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { settleTime } from '#lib/settings/time.ts';
 
 	let { id, value, onchange, onincomplete, onvalid, labelledby, describedby, invalid = false, disabled = false }: { id: string; value: string; onchange: (hhmm: string) => void; onincomplete?: () => void; onvalid?: () => void; labelledby?: string; describedby?: string; invalid?: boolean; disabled?: boolean } = $props();
 	let text = $state(untrack(() => value));

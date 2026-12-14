@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-	import { cn, type WithElementRef } from '$lib/utils.js';
+	import { cn, type WithElementRef } from '#lib/utils.ts';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
 	type Props = WithElementRef<Omit<HTMLInputAttributes, 'type'> & { type?: 'text' | 'url' | 'password' | 'search' }>;

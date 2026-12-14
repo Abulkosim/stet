@@ -5,7 +5,7 @@
 	// line whole and breaks at its hyphen only if it cannot fit (app.css .unit). Such a unit
 	// is a box, and a line could break after it, before the full stop that follows: so a
 	// code run that ends in one is glued to the punctuation after it.
-	import type { Inline } from '$lib/edition/format.ts';
+	import type { Inline } from '#lib/edition/format.ts';
 	let { runs }: { runs: Inline[] } = $props();
 	const PUNCT = /^[.,;:!?)\]’'"”]+/;
 	const items = $derived.by(() => {

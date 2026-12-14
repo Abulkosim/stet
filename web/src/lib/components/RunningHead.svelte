@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { longDate } from '$lib/edition/format.ts';
+	import { longDate } from '#lib/edition/format.ts';
 	import Nav, { type Section } from './Nav.svelte';
 	let { date = null, current }: { date?: string | null; current: Section } = $props();
 	const skip = $derived(({ today: 'the edition', rest: 'the rest', saved: 'the saved list', settings: 'the settings' } as Record<string, string>)[current ?? ''] ?? 'the page');

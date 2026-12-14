@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The one "are you sure" of Settings, loaded only when a question is first asked (I, N3):
 	// the page keeps no dialog per row. Closed without acting, focus goes back to what asked.
-	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 
 	let { title, description, action, cancel, onaction, from, onclose }: { title: string; description: string; action: string; cancel: string; onaction: () => void; from: HTMLElement | null; onclose: () => void } = $props();
 	let open = $state(true);
