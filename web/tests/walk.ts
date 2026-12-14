@@ -2231,8 +2231,21 @@ try {
           await shot(p, `offline-notice-${w}-${s}`);
           // the connection comes back: the notice goes
           await ctx.setOffline(false);
-          await p.waitForTimeout(600);
-          const after = await p.evaluate(() => ({ attr: document.documentElement.hasAttribute('data-offline'), shown: !!(document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent }));
+          // the page asks the server again before it drops the notice; on a busy machine that
+          // answer has taken longer than the 600 ms this used to wait, so look until it is gone
+          const gone = () => p.evaluate(() => ({ attr: document.documentElement.hasAttribute('data-offline'), shown: !!(document.querySelector('.notice--offline') as HTMLElement | null)?.offsetParent }));
+          let after = await gone();
+          const since = Date.now();
+          while ((after.attr || after.shown) && Date.now() - since < 4000) {
+            await p.waitForTimeout(100);
+            after = await gone();
+          }
+          metrics[`offlineNoticeGone ${tag}`] = Date.now() - since;
+          // and it stays gone: a late answer from the device's copy must not bring it back
+          if (!after.attr && !after.shown) {
+            await p.waitForTimeout(700);
+            after = await gone();
+          }
           claim('offline: the "No connection" notice goes when the connection returns', !after.attr && !after.shown, where, JSON.stringify(after));
           // offline, a page that is not on the device: say so, and lead to Today, which is
           await ctx.setOffline(true);
