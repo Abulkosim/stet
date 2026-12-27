@@ -34,7 +34,7 @@ export interface Cluster {
 }
 
 const STOP = new Set('the a an and or of to in on for with from by is are now new our we you your at as its it this that how what why into via vs about update updates introducing announcing release released launch launches'.split(' '))
-export const titleTokens = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9.\- ]/g, ' ').split(/\s+/).map((w) => w.replace(/^[.\-]+|[.\-]+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w)))
+export const titleTokens = (s: string) => new Set(s.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}.\- ]/gu, ' ').split(/\s+/).map((w) => w.replace(/^[.\-]+|[.\-]+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w)))
 export const jaccard = (a: Set<string>, b: Set<string>) => {
   let i = 0
   for (const x of a) if (b.has(x)) i++

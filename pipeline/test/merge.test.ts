@@ -51,6 +51,14 @@ test('a rare shared outbound link merges, a common one does not', () => {
   assert.deepEqual(groups(c), [['Introducing mid-conversation instructions', 'System input steps']])
 })
 
+test('a shared product name alone does not merge different Russian headlines', () => {
+  const a = item({ sourceId: 'a', title: 'Codex меняет цены' })
+  const b = item({ sourceId: 'b', title: 'Codex добавляет поддержку видео' })
+  const c = item({ sourceId: 'c', title: 'Обзор новых моделей' })
+  const d = item({ sourceId: 'd', title: 'Обзор новых моделей' })
+  assert.deepEqual(groups([a, b, c, d]), [[c.title, d.title]])
+})
+
 test('near-identical titles merge within two days, not after', () => {
   const c = [
     item({ sourceId: 'openai', title: 'Joint statement on transition to post-quantum cryptography' }),

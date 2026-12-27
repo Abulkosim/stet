@@ -72,7 +72,7 @@ function splitEntries(md: string, source: Source): RawEntry[] {
   return out
 }
 
-function dateFor(e: RawEntry): { iso: string; precision: 'day' | 'month' } | null {
+function dateFor(e: RawEntry, now: Date): { iso: string; precision: 'day' | 'month' } | null {
   const own = parseLooseDate(e.heading.replace(/\{%.*?%\}/g, ''))
   let ctxYear: number | undefined
   let ancestorDate: LooseDate | null = null
@@ -83,25 +83,25 @@ function dateFor(e: RawEntry): { iso: string; precision: 'day' | 'month' } | nul
       if (ld.y && !ctxYear) ctxYear = ld.y
     }
   }
-  if (own) return resolveDate(own, ctxYear)
+  if (own) return resolveDate(own, ctxYear, now)
   // date on one of the first body lines (code.claude.com style: "**2.1.337**\n\nDecember 4, 2026")
   for (const l of e.body.filter((x) => x.trim()).slice(0, 2)) {
     if (l.trim().length > 40) continue // a date line, not a bullet that mentions a date
     const ld = parseLooseDate(l)
-    if (ld && ld.d) return resolveDate(ld, ctxYear)
+    if (ld && ld.d) return resolveDate(ld, ctxYear, now)
   }
-  if (ancestorDate) return resolveDate(ancestorDate, ctxYear)
+  if (ancestorDate) return resolveDate(ancestorDate, ctxYear, now)
   return null
 }
 
-export function parseMarkdown(md: string, source: Source): Item[] {
+export function parseMarkdown(md: string, source: Source, now = new Date()): Item[] {
   const pageUrl = source.htmlUrl ?? source.url
   const entries = splitEntries(md, source)
   const isVersioned = source.method === 'md-changelog'
   const items: Item[] = []
   for (const e of entries) {
     const bodyRaw = e.body.join('\n').trim()
-    const d = dateFor(e)
+    const d = dateFor(e, now)
     const explicitId = e.heading.match(/\{%\s*id="([^"]+)"/)?.[1]
     const headingClean = e.heading.replace(/\{%.*?%\}/g, '').trim()
     let title: string

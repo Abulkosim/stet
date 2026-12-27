@@ -38,7 +38,6 @@ export async function fetchContained(source: Source, opts: Parameters<typeof fet
 }
 
 // The seam: one source config in, normalised items out. Never throws.
-// X links, YouTube and the inbox need the run's window and time; the other methods do not.
 export async function fetchSource(source: Source, opts: { probe?: boolean; window?: { from: Date; to: Date }; now?: Date } = {}): Promise<SourceResult> {
   const now = opts.now ?? new Date()
   const window = opts.window ?? { from: new Date(now.getTime() - 48 * 3600e3), to: now }
@@ -59,6 +58,7 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
     return { ...base, error: blocked ?? `HTTP ${info.status}`, ms: Math.round(performance.now() - t0) }
   }
   let items: Item[] = []
+  let invalid = 0
   let extra: Record<string, unknown> = {}
   try {
     switch (source.method) {
@@ -78,18 +78,20 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
       case 'md-dated':
       case 'md-changelog':
         if (/<html[\s>]/i.test(body.slice(0, 2000))) throw new Error('expected markdown, got HTML')
-        items = parseMarkdown(body, source)
+        items = parseMarkdown(body, source, now)
         break
       case 'github-api': {
         const parsed = parseGithubApi(body, source)
         items = parsed
-        if (parsed.invalid) extra.invalid = parsed.invalid
+        invalid += parsed.invalid ?? 0
         extra.movedTo = info.finalUrl.includes('/repositories/') ? info.finalUrl : undefined
         if (items.length && !items.some((i) => !i.noise)) {
           const latestUrl = latestReleaseUrl(source.url)
           const r = await fetchText(latestUrl, { conditional: true, accept: ACCEPT['github-api'], auth: githubCredentials(latestUrl), cacheBody: cacheableReleases })
           if (r.status === 200 || r.notModified) {
-            const extraItems = parseGithubApi(`[${r.body}]`, source).filter((x) => !items.some((i) => i.id === x.id))
+            const latest = parseGithubApi(`[${r.body}]`, source)
+            invalid += latest.invalid ?? 0
+            const extraItems = latest.filter((x) => !items.some((i) => i.id === x.id))
             items.push(...extraItems)
             extra.latestAdded = extraItems.length
           }
@@ -103,8 +105,8 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
   // every value below is derived from valid items only: a malformed one is dropped and counted
   const parsedCount = items.length
   items = items.filter((it) => !itemProblem(it))
-  const invalid = parsedCount - items.length
-  if (invalid) extra.invalid = ((extra.invalid as number) ?? 0) + invalid
+  invalid += parsedCount - items.length
+  if (invalid) extra.invalid = invalid
   for (const it of items) it.noise = classifyNoise(it, source)
   // an entry that is a post on X or a video is read by its own reader, never from the feed's copy
   if (source.method === 'rss' || source.method === 'html-list' || source.method === 'sitemap') items = await routeMedia(items, source, now, { window })
@@ -115,7 +117,7 @@ export async function fetchSource(source: Source, opts: { probe?: boolean; windo
   return {
     ...base,
     ok: items.length > 0,
-    error: items.length ? undefined : parsedCount ? `no valid items (${invalid} invalid)` : 'parsed 0 items',
+    error: items.length ? undefined : parsedCount || invalid ? `no valid items (${invalid} invalid)` : 'parsed 0 items',
     condProbe,
     itemCount: items.length,
     keptCount: items.filter((i) => !i.noise).length,

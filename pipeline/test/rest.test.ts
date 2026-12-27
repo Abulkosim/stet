@@ -71,6 +71,13 @@ test('videos: newest first, "Not transcribed"; at most 40 listed, the rest count
   assert.equal(v.items[0].source, 'Chan')
 })
 
+test('changelogs: build metadata does not put a newer patch behind an older one', () => {
+  const rows = ['2.1.39', '2.1.40+build.5'].map((version) => row({ source_id: 'gh-cc', product: 'claude-code', version }))
+  const c = buildRest(rows, sources, new Map()).find((s) => s.kind === 'changelogs')!
+  assert.equal(c.items[0].title, 'Claude Code 2.1.40+build.5')
+  assert.equal(c.items[0].url, rows[1].url)
+})
+
 test('changelogs: one row per product, its latest version, a count with routine releases; dated notes too', () => {
   const rows = [
     row({ source_id: 'gh-cc', title: 'v2.1.40', product: 'claude-code', version: '2.1.40', published: '2026-12-05T10:00:00.000Z', url: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.40' }),
@@ -88,6 +95,15 @@ test('changelogs: one row per product, its latest version, a count with routine 
   assert.equal(cc.storyId, 'cc-story')
   assert.equal(cc.source, 'Anthropic')
   assert.equal(c.items.find((i) => i.title === 'Claude Platform release notes')!.count, 1)
+})
+
+test('a damaged list of post links keeps the post and any links in its extracted text', () => {
+  for (const links of ['{}', 'null', '{']) {
+    const p = post({ links })
+    const rest = buildRest([p], sources, new Map(), new Map([[p.id, ['https://github.com/acme/widget']]]))
+    assert.equal(rest.find((s) => s.kind === 'threads')!.items.length, 1)
+    assert.equal(rest.find((s) => s.kind === 'repos')!.items[0]?.title, 'acme/widget')
+  }
 })
 
 test('repos: repositories items linked, not the ones that merely shipped', () => {

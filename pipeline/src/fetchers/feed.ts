@@ -21,11 +21,11 @@ export function parseFeedItems(xml: string, source: Source, baseUrl: string): { 
     if (!url) return []
     const guid = val(it.guid) || val(it.id) || url
     const contentHtml = val(it.content?.encoded) || val(it.content) || val(it.content_html) || ''
-    const summaryHtml = val(it.description) || val(it.summary) || val(it.content_text) || ''
+    const summaryHtml = val(it.description) || val(it.summary) || ''
     const title = stripHtml(val(it.title)) || '(untitled)'
     const rawDate = val(it.pubDate) || val(it.published) || val(it.updated) || val(it.date_published) || val(it.dc?.date)
     const published = toIso(rawDate)
-    const contentText = contentHtml ? stripHtml(contentHtml) : undefined
+    const contentText = contentHtml ? stripHtml(contentHtml) : val(it.content_text) || undefined
     const summaryText = stripHtml(summaryHtml)
     const item: Item = {
       // guid when the feed has one (stable across title edits); fall back to canonical URL
@@ -39,7 +39,7 @@ export function parseFeedItems(xml: string, source: Source, baseUrl: string): { 
       datePrecision: published ? (/^\s*\d{4}-\d{2}-\d{2}\s*$/.test(rawDate) ? 'day' : 'time') : null,
       summaryText,
       contentText,
-      links: extractLinks(contentHtml || summaryHtml, url).slice(0, 200),
+      links: extractLinks(contentHtml || contentText || summaryHtml, url).slice(0, 200),
       guid,
       contentHash: sha1(contentText ?? summaryText).slice(0, 12),
     }

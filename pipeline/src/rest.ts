@@ -5,7 +5,7 @@
 // - changelogs: one row per product that shipped: its latest stable version, how many releases (routine included, drafts never)
 // - repos:      repositories the window's items linked, by distinct referring items
 // At most 40 rows a section; `more` counts the rest. `storyId` marks a row that is part of a story.
-import { metaOf, type ItemRow } from './items.ts'
+import { metaOf, parseLinks, type ItemRow } from './items.ts'
 import { isPost, isVideo, itemKind } from './kinds.ts'
 import { publishedForEdition } from './texts.ts'
 import { NOT_TRANSCRIBED } from './youtube.ts'
@@ -26,10 +26,7 @@ function threadTier(r: ItemRow, orgs: Set<string>): 0 | 1 | 2 {
   const text = r.content_text ?? r.title ?? ''
   const who = String(m.name ?? '').toLowerCase()
   if (who && orgs.has(who) && ANNOUNCES.test(text)) return 0
-  let links: string[] = []
-  try {
-    links = JSON.parse(r.links || '[]')
-  } catch {}
+  const links = parseLinks(r.links)
   if (links.some((u) => typeof u === 'string' && !/^https?:\/\/(www\.)?(x|twitter)\.com\//.test(u)) || MEASURES.test(text)) return 1
   return 2
 }
@@ -74,8 +71,8 @@ const join = (xs: (string | null | undefined | false)[]) => [...new Set(xs.filte
 
 /** Version order, newest first ("2.1.40" before "2.1.39"; a prerelease after its release). */
 export function cmpVersionDesc(a: string, b: string): number {
-  const pa = a.split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : -1))
-  const pb = b.split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : -1))
+  const pa = a.split('+', 1)[0].split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : -1))
+  const pb = b.split('+', 1)[0].split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : -1))
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     const x = pa[i] ?? 1e9, y = pb[i] ?? 1e9 // a shorter version (no prerelease part) is newer
     if (x !== y) return y - x
@@ -208,10 +205,7 @@ export function buildRest(rows: ItemRow[], sourceById: Map<string, Source>, stor
   for (const r of known) {
     if (r.noise === 'draft') continue
     const s = src(r)!
-    let links: string[] = []
-    try {
-      links = [...JSON.parse(r.links || '[]'), ...(textLinks.get(r.id) ?? [])]
-    } catch {}
+    const links = [...parseLinks(r.links), ...(textLinks.get(r.id) ?? [])]
     for (const repo of new Set(links.map(repoOf).filter((x): x is string => !!x))) {
       const k = repo.toLowerCase()
       if (s.repo?.toLowerCase() === k) continue
