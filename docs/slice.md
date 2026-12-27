@@ -1,5 +1,7 @@
 # The thin slice
 
+This is the original plan from 5 December 2026. For the current layout and commands, see the [README](../README.md#run-it).
+
 One command makes today's edition from real sources. The app shows it in the chosen design, and it reads offline. Nothing else yet.
 
 Owner's decisions (2026-12-05): direction A, the marked proof. No X API and no Google API. The model that writes the edition is Claude Code run headless on this server (`claude -p`), behind an interface so an API key can replace it later.
@@ -10,11 +12,11 @@ Owner's decisions (2026-12-05): direction A, the marked proof. No X API and no G
 shared/     the Edition contract (edition.ts). Read-only for both tracks.
 pipeline/   fetch, store, merge, rank, write. Node 24, TypeScript run directly, no build step.
 web/        the app. SvelteKit 2, Svelte 5, adapter-node, installable PWA.
-data/       runtime output, git-ignored: stet.db, editions/YYYY-MM-DD.json, editions/latest.json, texts/
+data/       runtime output, git-ignored: stet.db, editions/archive/, editions/manifest.json, texts/
 config/     sources.json, topics.json, edition.json (depth, time). Hand-edited for now.
 ```
 
-The only thing the two halves share is the Edition JSON, defined in `shared/edition.ts` and checked by `validateEdition`. The pipeline writes `data/editions/<date>.json` and copies it to `data/editions/latest.json`. The app's server reads those files. Neither side imports the other.
+The two halves share the Edition JSON, defined in `shared/edition.ts` and checked by `validateEdition`. The app now reads the archive through `data/editions/manifest.json` (`shared/manifest.ts`). Neither side imports the other.
 
 ## Track P: pipeline (owns `pipeline/`, `config/`, `data/`)
 
@@ -30,8 +32,8 @@ Stages, each a module with a typed input and output, each runnable alone:
 6. **Full text.** Fetch and extract the primary text of each candidate, and of the other sources in its cluster. Store texts under `data/texts/`. A candidate whose primary text cannot be fetched cannot become a story.
 7. **Edit.** One model call sees the candidates (title, source, signals, first 600 characters) and returns which five or six are the edition, in order, and a short reason for cutting each of the others. `config/edition.json` sets the depth (number of stories).
 8. **Write.** One model call per story. It receives only fetched text. It returns the story fields of the contract plus, for every factual sentence, a verbatim snippet from the fetched text that supports it.
-9. **Judge.** Code, not a model, checks each story: every snippet is in the fetched text (after normalising whitespace and quotes); the delta is valid for its kind and names its subject in the first clause (the subject from the cluster's product or organisation must appear before the first struck or inserted phrase); length limits; no em dashes, no selling words; `validateEdition` passes. A story that fails gets one retry with the failures listed. A story that fails twice is moved to the trims with the reason "could not verify". The judge's result per story is written to `data/editions/<date>.provenance.json`.
-10. **Publish.** Compute the counts from the database, never by hand. Write the edition, validate it, then copy to `latest.json`. Edition numbers count up from the stored editions.
+9. **Judge.** Code, not a model, checks each story: every snippet is in the fetched text (after normalising whitespace and quotes); the delta is valid for its kind and names its subject in the first clause (the subject from the cluster's product or organisation must appear before the first struck or inserted phrase); length limits; no em dashes, no selling words; `validateEdition` passes. A story that fails gets one retry with the failures listed. A story that fails twice is moved to the trims with the reason "could not verify". The judge's result per story is in the file named by `provenance.file` in the manifest.
+10. **Publish.** Compute the counts from the database, never by hand. Validate the edition, archive it and its provenance, then replace `manifest.json`. Edition numbers count up from the stored editions.
 
 The writer:
 
@@ -51,10 +53,10 @@ Read `PRODUCT.md`, `design/DIRECTION.md` (with its amendments), `design/directio
 
 Scope of this slice:
 
-- **Today** at `/`: masthead and opener, the stories, expand and collapse, the end sign, what was cut, noise counts. Rendered on the server from `data/editions/latest.json`, so the first paint has the text.
+- **Today** at `/`: masthead and opener, the stories, expand and collapse, the end sign, what was cut, noise counts. Rendered on the server from the edition named in `data/editions/manifest.json`, so the first paint has the text.
 - **Save**: one tap in the margin marks a story or a trim "stet". Stored on the device (IndexedDB, with a fallback), works offline, survives reload. A **Saved** screen at `/saved` lists what was saved, newest first, with the delta line and the source link.
 - Navigation shows only what exists: Today and Saved. No dead tabs. Settings and "The rest" arrive when they are built.
-- **Offline**: a service worker (SvelteKit's own `src/service-worker.ts`) precaches the shell and fonts and keeps the latest edition. With no network, Today shows the cached edition and says when it was fetched.
+- **Offline**: a service worker (SvelteKit's own `src/service-worker/index.ts`) precaches the shell and fonts and keeps the latest edition. With no network, Today shows the cached edition and says when it was fetched.
 - **Installable**: manifest, icons drawn from the wordmark, theme colours, iOS meta tags. Standalone display.
 - **States**, each designed in the same world and reachable in tests: no edition yet, edition older than a day, offline with a cached edition, offline with nothing cached, edition file invalid, saved list empty.
 - **Desktop**: the same page composed for a wide screen. The margin stays the reader's space.
