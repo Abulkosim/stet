@@ -129,6 +129,41 @@ function serve(handler: (req: any, res: any) => void): Promise<{ url: string; se
   })
 }
 
+test('a page of invalid releases reports the rejected count', async () => {
+  const { fetchSource } = await import('../src/fetchSource.ts')
+  const s = await serve((_q, res) => res.end('[{"id":1}]'))
+  testHooks.allowLoopback = true
+  try {
+    const result = await fetchSource({ id: 'gh', method: 'github-api', url: s.url } as any)
+    assert.equal(result.ok, false)
+    assert.equal(result.error, 'no valid items (1 invalid)')
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections()
+    s.server.close()
+  }
+})
+
+test('fetch counts invalid releases from the first page and the latest release', async () => {
+  const { fetchStage } = await import('../src/stages/fetch.ts')
+  const pre = { id: 1, tag_name: 'v1.0.0-rc.1', html_url: 'https://github.com/o/r/releases/tag/v1.0.0-rc.1' }
+  const s = await serve((req, res) => res.end(JSON.stringify(req.url === '/releases/latest' ? { id: 3 } : [pre, { id: 2 }])))
+  testHooks.allowLoopback = true
+  try {
+    fresh()
+    const ctx = makeCtx({ now: new Date('2026-12-06T01:00:00Z'), dry: true, writer: new FakeWriter(6) })
+    ctx.sources = [{ ...ctx.sourceById.get('gh-openai-codex')!, url: s.url + '/releases' }]
+    const { out, line } = await fetchStage(ctx)
+    assert.equal(out.sources[0].items, 1)
+    assert.equal(out.sources[0].invalid, 2)
+    assert.match(line, /2 invalid dropped/)
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections()
+    s.server.close()
+  }
+})
+
 // ---------- P1: a receipt can stop publication ----------
 
 test('P1 receipt: a sent article read before the inbox was switched off stays waiting; the edition with one story and no merged items publishes', async () => {
@@ -508,6 +543,33 @@ test('P2 cache: a cached answer that says post A but holds only post B is not A:
   assert.equal(reads, 1, 'read again')
   assert.equal(got.posts[0].handle, 'alice')
   assert.ok(!JSON.stringify(got.posts[0]).includes("Bob's words"))
+})
+
+test('rank: build metadata does not put a newer patch behind an older one', async () => {
+  const { rankStage } = await import('../src/stages/rank.ts')
+  fresh()
+  const now = new Date('2026-12-06T01:00:00Z')
+  const ctx = makeCtx({ now, dry: true, writer: new FakeWriter(6) })
+  const versions = ['2.1.39', '2.1.40+build.5']
+  for (const version of versions) feedItem(version, `https://news.example/log#v${version}`, '2026-12-05T10:00:00Z', now, { product: 'widget', version })
+  saveStage(ctx, 'merge', { clusters: versions.map((id) => ({ members: [id], attached: [], keys: [] })) })
+  const { out } = await rankStage(ctx)
+  assert.equal(out.candidates[0].primary, versions[1])
+  assert.deepEqual(out.candidates[0].versions, [versions[1], versions[0]])
+})
+
+test('a damaged list of item links does not block reading or comparing stories', async () => {
+  const { ensureText } = await import('../src/texts.ts')
+  const { sameStory } = await import('../src/stages/edit.ts')
+  fresh()
+  const now = new Date('2026-12-06T01:00:00Z')
+  const ctx = makeCtx({ now, dry: true, writer: new FakeWriter(6) })
+  const candidate = (id: string): any => ({ primary: id, members: [id], attached: [], title: id, versions: [] })
+  for (const id of ['first', 'second']) feedItem(id, `https://news.example/${id}`, '2026-12-05T10:00:00Z', now)
+  db.prepare("UPDATE items SET links = '{' WHERE id = 'first'").run()
+  const text = await ensureText(getItem('first')!, ctx.sourceById.get('openai-news')!, now)
+  assert.equal(text.ok, 1)
+  assert.equal(sameStory(candidate('first'), candidate('second')), false)
 })
 
 test('P2 merge: a damaged texts.links field costs nothing to the merge stage', async () => {

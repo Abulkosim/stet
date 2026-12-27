@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, renameSync, utimesSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +108,24 @@ test('a digest mismatch falls back to the last good edition', () => {
   if (v.state !== 'invalid') return;
   assert.match(v.problems[0], /sha256/);
   assert.equal(v.fallback?.date, '2026-12-05');
+  rmSync(dir, { recursive: true });
+});
+
+test('a replacement with the same size and modification time must pass the digest check again', () => {
+  const dir = folder();
+  const cur = publish(dir, today);
+  manifest(dir, cur, [publish(dir, yesterday)]);
+  const file = join(dir, 'editions', cur.edition.file);
+  utimesSync(file, NOW, NOW);
+  assert.equal(view(dir).state, 'ok');
+  writeFileSync(file + '.tmp', JSON.stringify({ ...today, number: 3 }));
+  utimesSync(file + '.tmp', NOW, NOW);
+  renameSync(file + '.tmp', file);
+  const v = view(dir);
+  assert.equal(v.state, 'invalid');
+  if (v.state !== 'invalid') return;
+  assert.match(v.problems[0], /sha256/);
+  assert.equal(v.fallback?.number, 1);
   rmSync(dir, { recursive: true });
 });
 

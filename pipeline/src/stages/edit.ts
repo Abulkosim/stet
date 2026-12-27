@@ -7,7 +7,7 @@
 // A cut code that states a fact code can check (a duplicate of a pick, a roundup, a release, a
 // paper) is kept only when code finds that fact; otherwise it becomes the neutral code.
 import { candidateFacts, type Tier } from '../tiers.ts'
-import { getItem, metaOf, type ItemRow } from '../items.ts'
+import { getItem, metaOf, parseLinks, type ItemRow } from '../items.ts'
 import { isPost, itemKind, itemSourceName } from '../kinds.ts'
 import { topicHits } from './rank.ts'
 import { MIN_PRIMARY_CHARS } from './fulltext.ts'
@@ -125,7 +125,7 @@ export function sameStory(a: Candidate, b: Candidate): boolean {
   const corpus = [...ra, ...rb].map((r) => ({ canonicalUrl: r.canonical_url }) as any)
   const keys = linkKeys(corpus)
   const canon = (rs: ItemRow[]) => new Set(rs.map((r) => r.canonical_url))
-  const links = (rs: ItemRow[]) => new Set(rs.flatMap((r) => (JSON.parse(r.links || '[]') as string[]).map(keys.direct)))
+  const links = (rs: ItemRow[]) => new Set(rs.flatMap((r) => parseLinks(r.links).map(keys.direct)))
   const ca = canon(ra), cb = canon(rb)
   if ([...links(ra)].some((l) => cb.has(l)) || [...links(rb)].some((l) => ca.has(l))) return true
   if ([...ca].some((u) => cb.has(u))) return true
@@ -223,15 +223,7 @@ function linkId(u: string): string {
   }
 }
 function linksOf(r: ItemRow): string[] {
-  const parse = (raw: string | null | undefined) => {
-    try {
-      const v = JSON.parse(raw || '[]')
-      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-    } catch {
-      return []
-    }
-  }
-  return [...parse(r.links), ...parse(getText(r.id)?.links)]
+  return [...parseLinks(r.links), ...parseLinks(getText(r.id)?.links)]
 }
 /** Names that tell one subject from another: a model or product with digits in it (Qwen4-35B-A3B, GLM-5.4), never a bare version. */
 function subjectTokens(text: string): string[] {

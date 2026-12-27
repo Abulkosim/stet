@@ -36,6 +36,15 @@ export function metaOf(r: Pick<ItemRow, 'meta'> | undefined | null): import('./t
   }
 }
 
+export function parseLinks(raw: string | null | undefined): string[] {
+  try {
+    const v = JSON.parse(raw || '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export function getItem(id: string): ItemRow | undefined {
   return openDb().prepare('SELECT * FROM items WHERE id = ?').get(id) as unknown as ItemRow | undefined
 }

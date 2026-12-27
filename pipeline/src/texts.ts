@@ -9,7 +9,7 @@ import { paths } from './config.ts'
 import { fetchFullText } from './fullText.ts'
 import { readMediaAsText, applyResolved } from './media.ts'
 import { sha256, writeAtomic, permalink } from './util.ts'
-import { metaOf, type ItemRow } from './items.ts'
+import { metaOf, parseLinks, type ItemRow } from './items.ts'
 import { sourceLine } from './kinds.ts'
 import type { Item, Source } from './types.ts'
 
@@ -61,7 +61,7 @@ export function rowToItem(r: ItemRow): Item {
     summaryText: r.summary_text ?? undefined,
     contentText: r.content_text ?? undefined,
     inlineIsPrimary: !!r.inline_is_primary,
-    links: JSON.parse(r.links || '[]'),
+    links: parseLinks(r.links),
     product: r.product ?? undefined,
     version: r.version ?? undefined,
     noise: r.noise,

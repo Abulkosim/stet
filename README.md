@@ -68,7 +68,7 @@ The pictures show the real edition of 6 December 2026, built from public sources
 
 ## What it does not do
 
-- It does not follow X accounts. Posts come through one recap feed's links and through links you send.
+- It does not follow X accounts. It reads posts linked by the recap feed, by other sources or by you.
 - It does not transcribe videos. They are listed in The rest and marked "Not transcribed".
 - Saves do not sync between devices.
 - There is no hosted version. Each installation serves one reader.
@@ -122,11 +122,11 @@ Without the units in [`deploy/`](deploy/README.md), an edition is built when you
 ## What leaves your machine
 
 - The pipeline fetches the configured sources and the pages that posts and sent links point to, plus FxTwitter, vxTwitter, X's embed endpoint, YouTube's oEmbed endpoint and GitHub's API. It asks the Algolia HN API about the addresses of articles it is considering.
-- Source text, and your topic names and their words, go to Anthropic through your own `claude` CLI: the writer is `opus` and the verifier `sonnet` by default (`config/edition.json`).
+- Stet sends source text, source names (including names you enter) and your enabled topics and keywords to Anthropic through your own `claude` CLI. The writer uses `opus` and the verifier `sonnet` by default (`config/edition.json`).
 - The app itself calls nothing outside your machine.
 - There is no telemetry in Stet's own code.
 
-To check a sentence yourself, open `data/editions/manifest.json` and follow `provenance.file` (a path under `data/editions/`) to the edition's provenance. Find the story in `stories`. Each entry of its `sentences` has the sentence, the passage it cites (`snippet`) and a label such as `T1` (`text`). The entry of `texts` with that `label` gives the source's `url` and the fetched text's `file`, a path under `data/`. Each round in `verifier` has `verdicts`: the second model's verdict and reason for every sentence.
+To check a sentence yourself, open `data/editions/manifest.json` and follow `provenance.file` (a path under `data/editions/`) to the edition's provenance. Find the story in `stories`. Each entry of its `sentences` has the sentence, the passage it cites (`snippet`) and a label such as `T1` (`text`). The entry of `texts` with that `label` gives the source's `url` and the fetched text's `file`, a path under `data/`. Each round in `verifier` has `verdicts` for the draft it checked. If the call failed, `verdicts` is empty and `error` says why.
 
 ## How it works
 

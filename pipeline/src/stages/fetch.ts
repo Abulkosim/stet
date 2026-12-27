@@ -79,7 +79,7 @@ export function storeSource(ctx: RunCtx, r: SourceResult): FetchOut['sources'][n
   const now = ctx.now.toISOString()
   const src = ctx.sourceById.get(r.id)
   let newItems = 0
-  let invalid = 0
+  let invalid = typeof r.extra?.invalid === 'number' ? r.extra.invalid : 0
   let ok = r.ok
   let error = r.error
   const valid: Item[] = []

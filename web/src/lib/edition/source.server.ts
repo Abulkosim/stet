@@ -71,7 +71,7 @@ export function readPublished(editions: string, p: Published): Read {
     return { edition: null, problems: [`${file}: missing`] };
   }
   const st = statSync(real);
-  const key = `${real}|${p.edition.sha256}|${st.size}|${st.mtimeMs}|${p.number}|${p.date}`;
+  const key = `${real}|${p.edition.sha256}|${st.ino}|${st.size}|${st.mtimeMs}|${st.ctimeMs}|${p.number}|${p.date}`;
   const hit = cache.get(key);
   if (hit) return hit;
   let read: Read;

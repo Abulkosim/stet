@@ -198,6 +198,31 @@ test('defect 6: a redirect response is destroyed once its headers are read; one 
   }
 })
 
+test('a JSON Feed entry keeps its plain text and links alongside its summary', async () => {
+  const src: any = { id: 'log', method: 'rss', url: 'https://changes.example/log', entryPage: true }
+  const body = 'Use <name> to choose a profile. See https://changes.example/profiles'
+  const feed = JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', title: 'Changes', items: [{ id: '1', url: src.url + '#profiles', content_text: body, summary: 'Profiles' }] })
+  const [it] = parseFeedItems(feed, src, src.url).items
+  assert.equal(it.summaryText, 'Profiles')
+  assert.equal(it.contentText, body)
+  assert.deepEqual(it.links, ['https://changes.example/profiles'])
+  assert.equal((await fetchFullText(it, src)).text, body)
+})
+
+test('a yearless changelog uses the run clock across New Year', async () => {
+  const { fetchSource } = await import('../src/fetchSource.ts')
+  const s = await serve((_q, res) => res.end('## January 1\nNew tools\n## December 31\nOld tools'))
+  testHooks.allowLoopback = true
+  try {
+    const src: any = { id: 'log', method: 'md-dated', url: s.url }
+    const result = await fetchSource(src, { now: new Date('2024-01-01T12:00:00Z') })
+    assert.deepEqual(result.items.map((it) => it.published), ['2024-01-01T00:00:00.000Z', '2023-12-31T00:00:00.000Z'])
+  } finally {
+    testHooks.allowLoopback = false
+    s.server.closeAllConnections(); s.server.close()
+  }
+})
+
 // ---------- finding 10 ----------
 test('finding 10: account and tracking parameters never survive ingestion; identity parameters do', () => {
   assert.equal(permalink('https://publisher.example/post?subscriber=alice&utm_source=rss'), 'https://publisher.example/post')

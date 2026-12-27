@@ -69,8 +69,8 @@ export function choosePrimary(rows: ItemRow[], sourceById: Map<string, Source>):
 }
 
 const cmpVersion = (a: string, b: string) => {
-  const pa = a.split(/[.-]/).map((x) => Number(x) || 0)
-  const pb = b.split(/[.-]/).map((x) => Number(x) || 0)
+  const pa = a.split('+', 1)[0].split(/[.-]/).map((x) => Number(x) || 0)
+  const pb = b.split('+', 1)[0].split(/[.-]/).map((x) => Number(x) || 0)
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0)
   return 0
 }
