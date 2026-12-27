@@ -23,5 +23,5 @@
 	});
 </script>
 
-{#snippet code(r: Inline)}<code class:nb={r.nb}>{#if r.parts}{#each r.parts as p, i}{#if i}<wbr />{/if}{#if p.nb}<span class="flag">{p.s}</span>{:else if p.unit}<span class="unit">{p.s}</span>{:else}{p.s}{/if}{/each}{:else}{r.s}{/if}</code>{/snippet}
+{#snippet code(r: Inline)}<code class={{ nb: r.nb }}>{#if r.parts}{#each r.parts as p, i}{#if i}<wbr />{/if}{#if p.nb}<span class="flag">{p.s}</span>{:else if p.unit}<span class="unit">{p.s}</span>{:else}{p.s}{/if}{/each}{:else}{r.s}{/if}</code>{/snippet}
 {#each items as { r, glue }}{#if r.code}{#if glue}<span class="glue">{@render code(r)}{glue}</span>{:else}{@render code(r)}{/if}{:else if r.s}{r.s}{/if}{/each}
