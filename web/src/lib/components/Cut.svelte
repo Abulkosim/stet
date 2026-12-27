@@ -91,7 +91,7 @@
 			<ol class="trims">
 				{#each blocks as b (b.key)}
 					{#if b.trims.length > 1}
-						{@const all = shown(b.key, b.trims.length)}
+						{const all = $derived(shown(b.key, b.trims.length))}
 						<li class="trim-group">
 							<h3 class="group-why"><DeleMark /><span>{b.why}</span> <span class="group-n">{b.trims.length}</span></h3>
 							<ol>

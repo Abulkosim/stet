@@ -90,7 +90,7 @@
 	}
 </script>
 
-<article class="story" class:story--lead={lead} id={story.id} aria-labelledby="{story.id}-h">
+<article class={['story', { 'story--lead': lead }]} id={story.id} aria-labelledby="{story.id}-h">
 	<!-- named with the sentence as written: a space that ends a line before an insert, or
 	     sits beside a hidden label, is dropped from the accessibility tree (review 3, R3) -->
 	<h2 class="delta" id="{story.id}-h" aria-label={heard} data-marks={story.id} {@attach marks()}><svg class="marks" aria-hidden="true"></svg><DeltaLine delta={story.delta} /></h2>

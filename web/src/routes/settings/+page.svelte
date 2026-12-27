@@ -578,7 +578,7 @@
 {/snippet}
 
 {#snippet device(d: NonNullable<typeof view.devices>[number])}
-	{@const n = devicesOrdered.indexOf(d)}
+	{const n = $derived(devicesOrdered.indexOf(d))}
 	<li class="device" data-device={d.id}>
 		<span>{d.current ? 'This device' : 'A device'}, first used <span class="nb">{dayMonthOf(d.firstUsed, zone)}</span> at {zonedTime(d.firstUsed, zone).split(' ')[0]}{#if !d.current}; last used <span class="nb">{dayMonthOf(d.lastUsed, zone)}</span>{/if}.</span>
 		{#if !d.current}<Button variant="quiet" disabled={signingOut || offline} onclick={() => signOut(d.id)}>Sign out<span class="vh"> device {n + 1} of {devicesOrdered.length}, first used {dayMonthOf(d.firstUsed, zone)} at {zonedTime(d.firstUsed, zone)}</span></Button>{' '}{/if}
@@ -601,7 +601,7 @@
 {/snippet}
 
 {#snippet source(r: (typeof groups)[number]['rows'][number], group: string)}
-	{@const h = health(r)}
+	{const h = $derived(health(r))}
 	<li class="source source--{h.state}" id="src-{r.id}">
 		<div class="source-row">
 			{#if canChange}
@@ -621,7 +621,7 @@
 {/snippet}
 
 <RunningHead current="settings" />
-<main id="content" class="settings" class:settings--ro={!canChange}>
+<main id="content" class={['settings', { 'settings--ro': !canChange }]}>
 	<div class="settings-head">
 		<h1>Settings</h1>
 		{#if owner === 'none' && !view.noData && !lockedOut}
@@ -746,7 +746,7 @@
 		<p class="set-intro" id="topics-help">Stories are chosen for the topics that are on, one to five at a time. Each topic's words are what Stet looks for.</p>
 		<ol class="topics">
 			{#each current.topics as t, i (i)}
-				<li class="topic" class:topic--off={!t.on}>
+				<li class={['topic', { 'topic--off': !t.on }]}>
 					<div class="topic-row">
 						{#if canChange}
 							<LightCheckbox id="on-{i}" checked={t.on} onCheckedChange={(v) => edit(`on-${i}`, (s) => setTopicOn(s, i, v), (n) => `Changed: ${n.topics[i].on ? 'on' : 'off'}.`)} aria-invalid={!!errors[`on-${i}`]} aria-describedby="on-{i}-said topic-{i}-words" />
@@ -821,7 +821,7 @@
 				<Input id="add-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={!canChange} bind:value={addUrl} aria-invalid={!!errors.url} aria-describedby="add-url-help url-said" oninput={() => errors.url && (errors = { ...errors, url: '' })} />
 				<!-- the hint and what went wrong share one place, two lines kept: nothing under it moves when it speaks (F14) -->
 				<div class="field-slot">
-					<p class="field-help" id="add-url-help" class:field-slot-gone={!!errors.url || receipt?.field === 'url'}>{ADD_HELP[addType]}</p>
+					<p class={['field-help', { 'field-slot-gone': !!errors.url || receipt?.field === 'url' }]} id="add-url-help">{ADD_HELP[addType]}</p>
 					{@render said('url')}
 				</div>
 			</div>
@@ -838,8 +838,8 @@
 		<!-- what became of a removed source is said here: its row is gone (review 4, k) -->
 		<p class="field-said" id="removed-said" tabindex="-1">{#if receipt?.field.startsWith('removed-')}{receipt.text}{#if receipt.undo}{' '}<Button variant="quiet" class="said-undo" onclick={undo}>Undo</Button>{/if}{:else if Object.keys(errors).find((k) => k.startsWith('removed-'))}{errors[Object.keys(errors).find((k) => k.startsWith('removed-'))!]}{/if}</p>
 		{#each groups as g (g.key)}
-			{@const shown = g.rows.filter((r) => !plainAtLoad(r))}
-			{@const rest = g.rows.filter((r) => plainAtLoad(r))}
+			{const shown = $derived(g.rows.filter((r) => !plainAtLoad(r)))}
+			{const rest = $derived(g.rows.filter((r) => plainAtLoad(r)))}
 			<h3 class="set-group-h" id="group-{g.key}" tabindex="-1">{g.name}<span class="vh">,</span><span class="set-n">{g.rows.length}</span></h3>
 			{#if shown.length}
 				<ul class="sources">

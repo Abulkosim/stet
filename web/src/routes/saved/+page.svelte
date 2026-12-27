@@ -52,10 +52,10 @@
 		{#if shown.length}
 			<ol class="saved-list">
 				{#each shown as it (it.id)}
-					{@const story = it.kind === 'story' ? checkedStory(it.story) : null}
-					{@const trim = it.kind === 'trim' ? checkedTrim(it.trim) : null}
-					{@const rest = it.kind === 'rest' ? checkedRest(it.rest) : null}
-					<li class="saved-item" class:saved-item--off={!saved.has(it.id)}>
+					{const story = $derived(it.kind === 'story' ? checkedStory(it.story) : null)}
+					{const trim = $derived(it.kind === 'trim' ? checkedTrim(it.trim) : null)}
+					{const rest = $derived(it.kind === 'rest' ? checkedRest(it.rest) : null)}
+					<li class={['saved-item', { 'saved-item--off': !saved.has(it.id) }]}>
 						{#if story}
 							<Story {story} edition={it.edition} from />
 						{:else if trim}
